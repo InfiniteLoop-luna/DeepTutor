@@ -54,3 +54,15 @@ def test_existing_option_grading_and_legacy_concept_options_are_unchanged():
     }
     assert check_answer(entry, "CA") is True
     assert check_answer(entry, "A") is False
+
+
+def test_blank_option_texts_grade_selected_key_without_matching_empty_submission():
+    entry = {
+        "question_type": "single_choice",
+        "options": {"A": "", "B": "", "C": "", "D": ""},
+        "correct_answer": "B",
+    }
+    assert check_answer(entry, "B") is True
+    assert check_answer(entry, "A") is False
+    assert check_answer(entry, "") is False
+    assert check_answer({**entry, "correct_answer": ""}, "B") is None

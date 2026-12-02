@@ -35,13 +35,16 @@ def check_answer(entry: dict, answer: str) -> bool | None:
         return " ".join(text.strip().upper().split())
 
     def keys(value: str) -> set[str]:
+        target = folded(value)
+        if not target:
+            return set()
         for key, text in options.items():
-            if folded(value) in {
-                folded(key),
-                folded(text),
-                folded(f"{key}. {text}"),
-                folded(f"{key}) {text}"),
-            }:
+            label = folded(key)
+            body = folded(text)
+            matches = {label}
+            if body:
+                matches.update({body, folded(f"{key}. {text}"), folded(f"{key}) {text}")})
+            if target in matches:
                 return {key}
         parts = {part.strip().upper() for part in re.split(r"[,;，；\s]+", value) if part.strip()}
         if (

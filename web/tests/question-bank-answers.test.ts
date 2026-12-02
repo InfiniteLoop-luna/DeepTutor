@@ -52,3 +52,10 @@ test("option matching ignores extra whitespace and letter prefixes", () => {
   );
   assert.equal(optionIsAnswer("A", "Shade pavement", ""), false);
 });
+
+test("option matching supports multi-choice comma-separated keys and blank option texts", () => {
+  assert.equal(optionIsAnswer("A", "2", "A,C,D"), true);
+  assert.equal(optionIsAnswer("C", "", "A,C,D"), true);
+  assert.equal(optionIsAnswer("B", "", "A,C,D"), false);
+  assert.equal(optionIsAnswer("A", "", ""), false);
+});
