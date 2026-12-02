@@ -1,5 +1,5 @@
 {
-  "fingerprint": "b9d2445583a4fd9b0b62a4301f1aaa784f355cf2072cf18e9c75f4bc47623b17",
+  "fingerprint": "bd7b392d54ee3b294a1c5153584e7d96ac1e026280b5253a9d38fbb422e54999",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1108,6 +1108,80 @@
       {
         "path": "/knowledge-bases/{kb_name}/sync-web",
         "name": "sync_web_sources",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.learning_bridge:router": [
+      {
+        "path": "/capabilities",
+        "name": "capabilities",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/releases",
+        "name": "receive_release",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/releases/{release_id}",
+        "name": "read_release",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/releases/{release_id}/retry",
+        "name": "retry_release",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/releases/{release_id}/activate",
+        "name": "activate_release",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/revocations",
+        "name": "revoke_release",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/active",
+        "name": "active_release",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/references/{external_id}",
+        "name": "active_reference",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/query",
+        "name": "query_references",
         "kind": "http",
         "methods": [
           "POST"
@@ -3453,6 +3527,14 @@
       }
     ],
     "deeptutor.api.routers.practice:router": [
+      {
+        "path": "/local-exercises",
+        "name": "local_exercises",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
       {
         "path": "/sets",
         "name": "list_sets",
@@ -6083,6 +6165,96 @@
         "kind": "http",
         "methods": [
           "POST"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.workbenches:router": [
+      {
+        "path": "/taxonomy",
+        "name": "get_workbench_taxonomy",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/categories",
+        "name": "create_workbench_category",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/categories",
+        "name": "rename_workbench_category",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/categories",
+        "name": "delete_workbench_category",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "",
+        "name": "list_workbenches",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "",
+        "name": "create_workbench",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{workbench_id}",
+        "name": "get_workbench",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{workbench_id}",
+        "name": "update_workbench",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/{workbench_id}",
+        "name": "delete_workbench",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/{workbench_id}/preview",
+        "name": "preview_workbench_html",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{workbench_id}/download",
+        "name": "download_workbench_html",
+        "kind": "http",
+        "methods": [
+          "GET"
         ]
       }
     ],
