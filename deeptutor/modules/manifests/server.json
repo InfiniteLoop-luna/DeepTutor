@@ -265,6 +265,17 @@
       "order": 845
     },
     {
+      "reference": "deeptutor.api.routers.workbenches:router",
+      "options": {
+        "prefix": "/api/workbenches",
+        "tags": [
+          "workbenches"
+        ]
+      },
+      "auth": "learning",
+      "order": 846
+    },
+    {
       "reference": "deeptutor.api.routers.plugins:router",
       "options": {
         "prefix": "/api/plugins",

@@ -11,6 +11,7 @@ import {
   ClipboardList,
   Ear,
   History,
+  Layers,
   NotebookPen,
   Plug,
   Terminal,
@@ -27,12 +28,14 @@ import { listPersonas } from "@/lib/personas-api";
 import { listKnowledgeBases } from "@/features/knowledge/api/catalog";
 import { listSkills } from "@/lib/skills-api";
 import { listSubagentConnections } from "@/lib/subagents-api";
+import { getWorkbenchTaxonomy } from "@/lib/workbenches-api";
 
 export type Lang = { zh: string; en: string };
 
 export type DashKey =
   | "agents"
   | "knowledge"
+  | "workbenches"
   | "memory"
   | "chat_history"
   | "notebooks"
@@ -145,6 +148,19 @@ export const DASHBOARD_GROUPS: DashboardGroup[] = [
         unit: { zh: "个知识库", en: "knowledge bases" },
         tile: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
         load: async () => (await listKnowledgeBases({ library: true })).length,
+      },
+      {
+        key: "workbenches",
+        href: "/space/workbenches",
+        icon: Layers,
+        title: { zh: "知识点工作台", en: "Study Workbenches" },
+        blurb: {
+          zh: "按学科与章节管理、预览并复用生成的知识点 HTML 复习台。",
+          en: "Organize, preview, print, and reuse subject-classified HTML study workbenches.",
+        },
+        unit: { zh: "份工作台", en: "workbenches" },
+        tile: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400",
+        load: async () => (await getWorkbenchTaxonomy()).total,
       },
     ],
   },

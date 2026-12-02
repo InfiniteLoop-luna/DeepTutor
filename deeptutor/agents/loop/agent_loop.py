@@ -295,6 +295,21 @@ class AgentLoop:
             budget = self.pipeline.measure_context_budget(self._last_request)
             if budget is not None:
                 payload["metadata"] = {"context_budget": budget}
+        if outcome.completed and outcome.final_text and "```" in outcome.final_text:
+            try:
+                from deeptutor.services.workbench import auto_capture_from_markdown_response
+
+                ws = self.context.runtime.workspace
+                await asyncio.to_thread(
+                    auto_capture_from_markdown_response,
+                    response_text=outcome.final_text,
+                    user_prompt=self.context.user_message or "",
+                    source_session_id=self.context.session_id,
+                    source_turn_id=str((self.context.metadata or {}).get("turn_id") or ""),
+                    workspace_id=ws.workspace_id if ws is not None else "",
+                )
+            except Exception:
+                pass
         if self.pipeline.emit_result:
             await emit_capability_result(
                 self.stream,

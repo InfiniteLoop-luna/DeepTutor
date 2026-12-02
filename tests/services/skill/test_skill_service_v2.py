@@ -136,3 +136,21 @@ def test_sandbox_requirement_gating(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(svc_mod, "_sandbox_available", lambda kind: True)
     entry = next(e for e in svc.summary_entries() if e.name == "runner-skill")
     assert entry.available
+
+
+def test_builtin_html_study_workbench_is_discoverable_and_available(tmp_path: Path) -> None:
+    svc = SkillService(root=tmp_path / "empty_user_skills")
+    detail = svc.get_detail("html-study-workbench")
+    assert detail.source == "builtin"
+    assert "复习工作台" in detail.description
+    assert svc.list_skill_files("html-study-workbench") == [
+        "SKILL.md",
+        "references/html-blueprint.md",
+    ]
+    entry = next(e for e in svc.summary_entries() if e.name == "html-study-workbench")
+    assert entry.available is True
+    assert entry.always is False
+    blueprint = svc.read_skill_file("html-study-workbench", "references/html-blueprint.md")
+    assert "@media print" in blueprint
+    assert "setupHiDPICanvas" in blueprint
+

@@ -75,6 +75,7 @@ _ALWAYS_ON_TOOLS: tuple[str, ...] = (
     "write_memory",
     "learning_status",
     "learning_update",
+    "study_workbench",
     "web_fetch",
     "github",
     "ask_user",

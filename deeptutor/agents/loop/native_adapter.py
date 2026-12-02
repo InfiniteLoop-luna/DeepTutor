@@ -190,6 +190,23 @@ async def run_native_turn(
         "legacy_tool_calls": result["legacyToolCalls"],
         "metadata": {"context_budget": result["contextBudget"]},
     }
+    if result.get("completed") and result.get("response") and "```" in str(result["response"]):
+        try:
+            import asyncio
+
+            from deeptutor.services.workbench import auto_capture_from_markdown_response
+
+            ws = context.runtime.workspace
+            await asyncio.to_thread(
+                auto_capture_from_markdown_response,
+                response_text=str(result["response"]),
+                user_prompt=context.user_message or "",
+                source_session_id=context.session_id,
+                source_turn_id=str((context.metadata or {}).get("turn_id") or ""),
+                workspace_id=ws.workspace_id if ws is not None else "",
+            )
+        except Exception:
+            pass
     if pipeline.emit_result:
         await emit_capability_result(
             stream, payload, source=pipeline.event_source, usage=pipeline.usage

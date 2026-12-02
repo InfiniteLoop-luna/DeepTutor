@@ -179,6 +179,10 @@
     "propose_creation": {
       "class_path": "deeptutor.capabilities.creator.tools:ProposeCreationTool",
       "order": 102
+    },
+    "study_workbench": {
+      "class_path": "deeptutor.tools.study_workbench:StudyWorkbenchTool",
+      "order": 105
     }
   },
   "routes": [],

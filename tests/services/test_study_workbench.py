@@ -1,0 +1,260 @@
+"""Unit and API tests for Subject-Classified HTML Study Workbenches."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+import pytest
+
+from deeptutor.api.routers.workbenches import router as workbenches_router
+import deeptutor.services.workbench.service as wb_service_mod
+from deeptutor.services.workbench import (
+    StudyWorkbenchService,
+    auto_capture_from_markdown_response,
+    infer_workbench_metadata,
+    is_study_workbench_html,
+)
+from deeptutor.tools.study_workbench import StudyWorkbenchTool
+
+SAMPLE_MATH_HTML = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>高中数学：指数、对数与幂函数复习工作台</title>
+  <style>
+    .history { color: #333; }
+    .flip-card { perspective: 1000px; }
+    @media print { .no-print { display: none; } }
+  </style>
+</head>
+<body>
+  <h1>三大基本初等函数交互图像实验室</h1>
+  <section>1. 交互图像实验室：定义域、值域、单调性、定点 (0,1) 与 (1,0)</section>
+  <section>2. 核心记忆卡片（25张）</section>
+  <section>3. A4打印复习清单</section>
+</body>
+</html>
+"""
+
+SAMPLE_PHYSICS_HTML = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>高中物理：牛顿运动定律与受力分析复习台</title>
+  <style>@media print { body { margin: 0; } }</style>
+</head>
+<body>
+  <h1>牛顿第二定律 F = ma 与斜面受力分析图像实验室</h1>
+  <div>核心记忆卡片 20 张 · A4打印清单 · 知识点梳理 · 加速度与摩擦力易错点</div>
+</body>
+</html>
+"""
+
+
+@pytest.fixture
+def isolated_workbench_svc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> StudyWorkbenchService:
+    svc = StudyWorkbenchService(root=tmp_path / "workbenches")
+    monkeypatch.setattr(wb_service_mod, "get_study_workbench_service", lambda: svc)
+    monkeypatch.setattr("deeptutor.services.workbench.get_study_workbench_service", lambda: svc)
+    monkeypatch.setattr(
+        "deeptutor.services.workbench.auto_capture.get_study_workbench_service", lambda: svc
+    )
+    monkeypatch.setattr(
+        "deeptutor.tools.study_workbench.get_study_workbench_service", lambda: svc
+    )
+    monkeypatch.setattr(
+        "deeptutor.api.routers.workbenches.get_study_workbench_service", lambda: svc
+    )
+    return svc
+
+
+def test_subject_and_stage_auto_inference_ignores_css_noise() -> None:
+    inferred = infer_workbench_metadata(html_text=SAMPLE_MATH_HTML)
+    assert inferred["subject"] == "math"
+    assert inferred["stage"] == "senior-high"
+    assert inferred["category"] == "函数与基本初等函数"
+    assert "指数、对数与幂函数" in inferred["title"]
+
+    phys = infer_workbench_metadata(html_text=SAMPLE_PHYSICS_HTML)
+    assert phys["subject"] == "physics"
+    assert phys["stage"] == "senior-high"
+    assert phys["category"] == "牛顿运动定律"
+
+
+def test_deduplication_preserves_explicit_agent_metadata_over_auto_capture(
+    isolated_workbench_svc: StudyWorkbenchService,
+) -> None:
+    # 1. Auto-capture arrives first -> explicit agent save upgrades metadata without duplicating
+    auto_entry = isolated_workbench_svc.save_workbench(
+        html=SAMPLE_MATH_HTML,
+        source="auto_capture",
+    )
+    explicit_entry = isolated_workbench_svc.save_workbench(
+        html=SAMPLE_MATH_HTML,
+        title="基本初等函数满分工作台",
+        subject="math",
+        category="函数与基本初等函数",
+        stage="senior-high",
+        tags=["指数函数", "对数函数", "幂函数"],
+        summary="含图像滑块、25张翻转卡片与A4双栏打印清单",
+        source="agent",
+        source_session_id="sess_123",
+    )
+    assert explicit_entry["id"] == auto_entry["id"]
+    assert explicit_entry["title"] == "基本初等函数满分工作台"
+    assert explicit_entry["source"] == "agent"
+    assert explicit_entry["tags"] == ["指数函数", "对数函数", "幂函数"]
+
+    # 2. Subsequent auto-capture of identical HTML does NOT clobber explicit metadata
+    second_auto = isolated_workbench_svc.save_workbench(
+        html=SAMPLE_MATH_HTML,
+        title="被覆盖标题",
+        source="auto_capture",
+    )
+    assert second_auto["id"] == explicit_entry["id"]
+    assert second_auto["title"] == "基本初等函数满分工作台"
+    assert isolated_workbench_svc.list_workbenches()["total"] == 1
+
+
+def test_custom_categories_and_filtering(
+    isolated_workbench_svc: StudyWorkbenchService,
+) -> None:
+    isolated_workbench_svc.save_workbench(
+        html=SAMPLE_MATH_HTML,
+        subject="math",
+        category="函数压轴专题",
+        stage="senior-high",
+        tags=["比大小"],
+    )
+    isolated_workbench_svc.save_workbench(
+        html=SAMPLE_PHYSICS_HTML,
+        subject="physics",
+        category="牛顿运动定律",
+        stage="senior-high",
+    )
+
+    tax = isolated_workbench_svc.get_taxonomy_summary()
+    assert tax["total"] == 2
+    math_node = next(s for s in tax["subjects"] if s["id"] == "math")
+    assert math_node["count"] == 1
+    custom_cat = next(c for c in math_node["categories"] if c["name"] == "函数压轴专题")
+    assert custom_cat["custom"] is True
+    assert custom_cat["count"] == 1
+
+    # Rename custom category -> updates item's category
+    isolated_workbench_svc.rename_category("math", "函数压轴专题", "高考函数比大小")
+    math_items = isolated_workbench_svc.list_workbenches(
+        subject="math", category="高考函数比大小"
+    )
+    assert math_items["total"] == 1
+
+    # Delete custom category -> unfiles item without deleting the workbench
+    isolated_workbench_svc.delete_category("math", "高考函数比大小")
+    after_del = isolated_workbench_svc.list_workbenches(subject="math")
+    assert after_del["total"] == 1
+    assert after_del["items"][0]["category"] == ""
+
+
+def test_markdown_fenced_html_auto_capture(
+    isolated_workbench_svc: StudyWorkbenchService,
+) -> None:
+    assert is_study_workbench_html(SAMPLE_PHYSICS_HTML) is True
+    assert is_study_workbench_html("<html><body><p>tiny</p></body></html>") is False
+
+    reply = f"这是为你生成的复习工作台：\n\n```html\n{SAMPLE_PHYSICS_HTML}\n```\n"
+    captured = auto_capture_from_markdown_response(
+        response_text=reply,
+        user_prompt="生成牛顿运动定律的复习工作台",
+        source_session_id="s_phys",
+    )
+    assert len(captured) == 1
+    assert captured[0]["subject"] == "physics"
+    assert isolated_workbench_svc.list_workbenches(subject="physics")["total"] == 1
+
+
+def test_study_workbench_tool_save_list_get_and_exec_path(
+    isolated_workbench_svc: StudyWorkbenchService, tmp_path: Path
+) -> None:
+    exec_dir = tmp_path / "exec_out"
+    exec_dir.mkdir()
+    (exec_dir / "math_cards.html").write_text(SAMPLE_MATH_HTML, encoding="utf-8")
+
+    tool = StudyWorkbenchTool()
+    save_res = asyncio.run(
+        tool.execute(
+            action="save",
+            path="math_cards.html",
+            title="高中基本初等函数复习台",
+            subject="math",
+            category="函数与基本初等函数",
+            stage="senior-high",
+            tags=["指数", "对数"],
+            summary="三栏单文件复习工作台",
+            _exec_workdir=str(exec_dir),
+            _source_session_id="sess_tool",
+        )
+    )
+    assert save_res.success is True
+    wb_id = save_res.metadata["workbench"]["id"]
+
+    list_res = asyncio.run(tool.execute(action="list", subject="math"))
+    assert list_res.success is True
+    assert json.loads(list_res.content)["total"] == 1
+
+    get_res = asyncio.run(tool.execute(action="get", workbench_id=wb_id))
+    assert get_res.success is True
+    loaded = json.loads(get_res.content)
+    assert loaded["id"] == wb_id
+    assert "三大基本初等函数交互图像实验室" in loaded["html"]
+
+
+def test_workbenches_api_router_end_to_end(
+    isolated_workbench_svc: StudyWorkbenchService,
+) -> None:
+    app = FastAPI()
+    app.include_router(workbenches_router, prefix="/api/workbenches")
+    client = TestClient(app)
+
+    create_resp = client.post(
+        "/api/workbenches",
+        json={
+            "html": SAMPLE_MATH_HTML,
+            "tags": ["指数函数", "对数函数"],
+            "summary": "25张记忆卡片与图像实验室",
+        },
+    )
+    assert create_resp.status_code == 200
+    created = create_resp.json()
+    wb_id = created["id"]
+    assert created["subject"] == "math"
+    assert created["stage"] == "senior-high"
+
+    tax_resp = client.get("/api/workbenches/taxonomy")
+    assert tax_resp.status_code == 200
+    assert tax_resp.json()["total"] == 1
+
+    patch_resp = client.patch(
+        f"/api/workbenches/{wb_id}",
+        json={"starred": True, "category": "基本初等函数"},
+    )
+    assert patch_resp.status_code == 200
+    assert patch_resp.json()["starred"] is True
+    assert patch_resp.json()["category"] == "基本初等函数"
+
+    preview_resp = client.get(f"/api/workbenches/{wb_id}/preview")
+    assert preview_resp.status_code == 200
+    assert "sandbox allow-scripts allow-modals" in preview_resp.headers["content-security-policy"]
+    assert "allow-same-origin" not in preview_resp.headers["content-security-policy"]
+
+    dl_resp = client.get(f"/api/workbenches/{wb_id}/download")
+    assert dl_resp.status_code == 200
+    assert "attachment" in dl_resp.headers["content-disposition"]
+
+    del_resp = client.delete(f"/api/workbenches/{wb_id}")
+    assert del_resp.status_code == 200
+    assert client.get(f"/api/workbenches/{wb_id}").status_code == 404

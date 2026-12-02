@@ -2440,6 +2440,7 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     "write_memory",
     "learning_status",
     "learning_update",
+    "study_workbench",
     "read_skill",
     "list_notebook",
     "list_favorites",

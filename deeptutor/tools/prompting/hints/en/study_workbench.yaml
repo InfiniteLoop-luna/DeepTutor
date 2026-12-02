@@ -1,0 +1,5 @@
+short_description: "Save, browse, and reuse subject-classified HTML study workbenches (/space/workbenches)."
+when_to_use: "Call `save` whenever you generate or revise a knowledge-point HTML study workbench; call `list` or `get` to inspect or iterate on existing workbenches."
+input_format: "`action` required (`save` | `list` | `get` | `update`). For `save`, pass `path` (workspace-relative HTML file) or `html`, along with `title`, `subject`, `category`, `stage`, `tags`, and `summary`."
+guideline: "Always archive generated HTML study workbenches with `study_workbench(action='save', ...)`, and still call `workspace_present` when `exec` wrote a workspace file."
+phase: "exploration"
