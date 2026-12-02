@@ -10,9 +10,10 @@ from typing import Annotated, Literal
 import zipfile
 
 from defusedxml.ElementTree import ParseError
-from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field, StringConstraints
 
+from deeptutor.services.auth import TokenPayload
 from deeptutor.services.practice.answers import check_answer
 from deeptutor.services.practice.importing import MAX_BYTES, preview
 from deeptutor.services.practice.scheduler import Rating, day_bounds
@@ -20,9 +21,61 @@ from deeptutor.services.practice.sets import PracticeSetStore
 from deeptutor.services.practice.storage import PracticeStore, ReviewConflict
 from deeptutor.services.session import get_sqlite_session_store
 
+from .auth import require_auth
 from .question_notebook import NotebookEntryItem
 
 router = APIRouter()
+
+
+class LocalExercise(BaseModel):
+    id: str
+    subject: Literal["math", "physics"]
+    stem: str
+    source_label: str
+    page: int = Field(ge=1)
+    number: str
+    types: list[str]
+    source_answer: str | None
+    checked_solution: str | None
+
+
+class LocalExercisePage(BaseModel):
+    configured: bool
+    grade: str
+    total: int = Field(ge=0)
+    items: list[LocalExercise]
+
+
+@router.get("/local-exercises", response_model=LocalExercisePage)
+async def local_exercises(
+    response: Response,
+    user: Annotated[TokenPayload | None, Depends(require_auth)],
+    subject: Literal["math", "physics", ""] = "",
+    q: str = Query(default="", max_length=100),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=50),
+):
+    """Browse a host-mounted exercise source without importing into any account."""
+    from deeptutor.services.practice.local_exercise_config import (
+        LocalExerciseError,
+        can_read_local_exercises,
+    )
+    from deeptutor.services.practice.local_exercises import list_local_exercises
+
+    # The mounted directory belongs to one household, not to every user of
+    # this installation. Never treat the auth-disabled synthetic admin as its owner.
+    if user is None:
+        raise HTTPException(403, "Local exercises require an authenticated owner")
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        if not can_read_local_exercises(user_id=user.user_id, role=user.role):
+            raise HTTPException(403, "This account does not have access to the local exercise bank")
+        return await asyncio.to_thread(
+            list_local_exercises, subject=subject, q=q.strip(), offset=offset, limit=limit
+        )
+    except LocalExerciseError:
+        # A path or file title in an OS/parser exception can identify the student.
+        raise HTTPException(503, "Local exercise source could not be verified") from None
 
 
 class PracticeSummary(BaseModel):

@@ -15,13 +15,15 @@ import { ReviewHome } from "./ReviewHome";
 import { PracticeImport } from "./PracticeImport";
 import { PracticeSession } from "./PracticeSession";
 import { PracticeInsights } from "./PracticeInsights";
+import { LocalExerciseBank, LocalExerciseWorkspace } from "./LocalExerciseBank";
 
-type CollectionView = "bank" | "mistakes" | "documents" | "sets";
+type CollectionView = "bank" | "local" | "mistakes" | "documents" | "sets";
 
-const LIBRARY_VIEWS: CollectionView[] = ["bank", "mistakes", "documents", "sets"];
+const LIBRARY_VIEWS: CollectionView[] = ["bank", "local", "mistakes", "documents", "sets"];
 const PRACTICE_VIEWS: CollectionView[] = ["bank", "mistakes"];
 const VIEW_LABELS: Record<CollectionView, string> = {
   bank: "Question Bank",
+  local: "Local exercise bank",
   mistakes: "Mistakes",
   documents: "Sources and import",
   sets: "Practice sets",
@@ -30,7 +32,9 @@ const VIEW_LABELS: Record<CollectionView, string> = {
 /** Shared collections and imports; both surfaces can start a manual practice session. */
 export function PracticePage({ mode = "practice" }: { mode?: "practice" | "library" }) {
   const search = useSearchParams();
-  if (mode === "practice" && !search.has("question")) return <ReviewHome />;
+  if (mode === "practice" && !search.has("question")) {
+    return search.get("view") === "local" ? <LocalExerciseWorkspace /> : <ReviewHome />;
+  }
   return <PracticeCollectionPage mode={mode} initialImport={search.get("create") === "1"} />;
 }
 
@@ -275,7 +279,9 @@ function PracticeCollectionPage({
             ))}
           </div>
           <div id="practice-collection" role="tabpanel" aria-labelledby={`practice-tab-${tab}`}>
-            {tab === "documents" ? (
+            {tab === "local" ? (
+              <LocalExerciseBank />
+            ) : tab === "documents" ? (
               <QuestionBankImportWorkspace
                 onImported={imported}
                 onBrowseSource={id => switchTab("bank", id)}

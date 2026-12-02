@@ -15,6 +15,7 @@ import { useCreateRequest } from '../create-request'
 import { PracticeSession } from './PracticeSession'
 import { PracticeImport } from './PracticeImport'
 import { PracticeInsights } from './PracticeInsights'
+import { practiceRoute } from '@/lib/learning-routes'
 
 export function ReviewHome() {
   const { t } = useTranslation()
@@ -118,6 +119,17 @@ export function ReviewHome() {
               }}
             />
           )}
+          <Link
+            href={practiceRoute(new URLSearchParams({ view: 'local' }))}
+            className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 hover:bg-muted"
+          >
+            <Library size={20} className="shrink-0 text-primary" />
+            <div className="flex-1">
+              <span className="block text-sm font-semibold">{t('Get exercises from study materials')}</span>
+              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{t('Find original math and physics questions directly in your local exercise bank.')}</span>
+            </div>
+            <ArrowRight size={16} />
+          </Link>
           <section
             className="overflow-hidden rounded-2xl border border-border bg-card"
             aria-labelledby="review-today"

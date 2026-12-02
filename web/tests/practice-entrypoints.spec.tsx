@@ -92,6 +92,9 @@ it("opens daily review in Personalized Learning", async () => {
   expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Practice");
   expect(await screen.findByRole("region", { name: "Today's review" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Start today's review" })).toBeEnabled();
+  expect(screen.getByRole("link", { name: /Get exercises from study materials/ })).toHaveAttribute(
+    "href", "/learning/practice?view=local"
+  );
   expect(api.getPracticeSummary).toHaveBeenCalledWith();
 });
 

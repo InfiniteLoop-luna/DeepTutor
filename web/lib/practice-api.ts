@@ -80,6 +80,32 @@ function params(): string {
 }
 export const getPracticeSummary = () => request<PracticeSummary>(`/summary?${params()}`)
 export const getPracticeQueue = () => request<PracticeQuestion[]>(`/queue?${params()}`)
+
+export type LocalExerciseSubject = 'math' | 'physics'
+export interface LocalExercise {
+  id: string
+  subject: LocalExerciseSubject
+  stem: string
+  source_label: string
+  page: number
+  number: string
+  types: string[]
+  source_answer: string | null
+  checked_solution: string | null
+}
+export interface LocalExercisePage {
+  configured: boolean
+  grade: string
+  total: number
+  items: LocalExercise[]
+}
+export function getLocalExercises(
+  subject: LocalExerciseSubject, q: string, offset: number, limit: number, signal?: AbortSignal
+) {
+  const query = new URLSearchParams({ subject, q, offset: String(offset), limit: String(limit) })
+  return request<LocalExercisePage>(`/local-exercises?${query}`, { signal })
+}
+
 export interface SavedPracticeSet {
   id: string
   name: string
