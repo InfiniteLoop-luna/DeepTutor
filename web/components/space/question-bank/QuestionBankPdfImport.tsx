@@ -40,6 +40,15 @@ function questionStatus(question: PdfImportQuestion) {
   return question.approved ? "Approved" : "Pending review";
 }
 
+function questionSnippet(text: string) {
+  return text
+    .replace(/\$+/g, "")
+    .replace(/\\(?:left|right|mathbf|mathrm|text|qquad|quad)\b/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 34);
+}
+
 function firstQuestion(batch: PdfImportBatch) {
   return batch.questions.find(question => question.status === "pending") ?? batch.questions[0];
 }
@@ -181,7 +190,31 @@ export default function QuestionBankPdfImport({
   function changeQuestion(id: string, patch: Partial<PdfImportQuestion>) {
     setBatch(current => current ? {
       ...current,
-      questions: current.questions.map(question => question.id === id ? { ...question, approved: false, ...patch } : question),
+      questions: current.questions.map(question => {
+        if (question.id !== id) return question;
+        const next = { ...question, ...patch };
+        if (patch.approved === undefined) {
+          const valid = pdfQuestionCanBeApproved(next, current.page_count);
+          const becameNonEmpty = !question.question.trim() && Boolean(next.question.trim());
+          next.approved = valid && (question.approved || becameNonEmpty);
+        }
+        return next;
+      }),
+    } : current);
+    setDirty(true);
+    setNotice("");
+  }
+
+  function setAllApprovals(approve: boolean) {
+    setBatch(current => current ? {
+      ...current,
+      questions: current.questions.map(question => {
+        if (question.status !== "pending") return question;
+        if (!approve) return { ...question, approved: false };
+        return pdfQuestionCanBeApproved(question, current.page_count)
+          ? { ...question, approved: true }
+          : question;
+      }),
     } : current);
     setDirty(true);
     setNotice("");
@@ -225,6 +258,14 @@ export default function QuestionBankPdfImport({
   const row = rows[index];
   const approved = rows.filter(question => question.status === "pending" && question.approved).length;
   const pending = rows.filter(question => question.status === "pending" && !question.approved).length;
+  const eligiblePending = batch
+    ? rows.filter(
+        question =>
+          question.status === "pending" &&
+          !question.approved &&
+          pdfQuestionCanBeApproved(question, batch.page_count),
+      ).length
+    : 0;
   const canEdit = batch?.status === "draft" && !busy;
   const canApprove = row && batch && pdfQuestionCanBeApproved(row, batch.page_count);
   const hasInvalidMetadata = batch && rows.some(question => question.status === "pending" && (
@@ -311,13 +352,37 @@ export default function QuestionBankPdfImport({
       {batch && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-            <p className="min-w-0 break-all text-sm font-medium" title={batch.filename}>{batch.filename}</p>
-            {batch.status !== "processing" && (
-              <p aria-live="polite" className="shrink-0 text-xs text-muted-foreground">
-                {t("{{pending}} pending · {{approved}} approved", { pending, approved })}
-              </p>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <p className="min-w-0 break-all text-sm font-medium" title={batch.filename}>{batch.filename}</p>
+              {batch.status !== "processing" && (
+                <p aria-live="polite" className="shrink-0 text-xs text-muted-foreground">
+                  {t("{{pending}} pending · {{approved}} approved", { pending, approved })}
+                </p>
+              )}
+            </div>
+            {batch.status === "draft" && (
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {eligiblePending > 0 && (
+                  <button type="button" className={button} disabled={!canEdit} onClick={() => setAllApprovals(true)}>
+                    <Check size={15} aria-hidden="true" />
+                    {t("Approve all ({{count}})", { count: eligiblePending })}
+                  </button>
+                )}
+                {approved > 0 && (
+                  <button type="button" className={button} disabled={!canEdit} onClick={() => setAllApprovals(false)}>
+                    {t("Clear approvals")}
+                  </button>
+                )}
+                <button type="button" className={button} disabled={!canEdit || !dirty || Boolean(hasInvalidMetadata)} onClick={() => submit(false)}>{t("Save draft")}</button>
+                <button type="button" className={primaryButton} disabled={!canEdit || !approved || Boolean(hasInvalidMetadata)} onClick={() => submit(true)}>
+                  {t("Import approved questions ({{count}})", { count: approved })}
+                </button>
+              </div>
             )}
           </div>
+          {batch.status === "draft" && hasInvalidMetadata && (
+            <p className="text-xs text-destructive">{t("Fix the invalid page range or tags before saving this draft.")}</p>
+          )}
           {batch.result && (
             <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2 text-sm">
               <span>{t("Imported {{created}} questions; skipped {{duplicates}} duplicates.", { created: batch.result.imported, duplicates: batch.result.duplicates })}</span>
@@ -367,7 +432,7 @@ export default function QuestionBankPdfImport({
                       >
                         {rows.map((question, i) => (
                           <option key={question.id} value={question.id}>
-                            {t("Original PDF page {{page}}", { page: question.page || 1 })} · {question.number || i + 1} · {t(questionStatus(question))} · {question.question.trim().slice(0, 34)}
+                            {t("Original PDF page {{page}}", { page: question.page || 1 })} · {question.number || i + 1} · {t(questionStatus(question))} · {questionSnippet(question.question)}
                           </option>
                         ))}
                       </select>
@@ -406,7 +471,7 @@ export default function QuestionBankPdfImport({
                             {t("Remove")}
                           </button>
                           {!canApprove && (
-                            <p className="w-full text-xs text-muted-foreground">{t("Check the page range, question and answer before approving. Choice questions need matching options and answers.")}</p>
+                            <p className="w-full text-xs text-muted-foreground">{t("Check the page range, tags, and question before approving. Answers are optional.")}</p>
                           )}
                         </div>
                       )}
@@ -424,17 +489,6 @@ export default function QuestionBankPdfImport({
               )}
             </div>
           </div>
-          {batch.status === "draft" && (
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
-              {hasInvalidMetadata && (
-                <p className="flex-1 text-xs text-destructive">{t("Fix the invalid page range or tags before saving this draft.")}</p>
-              )}
-              <button type="button" className={button} disabled={!canEdit || !dirty || Boolean(hasInvalidMetadata)} onClick={() => submit(false)}>{t("Save draft")}</button>
-              <button type="button" className={primaryButton} disabled={!canEdit || !approved || Boolean(hasInvalidMetadata)} onClick={() => submit(true)}>
-                {t("Import approved questions ({{count}})", { count: approved })}
-              </button>
-            </div>
-          )}
         </>
       )}
     </section>

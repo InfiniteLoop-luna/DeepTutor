@@ -368,6 +368,7 @@ MODEL_OVERRIDES: dict[str, dict[str, object]] = {
     "bakllava": {"supports_vision": True},
     "moondream": {"supports_vision": True},
     "minicpm-v": {"supports_vision": True},
+    "omniedu": {"supports_vision": True},
     "gpt-3.5": {"supports_vision": False},
     # Moonshot / Kimi vision models
     # https://platform.kimi.com/docs/guide/use-kimi-vision-model

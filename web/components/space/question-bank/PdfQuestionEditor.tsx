@@ -1,9 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, X } from "lucide-react";
+import { ChevronDown, Eye, Pencil, Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import MarkdownRenderer from "@/components/common/MarkdownRenderer";
 import type { TextbookCatalog } from "@/lib/notebook-api";
+import { practiceMarkdown } from "@/lib/practice-content";
+import { optionIsAnswer } from "@/lib/question-bank-answers";
 import type { PdfImportQuestion, PdfQuestionType } from "@/lib/question-bank-pdf-api";
 import { TextbookSectionOptions } from "./BankCurriculum";
 
@@ -11,6 +14,14 @@ const OPTION_KEYS = "ABCDEFGHIJ".split("");
 
 const field = "w-full rounded-lg border border-border bg-background px-2.5 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 disabled:opacity-70";
 const label = "block space-y-1 text-xs font-medium";
+
+const QUESTION_TYPE_LABELS: Record<PdfQuestionType, string> = {
+  single_choice: "Single Choice",
+  multi_choice: "Multiple Select",
+  true_false: "True or False",
+  fill_blank: "Fill in the Blank",
+  short_answer: "Short Answer",
+};
 
 function isChoice(type: PdfQuestionType) {
   return type === "single_choice" || type === "multi_choice";
@@ -25,28 +36,14 @@ export function pdfQuestionHasValidTags(question: PdfImportQuestion) {
   return question.tags.length <= 20 && question.tags.every(tag => Array.from(tag).length <= 100);
 }
 
+const MEANINGFUL_STEM = /[\p{L}\p{N}]/u;
+
 export function pdfQuestionCanBeApproved(question: PdfImportQuestion, pageCount: number) {
-  const answer = question.correct_answer.trim();
-  if (
-    !question.question.trim() || !answer || !pdfQuestionHasValidPages(question, pageCount) ||
-    !pdfQuestionHasValidTags(question)
-  ) return false;
-  if (question.question_type === "true_false") {
-    return /^(true|false|正确|错误|对|错|是|否|t|f|0|1)$/i.test(answer);
-  }
-  if (!isChoice(question.question_type)) return true;
-
-  const choices = Object.entries(question.options).filter(([, value]) => value.trim());
-  if (choices.length < 2) return false;
-  if (choices.some(([, value]) => value.trim() === answer)) return true;
-
-  const labels = new Set(choices.map(([key]) => key.toUpperCase()));
-  let keys = answer.toUpperCase().split(/[,;，；\s]+/).filter(Boolean);
-  if (question.question_type === "multi_choice" && keys.length === 1 && !labels.has(keys[0])) {
-    keys = Array.from(keys[0]);
-  }
-  return keys.length > 0 && (question.question_type === "multi_choice" || keys.length === 1) &&
-    keys.every(key => labels.has(key));
+  return Boolean(
+    MEANINGFUL_STEM.test(question.question) &&
+      pdfQuestionHasValidPages(question, pageCount) &&
+      pdfQuestionHasValidTags(question),
+  );
 }
 
 export default function PdfQuestionEditor({
@@ -67,9 +64,139 @@ export default function PdfQuestionEditor({
   const options: Record<string, string> = Object.keys(question.options).length ? question.options : { A: "", B: "" };
   const nextOption = OPTION_KEYS.find(key => !Object.prototype.hasOwnProperty.call(options, key));
   const displaySection = catalog || question.textbook_section_id;
+  const previewOptions = isChoice(question.question_type)
+    ? Object.entries(question.options).sort(([a], [b]) => a.localeCompare(b))
+    : [];
+  const startOpen = !question.question.trim();
 
   return (
-    <fieldset disabled={disabled} className="min-w-0 space-y-3">
+    <div className="min-w-0 space-y-3">
+      <div
+        aria-label={t("Rendered preview")}
+        className="space-y-3 rounded-xl border border-border bg-muted/20 p-3.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+            <Eye size={14} aria-hidden="true" />
+            {t("Rendered preview")}
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {question.number && (
+              <span className="rounded bg-muted px-1.5 py-0.5 font-medium text-foreground">
+                {t("No. {{number}}", { number: question.number })}
+              </span>
+            )}
+            <span className="rounded bg-muted px-1.5 py-0.5">
+              {t(QUESTION_TYPE_LABELS[question.question_type])}
+            </span>
+            <span className="rounded bg-muted px-1.5 py-0.5">
+              {t("PDF p. {{page}}", { page: question.page || 1 })}
+            </span>
+          </div>
+        </div>
+
+        <div className="min-w-0 text-[14px] leading-relaxed text-foreground [overflow-wrap:anywhere]">
+          {question.question.trim() ? (
+            <MarkdownRenderer
+              learningTextSize={16}
+              content={practiceMarkdown(question.question)}
+              variant="prose"
+              className="text-[14px] leading-relaxed [overflow-wrap:anywhere]"
+              allowHtml={false}
+              enableMath
+            />
+          ) : (
+            <p className="text-xs italic text-muted-foreground">{t("Question stem is empty.")}</p>
+          )}
+        </div>
+
+        {previewOptions.length > 0 && (
+          <div className="space-y-1.5">
+            {previewOptions.map(([key, text]) => {
+              const isCorrect = optionIsAnswer(key, text, question.correct_answer || "");
+              return (
+                <div
+                  key={key}
+                  className={`flex items-start gap-2 rounded-lg border px-2.5 py-1.5 text-[13px] ${
+                    isCorrect
+                      ? "border-green-200 bg-green-50/70 dark:border-green-900 dark:bg-green-950/25"
+                      : "border-transparent bg-background/80"
+                  }`}
+                >
+                  <span
+                    className={`mt-px shrink-0 font-semibold ${
+                      isCorrect ? "text-green-600 dark:text-green-400" : "text-muted-foreground"
+                    }`}
+                  >
+                    {key}.
+                  </span>
+                  <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    {text.trim() ? (
+                      <MarkdownRenderer
+                        learningTextSize={16}
+                        content={practiceMarkdown(text)}
+                        variant="compact"
+                        className="font-sans text-[13px] [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_p]:my-0"
+                        allowHtml={false}
+                        enableMath
+                      />
+                    ) : (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    )}
+                  </div>
+                  {isCorrect && (
+                    <span className="mt-px shrink-0 text-[11px] font-medium text-green-600 dark:text-green-400">
+                      ✓
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {question.correct_answer.trim() && (
+          <div className="rounded-lg border border-green-200/70 bg-green-50/40 px-2.5 py-2 text-[13px] dark:border-green-900/50 dark:bg-green-950/20">
+            <div className="mb-1 text-[11px] font-medium text-green-700 dark:text-green-400">
+              {t("Reference Answer")}
+            </div>
+            <MarkdownRenderer
+              learningTextSize={16}
+              content={practiceMarkdown(question.correct_answer)}
+              variant="compact"
+              className="text-[13px] leading-relaxed [&_p:first-child]:mt-0 [&_p:last-child]:mb-0"
+              allowHtml={false}
+              enableMath
+            />
+          </div>
+        )}
+
+        {question.explanation.trim() && (
+          <div className="rounded-lg border border-blue-200/60 bg-blue-50/30 px-2.5 py-2 text-[13px] dark:border-blue-900/40 dark:bg-blue-950/15">
+            <div className="mb-1 text-[11px] font-medium text-blue-600 dark:text-blue-400">
+              {t("Explanation")}
+            </div>
+            <MarkdownRenderer
+              learningTextSize={16}
+              content={practiceMarkdown(question.explanation)}
+              variant="prose"
+              className="text-[13px] leading-relaxed"
+              allowHtml={false}
+              enableMath
+            />
+          </div>
+        )}
+      </div>
+
+      <details open={startOpen} className="group rounded-xl border border-border bg-background/60">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <Pencil size={13} aria-hidden="true" />
+            {t("Edit question & LaTeX source")}
+          </span>
+          <ChevronDown size={14} aria-hidden="true" className="transition-transform group-open:rotate-180" />
+        </summary>
+        <fieldset disabled={disabled} className="min-w-0 space-y-3 border-t border-border p-3">
       <div className="grid grid-cols-3 gap-2">
         <label className={label}>
           <span>{t("Question number")}</span>
@@ -180,7 +307,11 @@ export default function PdfQuestionEditor({
           maxLength={20000}
           value={question.correct_answer}
           onChange={event => onChange({ correct_answer: event.target.value })}
-          placeholder={isChoice(question.question_type) ? t("Enter option letters, for example A or A,C.") : undefined}
+          placeholder={
+            isChoice(question.question_type)
+              ? t("Optional. Enter option letters, for example A or A,C.")
+              : t("Optional. Leave blank if unavailable.")
+          }
           className={field}
         />
       </label>
@@ -228,5 +359,7 @@ export default function PdfQuestionEditor({
         )}
       </label>
     </fieldset>
+      </details>
+    </div>
   );
 }

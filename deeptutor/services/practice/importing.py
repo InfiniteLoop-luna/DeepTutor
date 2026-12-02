@@ -130,11 +130,22 @@ def parse_rows(data: bytes, filename: str) -> list[tuple[int, dict]]:
     ]
 
 
-def normalize_question(raw: dict) -> dict:
+def normalize_question(
+    raw: dict,
+    *,
+    allow_empty_answer: bool = False,
+    allow_empty_options: bool = False,
+) -> dict:
     row = {str(key).strip().lower(): value for key, value in raw.items()}
     fields = {key: next((row[a] for a in names if a in row), "") for key, names in ALIASES.items()}
     question, answer = _cell(fields["question"]), _cell(fields["correct_answer"])
-    if not question or not answer:
+    if not question:
+        raise ValueError(
+            "Question is required"
+            if allow_empty_answer
+            else "Question and correct answer are required"
+        )
+    if not answer and not allow_empty_answer:
         raise ValueError("Question and correct answer are required")
     options = fields["options"] or {}
     if isinstance(options, str):
@@ -144,7 +155,9 @@ def normalize_question(raw: dict) -> dict:
     if not isinstance(options, dict) or len(options) > 10:
         raise ValueError("Options must contain at most 10 named choices")
     options = {
-        str(key).strip().upper(): _cell(value) for key, value in options.items() if _cell(value)
+        str(key).strip().upper(): _cell(value)
+        for key, value in options.items()
+        if str(key).strip() and (allow_empty_options or _cell(value))
     }
     for letter in "ABCDEFGHIJ":
         value = row.get(letter.lower(), row.get(f"选项{letter.lower()}", ""))
@@ -155,27 +168,37 @@ def normalize_question(raw: dict) -> dict:
     if kind is None:
         raise ValueError("Unknown question type")
     if kind == "true_false":
-        truths = {"true", "正确", "对", "是", "t", "1"}
-        falses = {"false", "错误", "错", "否", "f", "0"}
-        if answer.lower() not in truths | falses:
-            raise ValueError("A true/false answer must be true or false")
+        truths = {"true", "正确", "对", "是", "t", "1", "√", "✓"}
+        falses = {"false", "错误", "错", "否", "f", "0", "×", "✗"}
         options = {"T": "True", "F": "False"}
-        answer = "T" if answer.lower() in truths else "F"
+        if answer:
+            if answer.lower() in truths:
+                answer = "T"
+            elif answer.lower() in falses:
+                answer = "F"
+            elif not allow_empty_answer:
+                raise ValueError("A true/false answer must be true or false")
     if kind in {"single_choice", "multi_choice"}:
-        if len(options) < 2:
+        if len(options) < 2 and not allow_empty_options:
             raise ValueError("Choice questions need at least two options")
-        if answer in options.values():
-            answer = next(key for key, text in options.items() if text == answer)
-        keys = [key.strip().upper() for key in re.split(r"[,;，；\s]+", answer) if key.strip()]
-        if kind == "multi_choice" and len(keys) == 1 and keys[0] not in options:
-            keys = list(keys[0])
-        if (
-            not keys
-            or any(key not in options for key in keys)
-            or (kind == "single_choice" and len(keys) != 1)
-        ):
-            raise ValueError("The answer must name existing option keys (multi-choice: A,C)")
-        answer = ",".join(sorted(set(keys)))
+        if answer:
+            if options and any(text and text == answer for text in options.values()):
+                answer = next(key for key, text in options.items() if text and text == answer)
+            keys = [
+                key.strip().upper() for key in re.split(r"[,;，；\s]+", answer) if key.strip()
+            ]
+            allowed_keys = set(options.keys()) if options else set("ABCDEFGHIJ")
+            if kind == "multi_choice" and len(keys) == 1 and keys[0] not in allowed_keys:
+                keys = list(keys[0])
+            valid_choice_keys = (
+                bool(keys)
+                and all(key in allowed_keys for key in keys)
+                and (kind != "single_choice" or len(keys) == 1)
+            )
+            if valid_choice_keys:
+                answer = ",".join(sorted(set(keys)))
+            elif not allow_empty_options:
+                raise ValueError("The answer must name existing option keys (multi-choice: A,C)")
     tags_value = fields["tags"]
     tags = tags_value if isinstance(tags_value, list) else re.split(r"[,;，；]", _cell(tags_value))
     tags = list(dict.fromkeys(_cell(tag) for tag in tags if _cell(tag)))

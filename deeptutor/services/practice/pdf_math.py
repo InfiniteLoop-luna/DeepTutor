@@ -1,0 +1,1096 @@
+"""Math-aware PDF extraction, LaTeX normalization, and Vision-LLM transcription."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import logging
+import os
+import re
+from typing import Any
+
+_logger = logging.getLogger(__name__)
+
+MAX_VISION_PAGES = 60
+_VISION_PAGE_TIMEOUT = 180.0
+_VISION_SYSTEM_PROMPT = (
+    "You are a verbatim exam and math-formula OCR transcriber. "
+    "Output only the transcribed page text in clean Markdown with standard KaTeX LaTeX "
+    "($...$ for inline math, $$...$$ for display math). Never solve questions or add commentary."
+)
+_VISION_TRANSCRIBE_PROMPT = (
+    "请严格按原文逐字转录这张试卷/习题页面中的所有文字与数学公式，要求：\n"
+    "1. 所有数学公式、变量、上下标、分式、根号、对数、指数、集合、区间、不等式统一使用标准 KaTeX LaTeX："
+    "行内公式用单行单个美元符号 `$ ... $`（内部不要换行，含 `\\begin{cases}...\\end{cases}` 时也写成单行），独立公式用 `$$ ... $$`，不要使用 `\\(...\\)` 或 `\\[...\\]`。\n"
+    "2. 完整保留原有大题标题（如 `一．选择题`、`参考答案`）、题号（如 `1.`、`（多选）7.`）、小题号（`（1）`、`（2）`）、带圈序号（`①②③④⑤`，切勿改写为 `1. 2.`）与选项标号（`A.`、`B.`、`C.`、`D.`）。\n"
+    "3. 忠实转录所有图片公式与矢量公式（分式 `\\frac{}{}`、根式 `\\sqrt{}`、分段函数 `\\begin{cases}...\\end{cases}` 等），绝对不要解题，也不要补充原页没有的答案或解析。\n"
+    "4. 不要输出页眉页脚（如 `第1页（共3页）`）、版权声明，忽略函数配图内部孤立散落的坐标轴刻度字母（如单独的 `x`、`y`、`O`），也不要用 ``` 代码块包裹输出。\n"
+    "5. 填空横线（含图形横线或空白横线位）统一保留为 `____`，选择题括弧保留为 `（　　）`。\n"
+    "6. 若选择题的选项 `A.`、`B.`、`C.`、`D.` 本身是函数图象或几何图形而无文字，必须保留选项标号并写为 `A. （见原卷图象）`、`B. （见原卷图象）`、`C. （见原卷图象）`、`D. （见原卷图象）`，切勿省略选项标号。"
+)
+
+# Microsoft Symbol / MathType Private Use Area (U+F000-U+F0FF) mapping.
+_PUA_MAP = str.maketrans(
+    {
+        "\uf020": " ",
+        "\uf022": "∀",
+        "\uf024": "∃",
+        "\uf028": "(",
+        "\uf029": ")",
+        "\uf02a": "*",
+        "\uf02b": "+",
+        "\uf02c": ",",
+        "\uf02d": "-",
+        "\uf02e": ".",
+        "\uf02f": "/",
+        "\uf03c": "<",
+        "\uf03d": "=",
+        "\uf03e": ">",
+        "\uf044": "Δ",
+        "\uf05b": "[",
+        "\uf05c": "∴",
+        "\uf05d": "]",
+        "\uf05e": "^",
+        "\uf061": "α",
+        "\uf062": "β",
+        "\uf064": "δ",
+        "\uf065": "ε",
+        "\uf066": "φ",
+        "\uf067": "γ",
+        "\uf068": "η",
+        "\uf06c": "λ",
+        "\uf06d": "μ",
+        "\uf070": "π",
+        "\uf071": "θ",
+        "\uf072": "ρ",
+        "\uf073": "σ",
+        "\uf074": "τ",
+        "\uf077": "ω",
+        "\uf07b": "{",
+        "\uf07c": "|",
+        "\uf07d": "}",
+        "\uf07e": "~",
+        "\uf0a3": "≤",
+        "\uf0a5": "∞",
+        "\uf0ae": "→",
+        "\uf0b0": "°",
+        "\uf0b1": "±",
+        "\uf0b3": "≥",
+        "\uf0b4": "×",
+        "\uf0b8": "÷",
+        "\uf0b9": "≠",
+        "\uf0ba": "≡",
+        "\uf0bb": "≈",
+        "\uf0bc": "…",
+        "\uf0c6": "∅",
+        "\uf0c7": "∩",
+        "\uf0c8": "∪",
+        "\uf0c9": "⊃",
+        "\uf0ca": "⊇",
+        "\uf0cc": "⊂",
+        "\uf0cd": "⊆",
+        "\uf0ce": "∈",
+        "\uf0cf": "∉",
+        "\uf0d0": "∠",
+        "\uf0d6": "√",
+        "\uf0d7": "·",
+        "\uf0de": "⇒",
+        "\uf0df": "⇔",
+    }
+)
+_PUA_RANGE = re.compile(r"[\uf000-\uf0ff]")
+_CJK = re.compile(r"[\u4e00-\u9fff]")
+_SCRIPT_BASE = re.compile(r"[A-Za-z0-9)\]}|′'°]$")
+
+_MATH_FUNCS = {
+    "log",
+    "ln",
+    "lg",
+    "sin",
+    "cos",
+    "tan",
+    "cot",
+    "sec",
+    "csc",
+    "arcsin",
+    "arccos",
+    "arctan",
+    "lim",
+    "max",
+    "min",
+    "exp",
+    "det",
+    "mod",
+    "gcd",
+    "lcm",
+    "inf",
+    "sup",
+    "abs",
+}
+
+_UNICODE_TO_LATEX: tuple[tuple[str, str], ...] = (
+    ("＝", "="),
+    ("＜", "<"),
+    ("＞", ">"),
+    ("﹣", "-"),
+    ("−", "-"),
+    ("＋", "+"),
+    ("≤", r"\le "),
+    ("≥", r"\ge "),
+    ("≠", r"\ne "),
+    ("×", r"\times "),
+    ("÷", r"\div "),
+    ("±", r"\pm "),
+    ("·", r"\cdot "),
+    ("⋅", r"\cdot "),
+    ("∈", r"\in "),
+    ("∉", r"\notin "),
+    ("⊆", r"\subseteq "),
+    ("⊇", r"\supseteq "),
+    ("⊂", r"\subset "),
+    ("⊃", r"\supset "),
+    ("∪", r"\cup "),
+    ("∩", r"\cap "),
+    ("∅", r"\varnothing "),
+    ("∞", r"\infty "),
+    ("∀", r"\forall "),
+    ("∃", r"\exists "),
+    ("∵", r"\because "),
+    ("∴", r"\therefore "),
+    ("⇒", r"\Rightarrow "),
+    ("⇔", r"\Leftrightarrow "),
+    ("→", r"\to "),
+    ("≈", r"\approx "),
+    ("≡", r"\equiv "),
+    ("⊥", r"\perp "),
+    ("∥", r"\parallel "),
+    ("∠", r"\angle "),
+    ("°", r"^\circ"),
+    ("π", r"\pi "),
+    ("α", r"\alpha "),
+    ("β", r"\beta "),
+    ("γ", r"\gamma "),
+    ("δ", r"\delta "),
+    ("ε", r"\varepsilon "),
+    ("θ", r"\theta "),
+    ("λ", r"\lambda "),
+    ("μ", r"\mu "),
+    ("ρ", r"\rho "),
+    ("σ", r"\sigma "),
+    ("τ", r"\tau "),
+    ("φ", r"\varphi "),
+    ("ω", r"\omega "),
+    ("Δ", r"\Delta "),
+    ("⋯", r"\cdots "),
+    ("…", r"\dots "),
+    ("ℝ", r"\mathbb{R}"),
+    ("ℕ", r"\mathbb{N}"),
+    ("ℤ", r"\mathbb{Z}"),
+    ("ℚ", r"\mathbb{Q}"),
+)
+
+_SUP_UNI = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ", "0123456789n")
+_SUB_UNI = str.maketrans("₀₁₂₃₄₅₆₇₈₉ₙ", "0123456789n")
+_SUP_UNI_RE = re.compile(r"[⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ]+")
+_SUB_UNI_RE = re.compile(r"[₀₁₂₃₄₅₆₇₈₉ₙ]+")
+
+_FUNC_RE = re.compile(
+    r"(?<![\\a-zA-Z])(arcsin|arccos|arctan|log|ln|lg|sin|cos|tan|cot|sec|csc|lim|max|min|exp)"
+    r"(?![a-zA-Z])"
+)
+_ATTACHED_FUNC_RE = re.compile(
+    r"(?<![\\a-zA-Z])([a-zA-Z])?(log|ln|lg|sin|cos|tan)(?=[_^(a-zA-Z0-9])"
+)
+_FENCED_OR_MATH = re.compile(
+    r"(```[\s\S]*?```|\$\$[\s\S]*?\$\$|\$(?:\\.|[^$\n])+\$)"
+)
+_DISPLAY_BRACKET = re.compile(r"\\\[([\s\S]*?)\\\]")
+_INLINE_PAREN = re.compile(r"\\\(([^\n]*?)\\\)")
+
+# Contiguous math expression candidate (no CJK characters; excludes fullwidth comma/parens
+# so Chinese prose clauses stay cleanly separated outside math mode).
+_MATH_CHARS = (
+    r"A-Za-z0-9._^\\=＝<＜>＞≤≥≠∈∉⊆⊇⊂⊃∪∩∅∞×÷±·⋅∀∃⇒⇔→≈≡⊥∥∠°"
+    r"παβγδεθλμρστφωΔ√ℝℕℤℚ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ₀₁₂₃₄₅₆₇₈₉ₙ…⋯+＋\-﹣−*/|,:;!'"
+    r"\(\)\[\]\{\}"
+)
+_MATH_RUN = re.compile(rf"[{_MATH_CHARS}](?:[{_MATH_CHARS} ]*[{_MATH_CHARS}])?")
+_STRONG_MATH_SIGNAL = re.compile(
+    r"[\^_=＝<＜>＞≤≥≠∈∉⊆⊇⊂⊃∪∩∅∞×÷±·⋅∀∃⇒⇔→≈≡⊥∥∠√παβγδεθλμρστφωΔℝℕℤℚ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ₀₁₂₃₄₅₆₇₈₉ₙ]"
+    r"|[A-Za-z0-9)\]}]\s*[+＋\-﹣−*/]\s*[A-Za-z0-9(\[{√]"
+    r"|(?<![A-Za-z0-9])[-﹣−][a-zA-Z](?![A-Za-z0-9])"
+    r"|(?<![a-zA-Z])(?:log|ln|lg|sin|cos|tan|cot|lim)"
+    r"|(?<![a-zA-Z])[fghFGH]\s*\([^)\s]+\)"
+    r"|[\[\(]\s*[-﹣−+]?\s*(?:\d+(?:/\d+)?|∞|[a-zA-Z])\s*,\s*[-﹣−+]?\s*(?:\d+(?:/\d+)?|∞|[a-zA-Z])\s*[\]\)]"
+    r"|\{[^}\n]*\|[^}\n]*\}"
+    r"|\{\s*[-﹣−+]?(?:\d+(?:/\d+)?|[a-zA-Z])(?:\s*,\s*[-﹣−+]?(?:\d+(?:/\d+)?|[a-zA-Z]))*\s*\}"
+)
+_PIECEWISE_INLINE = re.compile(
+    r"([a-zA-Z](?:\([a-zA-Z]\))?)\s*[=＝]\s*\{([^{}\n]+?[（(][^）)\n]+[）)][；;][^{}\n]+)\}"
+)
+_SET_COMPLEX = re.compile(
+    r"(?:(?P<lhs>[A-Z])\s*[=＝]\s*)?\{(?P<var>[A-Za-z0-9,()]+)\|(?P<body>[^{}\n]*?(?:或|，)[^{}\n]*?)\}"
+)
+_FULLWIDTH_INTERVAL = re.compile(
+    r"([\[(（]\s*[-﹣−+]?\s*(?:\d+(?:/\d+)?|∞|[a-zA-Z])\s*[,，]\s*[-﹣−+]?\s*(?:\d+(?:/\d+)?|∞|[a-zA-Z])\s*[\])）])"
+)
+_INLINE_CHOICES_BLOCK = re.compile(
+    r"(?P<before>[。.?？)）])\s*(?P<choices>A[.．、][^\n]*?[；;]\s*B[.．、][^\n]*?[；;]\s*C[.．、][^\n]*?(?:[；;]\s*D[.．、][^\n]*)?)$",
+    re.MULTILINE,
+)
+_INLINE_CHOICE_SPLIT = re.compile(r"[；;]\s*(?=[B-J][.．、])")
+_INLINE_SUBQUESTION_BREAK = re.compile(r"([。；;])\s*(?=[（(]\s*[1-9]\s*[）)])")
+_COMPLEMENT_RE = re.compile(r"\bC_(?:R|\\mathbb\{R\})\s*([A-Z])\b")
+_COMPLEMENT_U_RE = re.compile(r"\bC_([A-Z])\s*([A-Z])\b")
+_LINE_LIST_OR_OPT_PREFIX = re.compile(r"^((?:-\s+)?(?:\d{1,2}\.|[A-J][.．、])\s+)")
+_SUBQUESTION_PREFIX = re.compile(r"^([（(]\s*\d{1,2}\s*[）)]\s*)")
+_SUBQUESTION_ONLY = re.compile(r"^[（(]\s*\d{1,2}\s*[）)]$")
+_BLANK_PARENS = re.compile(r"^[（(][\s\u3000]*[）)]$")
+_UNDERSCORES = re.compile(r"^_+$")
+_QUESTION_CODE = re.compile(r"^[A-Z]\d+-[A-Z]\d+$")
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_SI_UNIT_ONLY = re.compile(
+    r"^(?:\d+(?:\.\d+)?\s*)?(?:m/s(?:\^?\d+)?|km/h|cm/s|mm/s|mg/L|g/L|kg/m(?:\^?\d+)?)$"
+)
+_LATEX_BRACE_COMMANDS = (
+    r"frac|dfrac|tfrac|sqrt|mathbb|mathbf|mathrm|mathcal|mathit|text|textbf|textit"
+    r"|operatorname|begin|end|binom|overline|underline|hat|tilde|vec|bar|dot|ddot"
+    r"|cancel|boxed|color|textcolor|phantom|substack|overset|underset|stackrel"
+)
+_TWO_ARG_COMMANDS = frozenset({"frac", "dfrac", "tfrac", "binom", "overset", "underset", "stackrel"})
+_ENGLISH_WORD = re.compile(r"(?<![\\a-zA-Z])[A-Za-z]{3,}(?![a-zA-Z])")
+_MATH_WORD_PATTERN = re.compile(
+    r"^[a-z]?(?:arcsin|arccos|arctan|log|ln|lg|sin|cos|tan|cot|sec|csc|lim|max|min|exp)[a-z]?$",
+    re.IGNORECASE,
+)
+_CJK_VAR_LIST = re.compile(
+    r"(?<=[\u4e00-\u9fff，。；：、（）“”\s])"
+    r"([a-z](?:,[a-z]){1,3})"
+    r"(?=[\u4e00-\u9fff，。；：、（）“”\s]|$)"
+)
+_CJK_SINGLE_VAR = re.compile(
+    r"(?:(?<=^)|(?<=[\u4e00-\u9fff，。；：、（）“” \n]))"
+    r"(?<!第)(?<!共)(?<!选)(?<!择)(?<!项)(?<!班)(?<!版)(?<!级)"
+    r"([a-zA-Z])"
+    r"(?=[\u4e00-\u9fff，。；：、（）“” ]|$)"
+    r"(?![.．)）])"
+)
+_CJK_VAR_ALLOW = set("abcdefghkmnpqrstxyzABCHMNPQRSTUXYZ")
+_CJK_SET_LABEL_PREFIX = re.compile(r"(?:集合|写出|列出|涉及|交集|并集|补集|子集|元素|构成|组成|与|和|、|及)\s*$")
+_CHOICE_ANSWER_PREFIX = re.compile(r"(?:^|[\n\u3000])(?:\*\*)?(?:\d{1,2}[.．、]?)?(?:\*\*)?\s*$")
+_UNICODE_MINUS_DIGIT = re.compile(r"−(?=\d)")
+
+
+def decode_pua(text: str) -> str:
+    """Decode Microsoft Symbol / MathType PUA codepoints into Unicode math symbols."""
+    if not _PUA_RANGE.search(text):
+        return text
+    translated = text.translate(_PUA_MAP)
+    return _PUA_RANGE.sub("", translated)
+
+
+def _format_script(kind: str, raw: str) -> str:
+    text = raw.strip()
+    if not text:
+        return ""
+    if len(text) == 1 and text.isalnum():
+        return f"{kind}{text}"
+    return f"{kind}{{{text}}}"
+
+
+def extract_page_math_lines(page: Any) -> tuple[list[str], bool]:
+    """Extract reading-order lines with reconstructed superscripts/subscripts.
+
+    Returns ``(lines, needs_vision)``, where ``needs_vision`` is True when the page
+    has embedded inline formula images, Symbol-font PUA corruption, or no text.
+    """
+    data = page.get_text("dict")
+    blocks = data.get("blocks") or []
+    page_w = float(page.rect.width or 0)
+    page_h = float(page.rect.height or 0)
+
+    formula_images = 0
+    figure_images = 0
+    raw_spans: list[dict[str, Any]] = []
+    has_pua = False
+
+    for block in blocks:
+        btype = block.get("type")
+        if btype == 1:
+            bbox = block.get("bbox") or (0, 0, 0, 0)
+            w, h = float(bbox[2] - bbox[0]), float(bbox[3] - bbox[1])
+            full_page = page_w > 0 and page_h > 0 and w > page_w * 0.85 and h > page_h * 0.85
+            if not full_page and 6.0 <= h <= 95.0 and 6.0 <= w <= 450.0:
+                formula_images += 1
+            elif not full_page and 6.0 <= h <= 260.0 and 6.0 <= w <= 500.0:
+                figure_images += 1
+        elif btype == 0:
+            for line in block.get("lines") or []:
+                for span in line.get("spans") or []:
+                    text = span.get("text") or ""
+                    if not text.strip():
+                        continue
+                    if _PUA_RANGE.search(text):
+                        has_pua = True
+                    bbox = span.get("bbox") or (0, 0, 0, 0)
+                    origin = span.get("origin") or (bbox[0], bbox[3])
+                    raw_spans.append(
+                        {
+                            "x0": float(bbox[0]),
+                            "y0": float(bbox[1]),
+                            "x1": float(bbox[2]),
+                            "y1": float(bbox[3]),
+                            "oy": float(origin[1]),
+                            "size": float(span.get("size") or 10.0),
+                            "flags": int(span.get("flags") or 0),
+                            "text": decode_pua(text),
+                        }
+                    )
+
+    if not raw_spans:
+        return [], True
+
+    raw_spans.sort(key=lambda s: (s["oy"], s["x0"]))
+    rows: list[dict[str, Any]] = []
+    for span in raw_spans:
+        placed = False
+        for row in reversed(rows[-4:]):
+            base_size = row["base_size"]
+            base_y = row["base_y"]
+            dy = abs(span["oy"] - base_y)
+            overlap = min(span["y1"], row["y1"]) - max(span["y0"], row["y0"])
+            min_h = max(1.0, min(span["y1"] - span["y0"], row["y1"] - row["y0"]))
+            if dy <= max(base_size * 0.52, 5.5) or (
+                overlap / min_h >= 0.35 and dy <= max(base_size * 0.85, 8.0)
+            ):
+                row["spans"].append(span)
+                row["y0"] = min(row["y0"], span["y0"])
+                row["y1"] = max(row["y1"], span["y1"])
+                if span["size"] >= row["base_size"] * 0.92 and len(span["text"].strip()) >= 1:
+                    row["body_sizes"].append((span["size"], len(span["text"].strip())))
+                    row["body_ys"].append((span["oy"], len(span["text"].strip())))
+                    row["base_size"] = max(s for s, _ in row["body_sizes"])
+                    total_w = sum(w for _, w in row["body_ys"])
+                    row["base_y"] = sum(y * w for y, w in row["body_ys"]) / total_w
+                placed = True
+                break
+        if not placed:
+            weight = max(1, len(span["text"].strip()))
+            rows.append(
+                {
+                    "base_y": span["oy"],
+                    "base_size": span["size"],
+                    "y0": span["y0"],
+                    "y1": span["y1"],
+                    "body_sizes": [(span["size"], weight)],
+                    "body_ys": [(span["oy"], weight)],
+                    "spans": [span],
+                }
+            )
+
+    rows.sort(key=lambda r: r["base_y"])
+    lines: list[str] = []
+    for row in rows:
+        spans = sorted(row["spans"], key=lambda s: s["x0"])
+        max_size = max(s["size"] for s in spans)
+        # Recompute body baseline from full-size spans on the row.
+        body = [s for s in spans if s["size"] >= max_size * 0.88]
+        if body:
+            total_w = sum(max(1, len(s["text"].strip())) for s in body)
+            base_y = sum(s["oy"] * max(1, len(s["text"].strip())) for s in body) / total_w
+            base_y1 = sum(s["y1"] * max(1, len(s["text"].strip())) for s in body) / total_w
+            base_size = max(s["size"] for s in body)
+        else:
+            base_y = row["base_y"]
+            base_y1 = row["y1"]
+            base_size = row["base_size"]
+
+        parts: list[str] = []
+        active_script: str | None = None
+        script_buf: list[str] = []
+        prev_x1: float | None = None
+
+        def flush_script() -> None:
+            nonlocal active_script
+            if active_script and script_buf:
+                parts.append(_format_script(active_script, "".join(script_buf)))
+            active_script = None
+            script_buf.clear()
+
+        for span in spans:
+            text = span["text"]
+            stripped = text.strip()
+            if not stripped:
+                continue
+            is_small = span["size"] <= base_size * 0.88
+            is_sup = bool(span["flags"] & 1) or (
+                is_small and span["oy"] < base_y - base_size * 0.14
+            )
+            is_sub = (
+                (not is_sup)
+                and is_small
+                and (
+                    span["oy"] > base_y + base_size * 0.08
+                    or span["y1"] > base_y1 + base_size * 0.08
+                )
+            )
+            script_kind = "^" if is_sup else ("_" if is_sub else None)
+
+            prev_tail = "".join(parts).rstrip()
+            can_attach = (
+                script_kind is not None
+                and len(stripped) <= 24
+                and not _CJK.search(stripped)
+                and (
+                    active_script == script_kind
+                    or (prev_tail and bool(_SCRIPT_BASE.search(prev_tail)))
+                )
+            )
+            if can_attach and script_kind is not None:
+                if active_script and active_script != script_kind:
+                    flush_script()
+                active_script = script_kind
+                script_buf.append(stripped)
+                prev_x1 = span["x1"]
+                continue
+
+            flush_script()
+            if prev_x1 is not None and parts:
+                gap = span["x0"] - prev_x1
+                last_char = parts[-1][-1] if parts[-1] else ""
+                first_char = text[0] if text else ""
+                if gap > base_size * 0.85 and not last_char.isspace() and not first_char.isspace():
+                    parts.append("  ")
+                elif gap > base_size * 0.22 and not last_char.isspace() and not first_char.isspace():
+                    parts.append(" ")
+            parts.append(text)
+            prev_x1 = span["x1"]
+
+        flush_script()
+        line_text = "".join(parts).strip()
+        if line_text:
+            lines.append(line_text)
+
+    has_vector_formulas = _has_vector_formula_drawings(page, rows, raw_spans)
+    has_figure_options = (
+        (formula_images + figure_images) >= 2
+        and any(re.fullmatch(r"(?:[A-D][.．、]\s*){1,4}", ln) for ln in lines)
+    )
+    needs_vision = formula_images > 0 or has_pua or has_vector_formulas or has_figure_options
+    return lines, needs_vision
+
+
+def _has_vector_formula_drawings(
+    page: Any,
+    rows: list[dict[str, Any]],
+    raw_spans: list[dict[str, Any]],
+) -> bool:
+    """Detect MathJax/SVG/outlined vector math glyphs drawn as Bézier paths outside text spans."""
+    try:
+        drawings = page.get_drawings()
+    except Exception:
+        return False
+    if not drawings or not rows:
+        return False
+
+    min_y = min(r["y0"] for r in rows) - 30.0
+    max_y = max(r["y1"] for r in rows) + 40.0
+    row_bounds = [
+        (
+            r["y0"],
+            r["y1"],
+            min(s["x0"] for s in r["spans"]),
+            max(s["x1"] for s in r["spans"]),
+            [(s["x0"], s["x1"]) for s in r["spans"]],
+        )
+        for r in rows
+        if r.get("spans")
+    ]
+
+    mid_row_glyphs = 0
+    body_glyph_curves = 0
+    for drawing in drawings:
+        rect = drawing.get("rect")
+        if rect is None:
+            continue
+        w = float(rect.x1 - rect.x0)
+        h = float(rect.y1 - rect.y0)
+        if not (0.6 <= w <= 50.0 and 1.2 <= h <= 55.0):
+            continue
+        items = drawing.get("items") or ()
+        if sum(1 for item in items if item and item[0] == "c") < 2:
+            continue
+        cx = float(rect.x0 + rect.x1) * 0.5
+        cy = float(rect.y0 + rect.y1) * 0.5
+        if not (min_y <= cy <= max_y):
+            continue
+        if any(
+            s["x0"] - 0.5 <= cx <= s["x1"] + 0.5 and s["y0"] - 1.0 <= cy <= s["y1"] + 1.0
+            for s in raw_spans
+        ):
+            continue
+        body_glyph_curves += 1
+        for ry0, ry1, rx0, rx1, span_xs in row_bounds:
+            if ry0 - 6.0 <= float(rect.y1) and float(rect.y0) <= ry1 + 6.0:
+                if rx0 + 1.0 < cx < rx1 - 1.0 and not any(
+                    sx0 - 0.5 <= cx <= sx1 + 0.5 for sx0, sx1 in span_xs
+                ):
+                    mid_row_glyphs += 1
+                    break
+        if mid_row_glyphs >= 2 or body_glyph_curves >= 6:
+            return True
+    return False
+
+
+def _normalize_unicode_scripts(text: str) -> str:
+    text = _SUP_UNI_RE.sub(lambda m: _format_script("^", m.group(0).translate(_SUP_UNI)), text)
+    return _SUB_UNI_RE.sub(lambda m: _format_script("_", m.group(0).translate(_SUB_UNI)), text)
+
+
+def _convert_sqrts(expr: str) -> str:
+    if "√" not in expr:
+        return expr
+    out: list[str] = []
+    i = 0
+    n = len(expr)
+    while i < n:
+        if expr[i] == "√":
+            j = i + 1
+            while j < n and expr[j] == " ":
+                j += 1
+            if j < n and expr[j] == "(":
+                depth = 1
+                k = j + 1
+                while k < n and depth > 0:
+                    if expr[k] == "(":
+                        depth += 1
+                    elif expr[k] == ")":
+                        depth -= 1
+                    k += 1
+                if depth == 0:
+                    inner = _convert_sqrts(expr[j + 1 : k - 1])
+                    out.append(rf"\sqrt{{{inner}}}")
+                    i = k
+                    continue
+            atom = re.match(r"([A-Za-z0-9]+(?:[_^](?:\{[^}]+\}|[A-Za-z0-9]))*)", expr[j:])
+            if atom:
+                out.append(rf"\sqrt{{{atom.group(1)}}}")
+                i = j + atom.end()
+                continue
+            out.append(r"\sqrt{}")
+            i += 1
+            continue
+        out.append(expr[i])
+        i += 1
+    return "".join(out)
+
+
+def _find_left_operand(text: str, slash: int) -> tuple[int, str] | None:
+    end = slash
+    while end > 0 and text[end - 1] == " ":
+        end -= 1
+    if end == 0:
+        return None
+    last = text[end - 1]
+    if last in {")", "]"}:
+        open_ch = "(" if last == ")" else "["
+        depth = 1
+        j = end - 2
+        while j >= 0 and depth > 0:
+            if text[j] == last:
+                depth += 1
+            elif text[j] == open_ch:
+                depth -= 1
+            j -= 1
+        if depth == 0:
+            start = j + 1
+            # Combine adjacent multiplied parenthesized factors like (1-m)(1-n)/(1+mn).
+            if last == ")":
+                group_start = start
+                group_count = 1
+                while group_start > 0 and text[group_start - 1] == ")":
+                    d2 = 1
+                    k = group_start - 2
+                    while k >= 0 and d2 > 0:
+                        if text[k] == ")":
+                            d2 += 1
+                        elif text[k] == "(":
+                            d2 -= 1
+                        k -= 1
+                    if d2 != 0:
+                        break
+                    group_start = k + 1
+                    group_count += 1
+                if group_count > 1:
+                    return group_start, text[group_start:end]
+            # Keep function call prefix like f(x) attached if present.
+            fn_start = start
+            while fn_start > 0 and text[fn_start - 1].isalpha():
+                fn_start -= 1
+            if fn_start < start and (fn_start == 0 or not text[fn_start - 1].isalpha()):
+                return fn_start, text[fn_start:end]
+            return start, text[start + 1 : end - 1]
+        return None
+    if last == "}":
+        depth = 1
+        j = end - 2
+        while j >= 0 and depth > 0:
+            if text[j] == "}":
+                depth += 1
+            elif text[j] == "{":
+                depth -= 1
+            j -= 1
+        if depth == 0:
+            cmd = j
+            while cmd > 0 and (text[cmd - 1].isalpha() or text[cmd - 1] in {"\\", "^", "_"}):
+                cmd -= 1
+            return cmd, text[cmd:end]
+        return None
+    # Simple algebraic term like 9a^2, 3a, x_1, 13, 2, b
+    m = re.search(r"([A-Za-z0-9]+(?:[_^](?:\{[^}]+\}|[A-Za-z0-9]))*)$", text[:end])
+    if m:
+        return m.start(1), m.group(1)
+    return None
+
+
+def _find_right_operand(text: str, slash: int) -> tuple[int, str] | None:
+    start = slash + 1
+    n = len(text)
+    while start < n and text[start] == " ":
+        start += 1
+    if start >= n:
+        return None
+    ch = text[start]
+    if ch in {"(", "["}:
+        close_ch = ")" if ch == "(" else "]"
+        depth = 1
+        j = start + 1
+        while j < n and depth > 0:
+            if text[j] == ch:
+                depth += 1
+            elif text[j] == close_ch:
+                depth -= 1
+            j += 1
+        if depth == 0:
+            return j, text[start + 1 : j - 1]
+        return None
+    if text[start:].startswith(r"\sqrt{"):
+        depth = 1
+        j = start + len(r"\sqrt{")
+        while j < n and depth > 0:
+            if text[j] == "{":
+                depth += 1
+            elif text[j] == "}":
+                depth -= 1
+            j += 1
+        if depth == 0:
+            return j, text[start:j]
+        return None
+    m = re.match(r"([A-Za-z0-9]+(?:[_^](?:\{[^}]+\}|[A-Za-z0-9]))*)", text[start:])
+    if m:
+        return start + m.end(1), m.group(1)
+    return None
+
+
+def _convert_fractions(expr: str) -> str:
+    if "/" not in expr:
+        return expr
+    text = expr
+    for _ in range(16):
+        slash = text.find("/")
+        if slash < 0:
+            break
+        left = _find_left_operand(text, slash)
+        right = _find_right_operand(text, slash)
+        if not left or not right:
+            break
+        l_start, num = left
+        r_end, den = right
+        if not num.strip() or not den.strip():
+            break
+        text = f"{text[:l_start]}\\frac{{{num.strip()}}}{{{den.strip()}}}{text[r_end:]}"
+    return text
+
+
+def _ends_with_two_arg_first_group(prev: str) -> bool:
+    """Return True when ``prev`` ends with the first ``{...}`` of a 2-arg LaTeX command."""
+    if not prev.endswith("}"):
+        return False
+    depth = 1
+    idx = len(prev) - 2
+    while idx >= 0 and depth > 0:
+        if prev[idx] == "}" and (idx == 0 or prev[idx - 1] != "\\"):
+            depth += 1
+        elif prev[idx] == "{" and (idx == 0 or prev[idx - 1] != "\\"):
+            depth -= 1
+        idx -= 1
+    if depth != 0:
+        return False
+    before = prev[: idx + 1].rstrip()
+    m = re.search(r"\\([a-zA-Z]+)$", before)
+    return bool(m and m.group(1) in _TWO_ARG_COMMANDS)
+
+
+def _escape_set_braces(expr: str) -> str:
+    """Escape literal set braces like {x | x > 0} or {-2, 0} without touching LaTeX braces."""
+    if "{" not in expr:
+        return expr
+    out: list[str] = []
+    stack: list[bool] = []
+    i = 0
+    n = len(expr)
+    while i < n:
+        ch = expr[i]
+        if ch == "\\" and i + 1 < n:
+            out.append(expr[i : i + 2])
+            i += 2
+            continue
+        if ch == "{":
+            prev = "".join(out).rstrip()
+            is_latex_arg = bool(
+                re.search(rf"(?:[\^_]|\\(?:{_LATEX_BRACE_COMMANDS}))$", prev)
+                or _ends_with_two_arg_first_group(prev)
+                or re.search(r"\\sqrt\[[^\]]*\]$", prev)
+                or re.search(r"\\begin\{(?:array|alignedat|tabular)\}$", prev)
+            )
+            if is_latex_arg:
+                stack.append(False)
+                out.append("{")
+            else:
+                stack.append(True)
+                out.append(r"\{")
+        elif ch == "}":
+            if stack and stack.pop():
+                out.append(r"\}")
+            else:
+                out.append("}")
+        elif ch == "|" and stack and stack[-1]:
+            out.append(r" \mid ")
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _to_latex(expr: str, *, convert_fractions: bool = True) -> str:
+    text = _normalize_unicode_scripts(decode_pua(expr).strip())
+    text = text.replace("（", "(").replace("）", ")").replace("，", ", ")
+    text = _COMPLEMENT_RE.sub(r"\\complement_{\\mathbb{R}} \1", text)
+    text = _COMPLEMENT_U_RE.sub(r"\\complement_{\1} \2", text)
+    text = _convert_sqrts(text)
+    for src, dst in _UNICODE_TO_LATEX:
+        text = text.replace(src, dst)
+    text = text.replace("<=", r"\le ").replace(">=", r"\ge ").replace("!=", r"\ne ")
+    text = re.sub(r"\^(\|[^|\s]+\|)", r"^{\1}", text)
+    text = _FUNC_RE.sub(lambda m: "\\" + m.group(1) + " ", text)
+    text = _ATTACHED_FUNC_RE.sub(
+        lambda m: f"{m.group(1) or ''}\\{m.group(2)} ",
+        text,
+    )
+    # Tightly bind \log_ or \log^ without a stray space before _ or ^.
+    text = re.sub(r"\\(log|ln|lg|sin|cos|tan|lim|max|min)\s+([_^])", r"\\\1\2", text)
+    # Separate single-char log subscript from immediate argument: \log_56 -> \log_5 6, \log_2x -> \log_2 x.
+    text = re.sub(r"(\\log_[A-Za-z0-9])([A-Za-z0-9])", r"\1 \2", text)
+    if convert_fractions:
+        text = _convert_fractions(text)
+    text = _escape_set_braces(text)
+    text = re.sub(r"\s{2,}", " ", text).strip()
+    # Keep space after LaTeX command when followed by an identifier, trim before punctuation.
+    text = re.sub(r"\s+([,;:)\]}])", r"\1", text)
+    text = re.sub(r"([(\[{])\s+", r"\1", text)
+    return text
+
+
+def _has_english_prose_word(candidate: str) -> bool:
+    for match in _ENGLISH_WORD.finditer(candidate):
+        word = match.group(0).lower()
+        if word in _MATH_FUNCS or _MATH_WORD_PATTERN.fullmatch(word):
+            continue
+        return True
+    return False
+
+
+def _format_plain_segment(segment: str) -> str:
+    text = decode_pua(segment)
+    if not text.strip():
+        return text
+
+    def replace_run(match: re.Match[str]) -> str:
+        raw = match.group(0)
+        lead_ws = raw[: len(raw) - len(raw.lstrip())]
+        trail_ws = raw[len(raw.rstrip()) :]
+        core = raw.strip()
+        if not core or _SUBQUESTION_ONLY.fullmatch(core) or _BLANK_PARENS.fullmatch(core):
+            return raw
+        if _UNDERSCORES.fullmatch(core):
+            return raw
+        prefix = ""
+        at_line_start = match.start() == 0 or text[match.start() - 1] == "\n"
+        if at_line_start:
+            list_m = _LINE_LIST_OR_OPT_PREFIX.match(core)
+            if list_m:
+                prefix += list_m.group(1)
+                core = core[list_m.end() :]
+        else:
+            # Also peel "- A. " bulleted option prefix if preceded by "- "
+            before_ctx = text[max(0, match.start() - 4) : match.start()]
+            if before_ctx.endswith("- ") or before_ctx.endswith("• "):
+                opt_m = re.match(r"^([A-J][.．、]\s+)", core)
+                if opt_m:
+                    prefix += opt_m.group(1)
+                    core = core[opt_m.end() :]
+        sub_m = _SUBQUESTION_PREFIX.match(core)
+        if sub_m:
+            prefix += sub_m.group(1)
+            core = core[sub_m.end() :]
+        # Strip trailing punctuation that belongs to the outer Chinese sentence.
+        suffix = ""
+        while core and core[-1] in ",，;；:.：。":
+            suffix = core[-1] + suffix
+            core = core[:-1].rstrip()
+        while core and core[0] in ",，;；:.：。":
+            prefix += core[0]
+            core = core[1:].lstrip()
+        # Don't swallow a trailing option label like "  B" before "．".
+        opt_tail = re.search(r"(\s+[A-J])$", core)
+        if opt_tail and text[match.end() : match.end() + 1] in {".", "．", "、"}:
+            suffix = opt_tail.group(1) + suffix
+            core = core[: opt_tail.start()].rstrip()
+        if not core or _SUBQUESTION_ONLY.fullmatch(core) or _BLANK_PARENS.fullmatch(core):
+            return raw
+        if _QUESTION_CODE.fullmatch(core) or _ISO_DATE.fullmatch(core) or _SI_UNIT_ONLY.fullmatch(core):
+            return raw
+        if not _STRONG_MATH_SIGNAL.search(core):
+            return raw
+        if _has_english_prose_word(core):
+            return raw
+        # Avoid wrapping bare "2 + 2 = ?" in English prose questions.
+        if "?" in core:
+            return raw
+        # Preserve inline fill-blank underscores like "ab = ____".
+        if "___" in core:
+            parts = re.split(r"(_{3,})", core)
+            formatted_parts = [
+                part if part.startswith("___") else _format_plain_segment(part) for part in parts
+            ]
+            return f"{lead_ws}{prefix}{''.join(formatted_parts)}{suffix}{trail_ws}"
+        latex = _to_latex(core)
+        if not latex:
+            return raw
+        return f"{lead_ws}{prefix}${latex}${suffix}{trail_ws}"
+
+    result = _MATH_RUN.sub(replace_run, text)
+
+    # Wrap isolated math variables & variable lists embedded in CJK math prose.
+    if _CJK.search(result):
+        pieces = _FENCED_OR_MATH.split(result)
+        for idx in range(0, len(pieces), 2):
+            piece = _UNICODE_MINUS_DIGIT.sub("-", pieces[idx])
+            piece = _CJK_VAR_LIST.sub(lambda m: f"${m.group(1)}$", piece)
+
+            def wrap_var(match: re.Match[str], src: str = piece) -> str:
+                var = match.group(1)
+                if var not in _CJK_VAR_ALLOW:
+                    return var
+                start, end = match.start(1), match.end(1)
+                next_ch = src[end : end + 1]
+                before = src[:start]
+                # Never wrap choice answer letters like "B，必要...", "1. A；", or "选择 C"
+                if var in {"A", "B", "C", "D"}:
+                    if next_ch == "、" and not _CJK_SET_LABEL_PREFIX.search(before):
+                        return var
+                    if _CHOICE_ANSWER_PREFIX.search(before) and next_ch in {"，", ",", "。", "、", "；", ";", ""}:
+                        return var
+                    if var == "C" and not _CJK_SET_LABEL_PREFIX.search(before):
+                        return var
+                if var in {"H", "X"} and not _CJK_SET_LABEL_PREFIX.search(before):
+                    return var
+                return f"${var}$"
+
+            pieces[idx] = _CJK_SINGLE_VAR.sub(wrap_var, piece)
+        result = "".join(pieces)
+
+    return result
+
+
+_LATEX_COMMAND = re.compile(r"\\[a-zA-Z]+")
+
+
+def _clean_existing_math(segment: str) -> str:
+    # Author/Vision LaTeX that already uses commands keeps "/" literal (e.g. "\frac{13}{3}/4\frac{1}{3}").
+    if segment.startswith("$$") and segment.endswith("$$"):
+        raw = segment[2:-2]
+        inner = _to_latex(raw, convert_fractions=not _LATEX_COMMAND.search(raw))
+        return f"$${inner}$$"
+    if segment.startswith("$") and segment.endswith("$"):
+        raw = segment[1:-1]
+        inner = _to_latex(raw, convert_fractions=not _LATEX_COMMAND.search(raw))
+        return f"${inner}$"
+    return segment
+
+
+def _convert_piecewise_match(match: re.Match[str]) -> str:
+    lhs = _to_latex(match.group(1))
+    branches = [part.strip() for part in re.split(r"[；;]", match.group(2)) if part.strip()]
+    rows: list[str] = []
+    for branch in branches:
+        cond_match = re.search(r"[（(]([^）)]+)[）)]\s*$", branch)
+        if cond_match:
+            expr = _to_latex(branch[: cond_match.start()].strip())
+            cond = _to_latex(cond_match.group(1).strip())
+            rows.append(f"{expr}, & {cond}")
+        else:
+            rows.append(_to_latex(branch))
+    body = r" \\ ".join(rows)
+    return rf"${lhs} = \begin{{cases}} {body} \end{{cases}}$"
+
+
+def _convert_set_complex_match(match: re.Match[str]) -> str:
+    lhs = match.group("lhs")
+    var = _to_latex(match.group("var"))
+    body = match.group("body")
+    if "或" in body:
+        parts = [_to_latex(part) for part in body.split("或")]
+        inner = r"\;\text{或}\;".join(parts)
+    else:
+        inner = _to_latex(body)
+    prefix = f"{lhs}=" if lhs else ""
+    return rf"${prefix}\{{{var} \mid {inner}\}}$"
+
+
+def _convert_fullwidth_interval(match: re.Match[str]) -> str:
+    raw = match.group(1)
+    if "（" not in raw and "）" not in raw and "，" not in raw:
+        return raw
+    return f"${_to_latex(raw)}$"
+
+
+def normalize_math_markdown(text: str) -> str:
+    """Normalize math formulas to clean KaTeX Markdown ($...$ / $$...$$)."""
+    if not text or not text.strip():
+        return text
+    # First rewrite \[...\], \(...\), multi-line \begin{}...\end{}, inline piecewise functions,
+    # and complex sets outside code blocks.
+    parts = re.split(r"(```[\s\S]*?```)", text)
+    for idx in range(0, len(parts), 2):
+        chunk = parts[idx]
+        chunk = re.sub(
+            r"\\begin\{([a-zA-Z*]+)\}[\s\S]*?\\end\{\1\}",
+            lambda m: re.sub(r"\s*\n\s*", " ", m.group(0)),
+            chunk,
+        )
+        chunk = _DISPLAY_BRACKET.sub(lambda m: f"$${m.group(1).strip()}$$", chunk)
+        chunk = _INLINE_PAREN.sub(lambda m: f"${m.group(1).strip()}$", chunk)
+        subparts = _FENCED_OR_MATH.split(chunk)
+        for sidx in range(0, len(subparts), 2):
+            sub = subparts[sidx]
+            sub = _PIECEWISE_INLINE.sub(_convert_piecewise_match, sub)
+            sub = _SET_COMPLEX.sub(_convert_set_complex_match, sub)
+            sub = _FULLWIDTH_INTERVAL.sub(_convert_fullwidth_interval, sub)
+            subparts[sidx] = sub
+        parts[idx] = "".join(subparts)
+    normalized = "".join(parts)
+
+    segments = _FENCED_OR_MATH.split(normalized)
+    out: list[str] = []
+    for idx, segment in enumerate(segments):
+        if not segment:
+            continue
+        if idx % 2 == 1:
+            out.append(segment if segment.startswith("```") else _clean_existing_math(segment))
+        else:
+            out.append(_format_plain_segment(segment))
+    return "".join(out)
+
+
+def format_exercise_text(
+    text: str,
+    *,
+    split_choices: bool = True,
+    split_subquestions: bool = True,
+) -> str:
+    """Format plain-text math exercise stems/solutions into clean KaTeX Markdown."""
+    if not text or not text.strip():
+        return text
+    formatted = text
+    if split_choices:
+        def _split_inline_choices(match: re.Match[str]) -> str:
+            before = match.group("before")
+            choices = _INLINE_CHOICE_SPLIT.split(match.group("choices").strip())
+            lines = []
+            for choice in choices:
+                cleaned = re.sub(r"[。；;]+$", "", choice.strip())
+                cleaned = re.sub(r"^([A-J])[.．、]\s*", r"- \1. ", cleaned)
+                lines.append(cleaned)
+            return f"{before}\n\n" + "\n".join(lines)
+
+        formatted = _INLINE_CHOICES_BLOCK.sub(_split_inline_choices, formatted)
+    if split_subquestions:
+        formatted = _INLINE_SUBQUESTION_BREAK.sub(r"\1\n\n", formatted)
+    return normalize_math_markdown(formatted)
+
+
+def _strip_code_fences(text: str) -> str:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```[a-zA-Z0-9_-]*\s*\n?", "", cleaned)
+        if cleaned.endswith("```"):
+            cleaned = cleaned[:-3]
+    return cleaned.strip()
+
+
+def resolve_pdf_vision_client() -> Any | None:
+    """Return a vision-capable LLMClient if configured, otherwise None."""
+    if os.getenv("DEEPTUTOR_PDF_VISION_ENABLED", "1").strip().lower() in {"0", "false", "no"}:
+        return None
+    try:
+        from deeptutor.services.llm.image_description import get_image_description_client
+
+        client = get_image_description_client()
+        if client and client.supports_multimodal_images():
+            return client
+    except Exception:
+        _logger.debug("No vision LLM available for PDF math extraction", exc_info=True)
+    return None
+
+
+def transcribe_page_with_vision(
+    page: Any,
+    *,
+    client: Any | None = None,
+    timeout: float = _VISION_PAGE_TIMEOUT,
+) -> list[str] | None:
+    """Render one PDF page and transcribe all text + formula images into KaTeX LaTeX."""
+    import pymupdf
+
+    active = client or resolve_pdf_vision_client()
+    if active is None:
+        return None
+
+    dimension = max(page.rect.width, page.rect.height)
+    scale = min(160 / 72, 1800 / dimension) if dimension > 0 else 1.0
+    raster = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+    image_b64 = base64.b64encode(raster.tobytes("png")).decode("ascii")
+
+    async def _call() -> str:
+        return await asyncio.wait_for(
+            active.complete(
+                _VISION_TRANSCRIBE_PROMPT,
+                system_prompt=_VISION_SYSTEM_PROMPT,
+                image_data=image_b64,
+                image_mime_type="image/png",
+                image_filename=f"page-{page.number + 1}.png",
+                temperature=0.1,
+                max_retries=0,
+                allow_image_fallback=False,
+            ),
+            timeout=timeout,
+        )
+
+    raw = asyncio.run(_call())
+    cleaned = _strip_code_fences(raw or "")
+    if not cleaned:
+        return None
+    normalized = normalize_math_markdown(cleaned)
+    lines = [line.strip() for line in normalized.splitlines() if line.strip()]
+    return lines or None
