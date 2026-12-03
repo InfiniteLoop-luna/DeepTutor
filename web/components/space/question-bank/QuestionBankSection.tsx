@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, ClipboardList, Inbox, Loader2, Search, Sparkles } from "lucide-react";
 import SpaceSectionHeader from "@/components/space/SpaceSectionHeader";
+import type { NotebookEntry } from "@/lib/notebook-api";
 import BankCurriculum from "./BankCurriculum";
 import BankSelectionBar from "./BankSelectionBar";
 import BankToolbar from "./BankToolbar";
@@ -17,6 +18,9 @@ const QuestionLessonDialog = dynamic(
   () => import("@/components/video-lesson/QuestionLessonDialog"),
   { ssr: false },
 );
+const QuestionPrintPreview = dynamic(() => import("./QuestionPrintPreview"), {
+  ssr: false,
+});
 
 function EmptyState({
   icon: Icon,
@@ -60,12 +64,17 @@ export default function QuestionBankSection({
   }, [bank.stats, onChanged]);
   const [managerOpen, setManagerOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [printEntries, setPrintEntries] = useState<NotebookEntry[] | null>(null);
 
-  const selectedIds = bank.items.filter(item => bank.selectedIds.has(item.id)).map(item => item.id);
+  const selectedEntries = bank.items.filter(item => bank.selectedIds.has(item.id));
+  const selectedIds = selectedEntries.map(item => item.id);
   const searching = bank.searchInput.trim().length > 0;
 
   return (
     <div className="space-y-3">
+      {printEntries && (
+        <QuestionPrintPreview entries={printEntries} onClose={() => setPrintEntries(null)} />
+      )}
       {!embedded && (
         <SpaceSectionHeader
           title={t("Question Bank")}
@@ -280,6 +289,9 @@ export default function QuestionBankSection({
                 categories={bank.categories}
                 onSelectAll={bank.selectAll}
                 onClear={bank.clearSelection}
+                onPrint={() => {
+                  if (selectedEntries.length > 0) setPrintEntries(selectedEntries);
+                }}
                 // Clear the selection only when the write landed — a failed
                 // bulk action should leave the rows staged for a retry.
                 onFile={async categoryId => {

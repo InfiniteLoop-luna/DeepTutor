@@ -760,5 +760,10 @@
   "Textbook volume": "교과서 권",
   "Textbook pages {{pages}}": "교과서 {{pages}}쪽",
   "Open textbook PDF": "교과서 PDF 열기",
-  "Generate from textbook": "교과서로 생성"
+  "Generate from textbook": "교과서로 생성",
+  "Print selected questions": "선택한 문제 인쇄",
+  "Practice worksheet": "연습 문제지",
+  "Include answers and explanations": "정답 및 해설 포함",
+  "Preparing print preview…": "인쇄 미리보기 준비 중…",
+  "Some images or fonts are unavailable. Check the preview before printing.": "일부 이미지나 글꼴을 불러올 수 없습니다. 인쇄하기 전에 미리보기를 확인하세요."
 }
