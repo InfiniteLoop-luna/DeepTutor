@@ -5,10 +5,10 @@ import { ChevronDown, Eye, Pencil, Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import MarkdownRenderer from "@/components/common/MarkdownRenderer";
 import type { TextbookCatalog } from "@/lib/notebook-api";
-import { practiceMarkdown } from "@/lib/practice-content";
+import { editedPdfMarkdown, hasOriginalPdfQuestion, practiceMarkdown } from "@/lib/practice-content";
 import { optionIsAnswer } from "@/lib/question-bank-answers";
 import type { PdfImportQuestion, PdfQuestionType } from "@/lib/question-bank-pdf-api";
-import { TextbookSectionOptions } from "./BankCurriculum";
+import { TextbookSectionPicker } from "./BankCurriculum";
 
 const OPTION_KEYS = "ABCDEFGHIJ".split("");
 
@@ -63,11 +63,13 @@ export default function PdfQuestionEditor({
   const [tagsText, setTagsText] = useState(question.tags.join("，"));
   const options: Record<string, string> = Object.keys(question.options).length ? question.options : { A: "", B: "" };
   const nextOption = OPTION_KEYS.find(key => !Object.prototype.hasOwnProperty.call(options, key));
-  const displaySection = catalog || question.textbook_section_id;
-  const previewOptions = isChoice(question.question_type)
+  const previewOptions = isChoice(question.question_type) && !hasOriginalPdfQuestion(question.question)
     ? Object.entries(question.options).sort(([a], [b]) => a.localeCompare(b))
     : [];
   const startOpen = !question.question.trim();
+  const changeOptions = (next: Record<string, string>) => {
+    onChange({ options: next, question: editedPdfMarkdown(question.question) });
+  };
 
   return (
     <div className="min-w-0 space-y-3">
@@ -94,6 +96,16 @@ export default function PdfQuestionEditor({
             </span>
           </div>
         </div>
+
+        <TextbookSectionPicker
+          catalog={catalog}
+          value={question.textbook_section_id}
+          onChange={sectionId => {
+            onChange({ textbook_section_id: sectionId });
+            return true;
+          }}
+          disabled={disabled}
+        />
 
         <div className="min-w-0 text-[14px] leading-relaxed text-foreground [overflow-wrap:anywhere]">
           {question.question.trim() ? (
@@ -234,7 +246,7 @@ export default function PdfQuestionEditor({
           rows={5}
           maxLength={20000}
           value={question.question}
-          onChange={event => onChange({ question: event.target.value })}
+          onChange={event => onChange({ question: editedPdfMarkdown(event.target.value) })}
           className={field}
         />
       </label>
@@ -270,7 +282,7 @@ export default function PdfQuestionEditor({
                 aria-label={t("Option {{key}}", { key })}
                 maxLength={20000}
                 value={value}
-                onChange={event => onChange({ options: { ...options, [key]: event.target.value } })}
+                onChange={event => changeOptions({ ...options, [key]: event.target.value })}
                 className={field}
               />
               <button
@@ -279,7 +291,7 @@ export default function PdfQuestionEditor({
                 onClick={() => {
                   const next = { ...options };
                   delete next[key];
-                  onChange({ options: next });
+                  changeOptions(next);
                 }}
                 disabled={Object.keys(options).length <= 2}
                 className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
@@ -291,7 +303,7 @@ export default function PdfQuestionEditor({
           {nextOption && Object.keys(options).length < 10 && (
             <button
               type="button"
-              onClick={() => onChange({ options: { ...options, [nextOption]: "" } })}
+              onClick={() => changeOptions({ ...options, [nextOption]: "" })}
               className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-primary hover:bg-primary/10"
             >
               <Plus size={14} />
@@ -321,27 +333,10 @@ export default function PdfQuestionEditor({
           rows={3}
           maxLength={20000}
           value={question.explanation}
-          onChange={event => onChange({ explanation: event.target.value })}
+          onChange={event => onChange({ explanation: editedPdfMarkdown(event.target.value) })}
           className={field}
         />
       </label>
-      {displaySection && (
-        <label className={label}>
-          <span>{t("Textbook section")}</span>
-          <select
-            value={question.textbook_section_id}
-            onChange={event => onChange({ textbook_section_id: event.target.value })}
-            className={field}
-          >
-            <option value="">{t("Unassigned")}</option>
-            {catalog ? (
-              <TextbookSectionOptions catalog={catalog} />
-            ) : (
-              <option value={question.textbook_section_id}>{question.textbook_section_id}</option>
-            )}
-          </select>
-        </label>
-      )}
       <label className={label}>
         <span>{t("Tags")}</span>
         <input

@@ -22,6 +22,7 @@ Before writing code, read `references/html-blueprint.md` (`read_skill("html-stud
 
 1. **Ground or reuse existing material first**:
    - If the user references an existing workbench ID (`wb_...`) or asks to revise / expand an earlier workbench, call `study_workbench(action="get", workbench_id="...")` (or `action="list"` to locate it by subject/query) to read its current HTML and metadata before editing.
+   - For a textbook section selected in the Workbench UI or already linked to a workbench, call `study_workbench(action="textbook", textbook_section_id="…")` before drafting. Follow `next_page` to read the section, and cite the edition, volume, chapter, and printed pages in the workbench. If the source cannot be read, ask for the relevant pages. For a high-school physics or chemistry topic without a section ID, look up its title or a short keyword with the same action and use the requested scope to choose the section.
    - If the user mounted knowledge bases (`rag`) or attached sources (`read_source`), retrieve the syllabus scope, definitions, formulas, and exam pitfalls from them first.
    - Preserve any explicit user constraints (grade level, textbook edition, card count, sub-topics, or language). Default to **20–25 flashcards** when unspecified.
 2. **Produce, validate, and archive the `.html` deliverable**:
@@ -32,6 +33,7 @@ Before writing code, read `references/html-blueprint.md` (`read_skill("html-stud
    - **When `exec` is not available in this turn**:
      1. Call `study_workbench` (`action="save"`, passing the full `html`, `title`, `subject`, `category`, `stage`, `tags`, `summary`) to archive the workbench into `/space/workbenches`.
      2. Also output the complete, un-truncated `.html` source inside a single ` ```html ` block—never use `// ... omit remaining cards ...` placeholders—and mention that it has been saved to **知识点工作台 (`/space/workbenches`)**.
+   - For a textbook-based workbench, pass the same `textbook_section_id` when saving. Use the textbook's definitions, model assumptions, and experiment objectives as the scope. Label original examples separately from textbook examples. Treat extracted symbols as uncertain when the text layer is incomplete.
 
 ## Core Architecture
 

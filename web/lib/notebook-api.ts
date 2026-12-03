@@ -312,6 +312,15 @@ export interface TextbookVolume {
 export interface TextbookCatalog {
   edition: string;
   volumes: TextbookVolume[];
+  subjects?: TextbookSubject[];
+}
+
+export interface TextbookSubject {
+  id: string;
+  title: string;
+  edition: string;
+  volumes: TextbookVolume[];
+  kb_ref: string;
 }
 
 export async function getTextbookCatalog(): Promise<TextbookCatalog> {

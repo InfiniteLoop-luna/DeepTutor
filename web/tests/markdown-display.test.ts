@@ -424,6 +424,20 @@ test("markdownUrlTransform keeps raster data images on img src", () => {
   assert.equal(markdownUrlTransform(png, "src", { tagName: "img" }), png);
 });
 
+test("PDF excerpt images load from the active content workspace", t => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { location: new URL("http://localhost/space/questions?dt_workspace=math") },
+  });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, "window", descriptor);
+    else Reflect.deleteProperty(globalThis, "window");
+  });
+  const url = `/api/question-notebook/practice/pdf-imports/${"a".repeat(32)}/excerpt/1/25/90`;
+  assert.equal(markdownUrlTransform(url, "src", { tagName: "img" }), `${url}?dt_workspace=math`);
+});
+
 test("markdownUrlTransform rejects active data URLs", () => {
   assert.equal(
     markdownUrlTransform("data:text/html;base64,PHNjcmlwdD4=", "src", {

@@ -1,5 +1,5 @@
 short_description: "保存、检索与复用按学科分类的知识点 HTML 复习工作台（/space/workbenches）。"
 when_to_use: "生成或修改了知识点单文件 HTML 复习工作台后调用 `save` 自动归档分类；需要查看已有工作台、在其基础上迭代或同风格扩充时调用 `list` / `get`。"
-input_format: "`action` 必填（`save` | `list` | `get` | `update`）。`save` 时传 `path`（工作区相对路径）或 `html`，并填写 `title`、`subject`、`category`（二级章节专题）、`stage`、`tags`、`summary`。"
+input_format: "`action` 必填（`save` | `list` | `get` | `update` | `textbook`）。使用 `textbook` 时传 `subject` 和简短的 `query` 查找章节，或传 `textbook_section_id` 读取原文。保存教材工作台时传 `path` 或 `html` 及对应的 `textbook_section_id`。"
 guideline: "每次按 html-study-workbench 技能产出 HTML 后，务必调用 `study_workbench(action='save', ...)` 入库；若同时使用 `exec`，仍调用 `workspace_present` 展示预览卡片。"
 phase: "exploration"

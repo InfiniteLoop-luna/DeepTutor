@@ -135,6 +135,7 @@ def normalize_question(
     *,
     allow_empty_answer: bool = False,
     allow_empty_options: bool = False,
+    allowed_sections: set[str] | None = None,
 ) -> dict:
     row = {str(key).strip().lower(): value for key, value in raw.items()}
     fields = {key: next((row[a] for a in names if a in row), "") for key, names in ALIASES.items()}
@@ -205,8 +206,12 @@ def normalize_question(
     if len(tags) > 20 or any(len(tag) > 100 for tag in tags):
         raise ValueError("Use at most 20 tags, each up to 100 characters")
     section_id = _cell(fields["textbook_section_id"])
-    if section_id and not is_textbook_section_id(section_id):
-        raise ValueError("Unknown textbook section ID")
+    if section_id:
+        valid_section = (
+            is_textbook_section_id(section_id) if allowed_sections is None else section_id in allowed_sections
+        )
+        if not valid_section:
+            raise ValueError("Unknown textbook section ID")
     result = dict(
         question=question,
         question_type=kind,

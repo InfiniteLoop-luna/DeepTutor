@@ -17,6 +17,7 @@ from deeptutor.services.workbench import (
     WorkbenchValidationError,
     get_study_workbench_service,
 )
+from deeptutor.services.workbench.textbooks import TextbookCatalog, list_textbook_catalogs
 
 router = APIRouter()
 
@@ -57,6 +58,11 @@ class RenameCategoryPayload(BaseModel):
 async def get_workbench_taxonomy() -> dict[str, Any]:
     service = get_study_workbench_service()
     return await asyncio.to_thread(service.get_taxonomy_summary)
+
+
+@router.get("/textbooks")
+async def get_workbench_textbooks() -> list[TextbookCatalog]:
+    return await asyncio.to_thread(list_textbook_catalogs)
 
 
 @router.post("/categories")
@@ -101,6 +107,7 @@ async def delete_workbench_category(
 async def list_workbenches(
     subject: str = Query(default="", max_length=32),
     category: str = Query(default="", max_length=80),
+    textbook_section_id: str = Query(default="", max_length=80),
     stage: str = Query(default="", max_length=32),
     tag: str = Query(default="", max_length=40),
     q: str = Query(default="", max_length=200),
@@ -113,6 +120,7 @@ async def list_workbenches(
         service.list_workbenches,
         subject=subject,
         category=category,
+        textbook_section_id=textbook_section_id,
         stage=stage,
         tag=tag,
         query=q,

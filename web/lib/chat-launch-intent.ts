@@ -14,7 +14,7 @@ export interface ChatLaunchIntent {
   capability: string | null;
   /** Raw `tool` values — the caller filters these against its registry. */
   tools: string[];
-  /** Display name of a knowledge base already available to this workspace. */
+  /** Reference or display name of a knowledge base available to this workspace. */
   knowledgeBase?: string;
 }
 

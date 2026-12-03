@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from dataclasses import dataclass
 import logging
 import os
 import re
 from typing import Any
+from unicodedata import normalize
 
 _logger = logging.getLogger(__name__)
 
@@ -101,6 +103,7 @@ _PUA_MAP = str.maketrans(
 _PUA_RANGE = re.compile(r"[\uf000-\uf0ff]")
 _CJK = re.compile(r"[\u4e00-\u9fff]")
 _SCRIPT_BASE = re.compile(r"[A-Za-z0-9)\]}|′'°]$")
+_MATH_ITALIC = re.compile(r"[ℎ\U0001d434-\U0001d467]+")
 
 _MATH_FUNCS = {
     "log",
@@ -298,11 +301,23 @@ def _format_script(kind: str, raw: str) -> str:
     return f"{kind}{{{text}}}"
 
 
+@dataclass(frozen=True)
+class PdfTextLine:
+    text: str
+    top: float
+    bottom: float
+
+
 def extract_page_math_lines(page: Any) -> tuple[list[str], bool]:
+    lines, needs_vision = extract_page_math_layout(page)
+    return [line.text for line in lines], needs_vision
+
+
+def extract_page_math_layout(page: Any) -> tuple[list[PdfTextLine], bool]:
     """Extract reading-order lines with reconstructed superscripts/subscripts.
 
     Returns ``(lines, needs_vision)``, where ``needs_vision`` is True when the page
-    has embedded inline formula images, Symbol-font PUA corruption, or no text.
+    has formula images, positioned vector equations, Symbol-font PUA corruption, or no text.
     """
     data = page.get_text("dict")
     blocks = data.get("blocks") or []
@@ -343,7 +358,10 @@ def extract_page_math_lines(page: Any) -> tuple[list[str], bool]:
                             "oy": float(origin[1]),
                             "size": float(span.get("size") or 10.0),
                             "flags": int(span.get("flags") or 0),
-                            "text": decode_pua(text),
+                            "math_font": "math" in (span.get("font") or "").casefold(),
+                            "text": _MATH_ITALIC.sub(
+                                lambda match: normalize("NFKC", match[0]), decode_pua(text)
+                            ),
                         }
                     )
 
@@ -389,7 +407,9 @@ def extract_page_math_lines(page: Any) -> tuple[list[str], bool]:
             )
 
     rows.sort(key=lambda r: r["base_y"])
-    lines: list[str] = []
+    has_detached_math = _attach_math_fragments(rows)
+    rows = [row for row in rows if row["spans"]]
+    lines: list[PdfTextLine] = []
     for row in rows:
         spans = sorted(row["spans"], key=lambda s: s["x0"])
         max_size = max(s["size"] for s in spans)
@@ -423,7 +443,9 @@ def extract_page_math_lines(page: Any) -> tuple[list[str], bool]:
             if not stripped:
                 continue
             is_small = span["size"] <= base_size * 0.88
-            is_sup = bool(span["flags"] & 1) or (
+            # The PDF superscript flag follows adjacent MuPDF text spans. Equation
+            # fonts can set it on full-size glyphs following a smaller denominator.
+            is_sup = (not span["math_font"] and bool(span["flags"] & 1)) or (
                 is_small and span["oy"] < base_y - base_size * 0.14
             )
             is_sub = (
@@ -469,15 +491,57 @@ def extract_page_math_lines(page: Any) -> tuple[list[str], bool]:
         flush_script()
         line_text = "".join(parts).strip()
         if line_text:
-            lines.append(line_text)
+            lines.append(PdfTextLine(line_text, row["y0"], row["y1"]))
 
     has_vector_formulas = _has_vector_formula_drawings(page, rows, raw_spans)
     has_figure_options = (
         (formula_images + figure_images) >= 2
-        and any(re.fullmatch(r"(?:[A-D][.．、]\s*){1,4}", ln) for ln in lines)
+        and any(re.fullmatch(r"(?:[A-D][.．、]\s*){1,4}", ln.text) for ln in lines)
     )
-    needs_vision = formula_images > 0 or has_pua or has_vector_formulas or has_figure_options
+    needs_vision = (
+        formula_images > 0 or has_pua or has_vector_formulas or has_figure_options
+        or has_detached_math
+    )
     return lines, needs_vision
+
+
+def _attach_math_fragments(rows: list[dict[str, Any]]) -> bool:
+    """Give detached numerators and exponents the same bounds as their printed line."""
+    attached = False
+    for index, fragment in enumerate(rows):
+        spans = fragment["spans"]
+        if not spans or not all(span["math_font"] for span in spans):
+            continue
+        candidates = []
+        for row in rows[max(0, index - 2) : index + 3]:
+            size = row["base_size"]
+            if (
+                fragment["base_size"] > size * 0.88
+                or abs(fragment["base_y"] - row["base_y"]) > size * 1.25
+                or fragment["y1"] < row["y0"] - 1
+                or fragment["y0"] > row["y1"] + 1
+                or not any(not span["math_font"] for span in row["spans"])
+            ):
+                continue
+            math_spans = [span for span in row["spans"] if span["math_font"]]
+            if math_spans and all(
+                any(
+                    part["x0"] <= base["x1"] + size and part["x1"] >= base["x0"] - size
+                    for base in math_spans
+                )
+                for part in spans
+            ):
+                candidates.append(row)
+        target = min(
+            candidates, key=lambda row: abs(fragment["base_y"] - row["base_y"]), default=None
+        )
+        if target is not None:
+            target["spans"].extend(spans)
+            target["y0"] = min(target["y0"], fragment["y0"])
+            target["y1"] = max(target["y1"], fragment["y1"])
+            fragment["spans"] = []
+            attached = True
+    return attached
 
 
 def _has_vector_formula_drawings(
@@ -485,7 +549,7 @@ def _has_vector_formula_drawings(
     rows: list[dict[str, Any]],
     raw_spans: list[dict[str, Any]],
 ) -> bool:
-    """Detect MathJax/SVG/outlined vector math glyphs drawn as Bézier paths outside text spans."""
+    """Detect drawn math glyphs and the thin rules used by typeset fractions and radicals."""
     try:
         drawings = page.get_drawings()
     except Exception:
@@ -507,6 +571,7 @@ def _has_vector_formula_drawings(
         if r.get("spans")
     ]
 
+    math_spans = [span for span in raw_spans if span["math_font"]]
     mid_row_glyphs = 0
     body_glyph_curves = 0
     for drawing in drawings:
@@ -515,9 +580,20 @@ def _has_vector_formula_drawings(
             continue
         w = float(rect.x1 - rect.x0)
         h = float(rect.y1 - rect.y0)
+        items = drawing.get("items") or ()
+        if (
+            2.0 <= w <= 120.0
+            and 0 <= h <= 1.5
+            and any(item[0] in {"l", "re"} for item in items)
+            and any(
+                span["x0"] <= rect.x1 and span["x1"] >= rect.x0
+                and span["y0"] - 2 <= rect.y1 and span["y1"] + 2 >= rect.y0
+                for span in math_spans
+            )
+        ):
+            return True
         if not (0.6 <= w <= 50.0 and 1.2 <= h <= 55.0):
             continue
-        items = drawing.get("items") or ()
         if sum(1 for item in items if item and item[0] == "c") < 2:
             continue
         cx = float(rect.x0 + rect.x1) * 0.5

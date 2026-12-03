@@ -1,5 +1,6 @@
 import { apiFetch, apiUrl, asJsonOrThrow as asJson } from "@/lib/api";
 import { invalidateClientCache, withClientCache } from "@/lib/client-cache";
+import { scopedUrl } from "@/lib/workspace-scope";
 
 const WORKBENCHES_CACHE_PREFIX = "workbenches:";
 
@@ -38,6 +39,43 @@ export interface WorkbenchTaxonomy {
   stages: WorkbenchStageNode[];
 }
 
+export interface WorkbenchTextbookSection {
+  id: string;
+  title: string;
+  number: string;
+  page: number;
+  end_page: number;
+  printed_page: number;
+  printed_end_page: number;
+}
+
+export interface WorkbenchTextbookChapter {
+  number: number;
+  title: string;
+  sections: WorkbenchTextbookSection[];
+}
+
+export interface WorkbenchTextbookVolume {
+  id: string;
+  title: string;
+  filename: string;
+  chapters: WorkbenchTextbookChapter[];
+}
+
+export interface WorkbenchTextbook {
+  subject: string;
+  edition: string;
+  kb_ref: string;
+  volumes: WorkbenchTextbookVolume[];
+}
+
+export interface WorkbenchTextbookTopic {
+  catalog: WorkbenchTextbook;
+  volume: WorkbenchTextbookVolume;
+  chapter: WorkbenchTextbookChapter;
+  section: WorkbenchTextbookSection;
+}
+
 export interface WorkbenchItem {
   id: string;
   sha256: string;
@@ -56,6 +94,7 @@ export interface WorkbenchItem {
   source_session_id: string;
   source_turn_id: string;
   workspace_id: string;
+  textbook_section_id: string;
   preview_url: string;
   download_url: string;
   created_at: number;
@@ -69,6 +108,7 @@ export interface WorkbenchDetail extends WorkbenchItem {
 export interface ListWorkbenchesParams {
   subject?: string;
   category?: string;
+  textbook_section_id?: string;
   stage?: string;
   tag?: string;
   q?: string;
@@ -103,6 +143,20 @@ export function invalidateWorkbenchesCache(): void {
   invalidateClientCache(WORKBENCHES_CACHE_PREFIX);
 }
 
+export async function listWorkbenchTextbooks(signal?: AbortSignal): Promise<WorkbenchTextbook[]> {
+  const response = await apiFetch(apiUrl("/api/workbenches/textbooks"), {
+    cache: "no-store",
+    signal,
+  });
+  return await asJson(response);
+}
+
+export function workbenchTextbookPdfUrl({ catalog, volume, section }: WorkbenchTextbookTopic): string {
+  return apiUrl(scopedUrl(
+    `/api/knowledge-bases/${encodeURIComponent(catalog.kb_ref)}/files/${encodeURIComponent(volume.filename)}?resource_library=true#page=${section.page}`,
+  ));
+}
+
 export async function getWorkbenchTaxonomy(options?: {
   force?: boolean;
 }): Promise<WorkbenchTaxonomy> {
@@ -130,6 +184,7 @@ export async function listWorkbenches(
   const search = new URLSearchParams();
   if (params.subject) search.set("subject", params.subject);
   if (params.category) search.set("category", params.category);
+  if (params.textbook_section_id) search.set("textbook_section_id", params.textbook_section_id);
   if (params.stage) search.set("stage", params.stage);
   if (params.tag) search.set("tag", params.tag);
   if (params.q) search.set("q", params.q);

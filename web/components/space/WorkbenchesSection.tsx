@@ -32,6 +32,7 @@ import {
   X,
 } from "lucide-react";
 import SpaceSectionHeader from "@/components/space/SpaceSectionHeader";
+import { WorkbenchTextbookDetails, WorkbenchTextbookTree } from "@/components/space/WorkbenchTextbooks";
 import Tooltip from "@/shared/ui/Tooltip";
 import { getLocale, type Language } from "@/lib/datetime";
 import { setPendingPrompt } from "@/lib/pending-prompt";
@@ -43,15 +44,19 @@ import {
   deleteWorkbenchCategory,
   getWorkbench,
   getWorkbenchTaxonomy,
+  listWorkbenchTextbooks,
   listWorkbenches,
   renameWorkbenchCategory,
   updateWorkbench,
   workbenchDownloadUrl,
   workbenchPreviewUrl,
+  workbenchTextbookPdfUrl,
   type LocalizedLabel,
   type WorkbenchDetail,
   type WorkbenchItem,
   type WorkbenchTaxonomy,
+  type WorkbenchTextbook,
+  type WorkbenchTextbookTopic,
 } from "@/lib/workbenches-api";
 
 const ACCENT_STYLES: Record<string, { badge: string; dot: string }> = {
@@ -154,6 +159,7 @@ export default function WorkbenchesSection() {
   );
 
   const [taxonomy, setTaxonomy] = useState<WorkbenchTaxonomy | null>(null);
+  const [textbooks, setTextbooks] = useState<WorkbenchTextbook[]>([]);
   const [items, setItems] = useState<WorkbenchItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -161,6 +167,7 @@ export default function WorkbenchesSection() {
 
   const [selectedSubject, setSelectedSubject] = useState<string>("");
   const [selectedCategory, setSelectedCategory] = useState<string>("");
+  const [selectedTextbookSectionId, setSelectedTextbookSectionId] = useState("");
   const [selectedStage, setSelectedStage] = useState<string>("");
   const [selectedTag, setSelectedTag] = useState<string>("");
   const [starredOnly, setStarredOnly] = useState<boolean>(false);
@@ -176,6 +183,7 @@ export default function WorkbenchesSection() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const listRequest = useRef(0);
   const [uploading, setUploading] = useState(false);
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [viewer, setViewer] = useState<ViewerState | null>(null);
@@ -193,8 +201,37 @@ export default function WorkbenchesSection() {
     [taxonomy, selectedSubject],
   );
 
+  const textbookTopics = useMemo(() => {
+    const topics = new Map<string, WorkbenchTextbookTopic>();
+    for (const catalog of textbooks) {
+      for (const volume of catalog.volumes) {
+        for (const chapter of volume.chapters) {
+          for (const section of chapter.sections) {
+            topics.set(section.id, { catalog, volume, chapter, section });
+          }
+        }
+      }
+    }
+    return topics;
+  }, [textbooks]);
+  const selectedTextbookTopic = textbookTopics.get(selectedTextbookSectionId);
+  const hasTextbooksForSubject = textbooks.some((book) => book.subject === selectedSubject);
+  const textbookSubjectLabel = (id: string) => {
+    const node = taxonomy?.subjects.find((item) => item.id === id);
+    return node ? renderLabel(node) : t(id === "physics" ? "Physics" : id === "chemistry" ? "Chemistry" : id);
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void listWorkbenchTextbooks(controller.signal).then(setTextbooks).catch(() => {
+      if (!controller.signal.aborted) setTextbooks([]);
+    });
+    return () => controller.abort();
+  }, []);
+
   const refreshAll = useCallback(
     async (force = true) => {
+      const request = ++listRequest.current;
       setLoading(true);
       setErrorMsg(null);
       try {
@@ -203,6 +240,7 @@ export default function WorkbenchesSection() {
           listWorkbenches({
             subject: selectedSubject,
             category: selectedCategory,
+            textbook_section_id: selectedTextbookSectionId,
             stage: selectedStage,
             tag: selectedTag,
             q: searchQuery.trim(),
@@ -211,17 +249,21 @@ export default function WorkbenchesSection() {
             force,
           }),
         ]);
+        if (request !== listRequest.current) return;
         setTaxonomy(tax);
         setItems(list.items);
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : String(err));
+        if (request === listRequest.current) {
+          setErrorMsg(err instanceof Error ? err.message : String(err));
+        }
       } finally {
-        setLoading(false);
+        if (request === listRequest.current) setLoading(false);
       }
     },
     [
       selectedSubject,
       selectedCategory,
+      selectedTextbookSectionId,
       selectedStage,
       selectedTag,
       searchQuery,
@@ -242,6 +284,10 @@ export default function WorkbenchesSection() {
   );
 
   const handleGenerateNewWithAI = useCallback(() => {
+    if (hasTextbooksForSubject) {
+      document.querySelector<HTMLElement>("#workbench-textbook-tree summary")?.focus();
+      return;
+    }
     const defaultTopic = t("High School Math - Trigonometric Functions");
     const subjHint = activeSubjectNode
       ? `${renderLabel(activeSubjectNode)}${selectedCategory && selectedCategory !== "__uncategorized__" ? ` - ${selectedCategory}` : ""}`
@@ -249,7 +295,25 @@ export default function WorkbenchesSection() {
     jumpToChatWithPrompt(
       t('Generate an HTML study workbench for "{{topic}}"', { topic: subjHint }),
     );
-  }, [activeSubjectNode, renderLabel, selectedCategory, t, jumpToChatWithPrompt]);
+  }, [activeSubjectNode, hasTextbooksForSubject, renderLabel, selectedCategory, t, jumpToChatWithPrompt]);
+
+  function handleGenerateFromTextbook({ catalog, volume, chapter, section }: WorkbenchTextbookTopic) {
+    const subject = textbookSubjectLabel(catalog.subject);
+    const source = `${catalog.edition} · ${subject} · ${volume.title} · ${chapter.title} · ${section.title}`;
+    const pages = section.printed_page === section.printed_end_page
+      ? String(section.printed_page) : `${section.printed_page}–${section.printed_end_page}`;
+    const read = `study_workbench(action="textbook", textbook_section_id="${section.id}")`;
+    jumpToChatWithPrompt(
+      t("Textbook workbench prompt", {
+        subject,
+        topic: section.title,
+        source,
+        pages,
+        read,
+        sectionId: section.id,
+      }),
+    );
+  }
 
   const handleIterateWorkbench = useCallback(
     (item: WorkbenchItem) => {
@@ -313,7 +377,8 @@ export default function WorkbenchesSection() {
         setNotice(
           t("Imported and classified {{count}} HTML study workbenches", { count }),
         );
-        await refreshAll(true);
+        if (selectedTextbookSectionId) setSelectedTextbookSectionId("");
+        else await refreshAll(true);
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : String(err));
       } finally {
@@ -321,7 +386,7 @@ export default function WorkbenchesSection() {
         if (fileInputRef.current) fileInputRef.current.value = "";
       }
     },
-    [selectedSubject, selectedCategory, selectedStage, t, refreshAll],
+    [selectedSubject, selectedCategory, selectedStage, selectedTextbookSectionId, t, refreshAll],
   );
 
   const handleToggleStar = useCallback(async (item: WorkbenchItem) => {
@@ -555,14 +620,16 @@ export default function WorkbenchesSection() {
               )}
               {t("Import HTML")}
             </button>
-            <button
-              type="button"
-              onClick={handleGenerateNewWithAI}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-[13px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
-            >
-              <Sparkles size={14} />
-              {t("Generate with AI")}
-            </button>
+            {!selectedTextbookTopic && (
+              <button
+                type="button"
+                onClick={handleGenerateNewWithAI}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-[13px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
+              >
+                <Sparkles size={14} />
+                {hasTextbooksForSubject ? t("Textbook contents") : t("Generate with AI")}
+              </button>
+            )}
           </div>
         }
       />
@@ -593,7 +660,7 @@ export default function WorkbenchesSection() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[250px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
         {/* ── Left Subject & Sub-Topic Tree ───────────────────────────── */}
         <aside className="self-start rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5">
           <div className="mb-1.5 px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
@@ -606,6 +673,7 @@ export default function WorkbenchesSection() {
               onClick={() => {
                 setSelectedSubject("");
                 setSelectedCategory("");
+                setSelectedTextbookSectionId("");
                 setStarredOnly(false);
               }}
               className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors ${
@@ -626,6 +694,7 @@ export default function WorkbenchesSection() {
                 setStarredOnly((v) => !v);
                 setSelectedSubject("");
                 setSelectedCategory("");
+                setSelectedTextbookSectionId("");
               }}
               className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors ${
                 starredOnly
@@ -649,24 +718,24 @@ export default function WorkbenchesSection() {
             {(taxonomy?.subjects ?? []).map((subj) => {
               const isSelected = selectedSubject === subj.id && !starredOnly;
               const accent = ACCENT_STYLES[subj.accent] ?? ACCENT_STYLES.slate;
+              const subjectTextbooks = textbooks.filter((book) => book.subject === subj.id);
               const visibleCategories = subj.categories.filter(
-                (c) => c.count > 0 || c.custom || isSelected,
+                (c) => c.count > 0 || c.custom || (isSelected && !subjectTextbooks.length),
               );
               return (
                 <li key={subj.id}>
                   <button
                     type="button"
+                    aria-expanded={isSelected}
                     onClick={() => {
                       setStarredOnly(false);
-                      if (selectedSubject === subj.id) {
-                        setSelectedCategory("");
-                      } else {
-                        setSelectedSubject(subj.id);
-                        setSelectedCategory("");
-                      }
+                      const atSubject = isSelected && !selectedCategory && !selectedTextbookSectionId;
+                      setSelectedSubject(atSubject ? "" : subj.id);
+                      setSelectedCategory("");
+                      setSelectedTextbookSectionId("");
                     }}
                     className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors ${
-                      isSelected && !selectedCategory
+                      isSelected && !selectedCategory && !selectedTextbookSectionId
                         ? "bg-[var(--primary)]/10 font-semibold text-[var(--primary)]"
                         : isSelected
                           ? "font-semibold text-[var(--foreground)]"
@@ -695,6 +764,16 @@ export default function WorkbenchesSection() {
 
                   {isSelected && (
                     <div className="ml-4 mt-1 space-y-0.5 border-l border-[var(--border)] pl-2">
+                      {subjectTextbooks.length > 0 && (
+                        <WorkbenchTextbookTree
+                          catalogs={subjectTextbooks}
+                          selectedSectionId={selectedTextbookSectionId}
+                          onSelect={(sectionId) => {
+                            setSelectedCategory("");
+                            setSelectedTextbookSectionId(sectionId);
+                          }}
+                        />
+                      )}
                       {visibleCategories.map((cat) => {
                         const isRenaming =
                           renamingCat?.subject === subj.id &&
@@ -745,9 +824,10 @@ export default function WorkbenchesSection() {
                           >
                             <button
                               type="button"
-                              onClick={() =>
-                                setSelectedCategory(catActive ? "" : cat.name)
-                              }
+                              onClick={() => {
+                                setSelectedTextbookSectionId("");
+                                setSelectedCategory(catActive ? "" : cat.name);
+                              }}
                               className={`min-w-0 flex-1 truncate rounded-md px-2 py-1 text-left text-xs ${
                                 catActive
                                   ? "bg-[var(--primary)]/10 font-semibold text-[var(--primary)]"
@@ -842,6 +922,13 @@ export default function WorkbenchesSection() {
 
         {/* ── Main Content Column ─────────────────────────────────────── */}
         <div className="min-w-0 space-y-4">
+          {selectedTextbookTopic && (
+            <WorkbenchTextbookDetails
+              topic={selectedTextbookTopic}
+              subjectLabel={textbookSubjectLabel(selectedTextbookTopic.catalog.subject)}
+              onGenerate={() => handleGenerateFromTextbook(selectedTextbookTopic)}
+            />
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
@@ -923,6 +1010,10 @@ export default function WorkbenchesSection() {
                 />
               ))}
             </div>
+          ) : items.length === 0 && selectedTextbookTopic ? (
+            <p className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)] px-4 py-8 text-center text-sm text-[var(--muted-foreground)]">
+              {t("No study workbenches in this view yet")}
+            </p>
           ) : items.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)]/60 px-6 py-14 text-center">
               <div className="mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-[var(--primary)]/10 text-[var(--primary)]">
@@ -943,7 +1034,7 @@ export default function WorkbenchesSection() {
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-xs font-medium text-[var(--primary-foreground)] hover:opacity-90"
                 >
                   <Wand2 size={14} />
-                  {t("Generate in Chat")}
+                  {hasTextbooksForSubject ? t("Textbook contents") : t("Generate in Chat")}
                 </button>
                 <button
                   type="button"
@@ -961,6 +1052,7 @@ export default function WorkbenchesSection() {
                 const accent =
                   ACCENT_STYLES[item.subject_accent] ?? ACCENT_STYLES.slate;
                 const stageText = stageLabelMap.get(item.stage) || item.stage;
+                const textbookTopic = textbookTopics.get(item.textbook_section_id);
                 return (
                   <article
                     key={item.id}
@@ -980,6 +1072,7 @@ export default function WorkbenchesSection() {
                               onClick={() => {
                                 setSelectedSubject(item.subject);
                                 setSelectedCategory(item.category);
+                                setSelectedTextbookSectionId("");
                               }}
                               className="rounded-md bg-[var(--muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--foreground)] hover:bg-[var(--muted)]/80"
                             >
@@ -1026,6 +1119,18 @@ export default function WorkbenchesSection() {
                         <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[var(--muted-foreground)]">
                           {item.summary}
                         </p>
+                      )}
+
+                      {textbookTopic && (
+                        <a
+                          href={workbenchTextbookPdfUrl(textbookTopic)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-2 inline-flex items-center gap-1.5 text-xs text-[var(--primary)] hover:underline"
+                        >
+                          <BookOpenCheck size={13} className="shrink-0" aria-hidden="true" />
+                          {textbookTopic.volume.title} · {textbookTopic.section.title}
+                        </a>
                       )}
 
                       {item.tags.length > 0 && (

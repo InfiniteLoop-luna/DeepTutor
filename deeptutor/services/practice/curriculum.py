@@ -1,4 +1,4 @@
-"""Stable section identifiers for the five indexed PEP A mathematics volumes."""
+"""Question bank curriculum, with stable locators shared with the textbook library."""
 
 from __future__ import annotations
 
@@ -30,6 +30,18 @@ class Volume:
 class Curriculum:
     edition: str
     volumes: tuple[Volume, ...]
+
+
+@dataclass(frozen=True)
+class CurriculumSubject(Curriculum):
+    id: str
+    title: str
+    kb_ref: str
+
+
+@dataclass(frozen=True)
+class QuestionBankCatalog(Curriculum):
+    subjects: tuple[CurriculumSubject, ...]
 
 
 # Main sections follow the locally indexed 人教A版 tables of contents. Include
@@ -193,6 +205,10 @@ def _build_volume(volume_id: str, title: str, contents: str) -> Volume:
 
 
 _CURRICULUM = Curriculum("人教A版 · 高中数学", tuple(_build_volume(*book) for book in _BOOKS))
+_MATH = CurriculumSubject(
+    _CURRICULUM.edition, _CURRICULUM.volumes, "math", "Mathematics", "北京高中数学教材"
+)
+_SCIENCE_SUBJECTS = {"physics": "Physics", "chemistry": "Chemistry"}
 _VOLUME_IDS = {volume.id for volume in _CURRICULUM.volumes}
 _VOLUME_BY_TITLE = {volume.title: volume.id for volume in _CURRICULUM.volumes}
 _SECTION_IDS = {
@@ -210,12 +226,97 @@ def get_curriculum() -> Curriculum:
     return _CURRICULUM
 
 
+def get_question_bank_catalog() -> QuestionBankCatalog:
+    from deeptutor.modules.catalog import module_enabled
+
+    subjects = [_MATH]
+    if module_enabled("knowledge"):
+        from deeptutor.services.workbench.textbooks import list_textbook_catalogs
+
+        catalogs = list_textbook_catalogs()
+        for subject_id, title in _SCIENCE_SUBJECTS.items():
+            catalog = next((row for row in catalogs if row.subject == subject_id), None)
+            if catalog is None:
+                continue
+            volumes = tuple(
+                Volume(
+                    volume.id,
+                    volume.title,
+                    tuple(
+                        Chapter(
+                            f"{volume.id}-{chapter.number}",
+                            str(chapter.number),
+                            chapter.title,
+                            tuple(Section(item.id, item.number, item.title) for item in chapter.sections),
+                        )
+                        for chapter in volume.chapters
+                    ),
+                )
+                for volume in catalog.volumes
+            )
+            subjects.append(CurriculumSubject(catalog.edition, volumes, subject_id, title, catalog.kb_ref))
+    # Older clients still read the math-specific fields at the top level.
+    return QuestionBankCatalog(_CURRICULUM.edition, _CURRICULUM.volumes, tuple(subjects))
+
+
+def _science_volumes(node_id: str) -> tuple[Volume, ...]:
+    subject_id = node_id.partition("-")[0]
+    if subject_id in _SCIENCE_SUBJECTS:
+        for subject in get_question_bank_catalog().subjects:
+            if subject.id == subject_id:
+                return subject.volumes
+    return ()
+
+
+def iter_textbook_sections(volumes: Iterable[Volume]) -> Iterable[Section]:
+    for volume in volumes:
+        for chapter in volume.chapters:
+            yield chapter
+            yield from chapter.sections
+
+
+def textbook_section_ids(locators: Iterable[str]) -> set[str]:
+    """Validate a batch against a single snapshot of the current account's catalog."""
+    requested = set(locators)
+    known = _SECTION_IDS & requested
+    subjects = {item.partition("-")[0] for item in requested} & _SCIENCE_SUBJECTS.keys()
+    if subjects:
+        known.update(
+            section.id
+            for subject in get_question_bank_catalog().subjects
+            if subject.id in subjects
+            for section in iter_textbook_sections(subject.volumes)
+            if section.id in requested
+        )
+    return known
+
+
 def is_textbook_section_id(section_id: str) -> bool:
-    return section_id in _SECTION_IDS
+    return bool(textbook_section_ids((section_id,)))
 
 
 def is_textbook_node_id(node_id: str) -> bool:
-    return node_id in _VOLUME_IDS or is_textbook_section_id(node_id)
+    if node_id == _MATH.id or node_id in _VOLUME_IDS or node_id in _SECTION_IDS:
+        return True
+    volumes = _science_volumes(node_id)
+    return bool(volumes) and (
+        node_id in _SCIENCE_SUBJECTS
+        or any(volume.id == node_id for volume in volumes)
+        or any(section.id == node_id for section in iter_textbook_sections(volumes))
+    )
+
+
+def textbook_descendant_prefixes(node_id: str) -> tuple[str, ...]:
+    """Match descendants while keeping existing math locators intact."""
+    if node_id == _MATH.id:
+        return tuple(f"{volume.id}-" for volume in _MATH.volumes)
+    subject, *parts = node_id.split("-")
+    if subject in _SCIENCE_SUBJECTS:
+        # The subject namespace precedes the volume in science locators.
+        separator = "-" if len(parts) < 2 else "."
+    else:
+        separator = "." if parts else "-"
+    return (f"{node_id}{separator}",)
 
 
 def textbook_section_from_legacy_tags(tags: Iterable[str]) -> str | None:

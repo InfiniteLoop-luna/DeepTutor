@@ -2,22 +2,29 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
+from collections import Counter, defaultdict
+import hashlib
 import json
 import logging
+from math import ceil, floor
 from pathlib import Path, PureWindowsPath
 import re
 import sqlite3
 import time
 import uuid
 
+from .curriculum import textbook_section_ids
 from .importing import MAX_CELL, MAX_ROWS, normalize_question
 from .pdf_math import (
     MAX_VISION_PAGES,
-    extract_page_math_lines,
+    PdfTextLine,
+    extract_page_math_layout,
     normalize_math_markdown,
     resolve_pdf_vision_client,
     transcribe_page_with_vision,
 )
+from .pdf_topics import pdf_subject, prefill_pdf_topics
 from .storage import PracticeStore
 
 MAX_PDF_BYTES = 50 * 1024 * 1024
@@ -39,6 +46,9 @@ _EXERCISE_LABEL = re.compile(r"^(?:真题|经典|强化|基础|课后)?练习$")
 _THEORY_LABEL = re.compile(r"^(?:知识梳理|知识回顾|基础知识|知识精讲|对数概念及其运算)$")
 _THEORY_ITEM = re.compile(r"^(?:零点定义|零点存在定理)(?:\s|$)")
 _SECTION_DIVIDER = re.compile(r"^(?:PART|目录)(?:\s+\d{1,3})?$", re.IGNORECASE)
+_TOPIC_SECTION_HEADER = re.compile(
+    r"^(?:考点|知识点|专题|题型)\s*[一二三四五六七八九十百零〇\d]{1,4}\s*[：:]\s*\S.*$"
+)
 _QUESTION_SECTION_HEADER = re.compile(
     r"^(?:第[一二三四五六七八九十ⅠⅡ]+卷\s*[（(]?)?"
     r"[一二三四五六七八九十]+[、.．\s]+[^\n]{0,12}"
@@ -54,10 +64,9 @@ _SECTION_TYPE_HINTS = (
 )
 _ANSWER_SECTION_HEADER = re.compile(
     r"^(?:附\s*[:：]?\s*|以下为\s*)?"
-    r"(?:参考答案(?:与|及)?(?:解析|解答|评分标准|提示|如下)?|"
-    r"标准答案(?:与|及)?(?:解析|解答)?|"
-    r"试题(?:参考)?答案(?:与|及)?(?:解析|解答)?|"
-    r"答案(?:与|及)(?:解析|解答|提示)|"
+    r"(?:(?:参考|标准|试题(?:参考)?)答案(?:\s*(?:与|及|和)?\s*(?:试题)?"
+    r"(?:解析|解答|详解|评分标准|提示|如下))?|"
+    r"答案\s*(?:与|及|和)\s*(?:试题)?(?:解析|解答|详解|提示)|"
     r"答案解析|答案汇总|参考解答|"
     r"answer\s+key|reference\s+answers?|answers?)"
     r"(?:\s*[（(【\[][^）)】\]]{1,20}[）)】\]])?\s*[:：]?\s*$",
@@ -75,9 +84,9 @@ _ANSWER = re.compile(
 )
 _EXPLANATION = re.compile(
     r"^\s*(?:#{1,6}\s*)?(?:\*\*)?"
-    r"(?:[【\[]?(?:解析|解答)[】\]]?(?:\*\*)?(?:\s*[:：]\s*|\s+(?=\S))|[【\[](?:解析|解答)[】\]](?:\*\*)?\s*)"
+    r"(?:[【\[](?:解析|解答|分析|详解|点评|点睛)[】\]](?:\*\*)?\s*"
+    r"|(?:解析|解答)(?:\*\*)?(?:\s*[:：]\s*|\s+(?=\S)))"
 )
-_EXPLANATION_SUBHEADING = re.compile(r"^\s*(?:\*\*)?[【\[](?:分析|详解|点睛)[】\]]")
 _OPTIONS = re.compile(
     r"(?:(?:(?<=^)|(?<=\n))\s*[-*•]\s+|(?<![\w\u4e00-\u9fff]))"
     r"(?:\*\*)?([A-J])(?:\*\*)?[.．、](?:\*\*)?\s*"
@@ -99,7 +108,8 @@ _DISCLAIMER = re.compile(
 _ANSWER_LINE_START = re.compile(
     r"^(?:(?P<name>[【\[]?(?:例题|例|练习|变式|真题)\s*[1-9]\d{0,2}\s*[】\]]?)[.．、:：]?"
     r"|第\s*(?P<di>[1-9]\d{0,2})\s*题[.．、:：]?"
-    r"|(?P<num>[1-9]\d{0,2})\s*(?:\.(?=\s+|$|[^\d])|[．、)）]))\s*"
+    r"|(?:[（(\[【]\s*(?:多选|单选|不定项|判断|填空|解答|选做)\s*[）)\]】]\s*)?"
+    r"(?P<num>[1-9]\d{0,2})\s*(?:\.(?=\s+|$|[^\d])|[．、)）]))\s*"
 )
 _ANSWER_INLINE_NEXT = re.compile(
     r"(?P<sep>[；;]\s*|\s{2,})(?:\*\*)?"
@@ -117,6 +127,8 @@ _FILL_BLANK_STEM = re.compile(
     r"|(?<![=<>≤≥≠])=\s*$)[\s\u00a0\u3000]*[。.．]?\s*$"
 )
 _MEANINGFUL_STEM = re.compile(r"[A-Za-z0-9\u4e00-\u9fff]")
+_INLINE_SOLUTION_MARKER = re.compile(r"【(?:参考答案|答案|解析|解答|分析|详解|点评)】")
+_FIGURE_OPTION = re.compile(r"^[（(]见原卷图[象像形][）)]$")
 _logger = logging.getLogger(__name__)
 
 
@@ -189,6 +201,18 @@ def _normalize_number(value: str) -> str:
     return match[1] if match else cleaned
 
 
+def _document_title(pages: list[tuple[int, list[str]]]) -> str:
+    title = _strip_md_line(pages[0][1][0]) if pages and pages[0][1] else ""
+    if (
+        _HEADING.match(title)
+        or _EXAM_REFERENCE.match(title)
+        or _QUESTION_SECTION_HEADER.fullmatch(title)
+        or _TOPIC_SECTION_HEADER.fullmatch(title)
+    ):
+        return ""
+    return title
+
+
 def _is_answer_section_start(line: str, line_index: int, question_count: int) -> bool:
     if question_count <= 0:
         return False
@@ -199,9 +223,12 @@ def _is_answer_section_start(line: str, line_index: int, question_count: int) ->
 
 
 def _extract_tabular_answers(line: str, next_line: str) -> list[tuple[str, str]] | None:
-    top = re.sub(r"^(?:题号|题目)\s*[:：]?\s*", "", line).split()
-    bottom = re.sub(r"^(?:参考)?答案\s*[:：]?\s*", "", next_line).split()
-    if len(top) < 2 or len(top) != len(bottom):
+    line, next_line = _strip_md_line(line), _strip_md_line(next_line)
+    top_text = re.sub(r"^(?:题号|题目)\s*[:：]?\s*", "", line)
+    bottom_text = re.sub(r"^(?:参考)?答案\s*[:：]?\s*", "", next_line)
+    labelled = top_text != line and bottom_text != next_line
+    top, bottom = top_text.split(), bottom_text.split()
+    if len(top) < (1 if labelled else 2) or len(top) != len(bottom):
         return None
     if not all(token.isdigit() and 1 <= int(token) <= MAX_ROWS for token in top):
         return None
@@ -220,7 +247,8 @@ def _clean_answer_text(text: str) -> str:
 def _finalize_answer_lines(lines: list[str]) -> tuple[str, str]:
     answer_lines: list[str] = []
     explanation_lines: list[str] = []
-    target = answer_lines
+    # Detailed answer blocks can begin with a copy of the stem and choices.
+    target = None if any(_ANSWER.match(line) for line in lines) else answer_lines
     for raw in lines:
         line = raw.strip()
         if not line:
@@ -234,7 +262,7 @@ def _finalize_answer_lines(lines: list[str]) -> tuple[str, str]:
             if exp_match:
                 target = explanation_lines
                 line = line[exp_match.end() :].strip()
-        if line:
+        if line and target is not None:
             target.append(line)
     answer = _clean_answer_text("\n".join(answer_lines))
     explanation = re.sub(r"[\s;；]+$", "", "\n".join(explanation_lines).strip())[:MAX_CELL].strip()
@@ -275,7 +303,7 @@ def _parse_answer_section(
             if _ANSWER_SECTION_HEADER.fullmatch(line) or _STANDALONE_ANSWER_TITLE.fullmatch(line):
                 idx += 1
                 continue
-            if idx == 0 and doc_title and line == doc_title:
+            if idx < 5 and doc_title and line == doc_title:
                 idx += 1
                 continue
             if _QUESTION_SECTION_HEADER.fullmatch(line):
@@ -350,25 +378,27 @@ def _apply_trailing_answers(
 ) -> int:
     if not parsed_answers:
         return 0
-    counts: dict[str, int] = {}
-    for question in questions:
-        key = _normalize_number(question["number"])
-        counts[key] = counts.get(key, 0) + 1
+    numbers = [_normalize_number(question["number"]) for question in questions]
+    counts = Counter(numbers)
+    section_counts = Counter(zip(question_sections, numbers, strict=True))
 
     by_section: dict[tuple[str, str], tuple[str, str]] = {}
     by_number: dict[str, tuple[str, str]] = {}
     for sec, num, answer, explanation in parsed_answers:
-        by_section.setdefault((sec, num), (answer, explanation))
-        by_number.setdefault(num, (answer, explanation))
+        # The short key usually precedes the worked solution for the same number.
+        prior_answer, prior_explanation = by_section.get((sec, num), ("", ""))
+        by_section[sec, num] = (prior_answer or answer, prior_explanation or explanation)
+        prior_answer, prior_explanation = by_number.get(num, ("", ""))
+        by_number[num] = (prior_answer or answer, prior_explanation or explanation)
 
     matched = 0
-    for question, sec in zip(questions, question_sections, strict=True):
-        key = _normalize_number(question["number"])
-        found = by_section.get((sec, key)) if counts.get(key, 0) > 1 else None
-        if found is None and counts.get(key, 0) == 1:
+    for question, sec, key in zip(questions, question_sections, numbers, strict=True):
+        if counts[key] == 1:
             found = by_number.get(key)
-        elif found is None:
-            found = by_section.get(("", key))
+        elif section_counts[sec, key] == 1:
+            found = by_section.get((sec, key))
+        else:
+            continue
         if not found:
             continue
         answer, explanation = found
@@ -402,6 +432,8 @@ def _extract_pages_into_blocks(
     warnings: list[str],
     *,
     allow_answer_section: bool,
+    math_topic_hints: bool = True,
+    doc_title: str = "",
 ) -> tuple[list[dict], list[tuple[int, list[str]]]]:
     question_blocks: list[dict] = []
     answer_pages: list[tuple[int, list[str]]] = []
@@ -414,26 +446,11 @@ def _extract_pages_into_blocks(
             answer_pages.append((page_index, lines))
             continue
 
-        top_answer_idx = next(
-            (
-                idx
-                for idx, line in enumerate(lines[:5])
-                if allow_answer_section
-                and _is_answer_section_start(line, idx, len(question_blocks))
-            ),
-            None,
-        )
-        if top_answer_idx is not None:
-            current = None
-            in_answer_section = True
-            answer_pages.append((page_index, lines[top_answer_idx + 1 :]))
-            continue
-
         section_id = next(
             (
                 section
                 for line in lines[:10]
-                for pattern, section in _TEXTBOOK_HINTS
+                for pattern, section in (_TEXTBOOK_HINTS if math_topic_hints else ())
                 if pattern.fullmatch(line)
             ),
             "",
@@ -457,15 +474,24 @@ def _extract_pages_into_blocks(
             ):
                 current = None
                 in_answer_section = True
-                remaining = lines[line_idx + 1 :]
-                if remaining:
-                    answer_pages.append((page_index, remaining))
+                # Keep original line indexes for the source excerpt boundaries.
+                answer_pages.append((page_index, [""] * line_idx + lines[line_idx:]))
                 break
-            if _FOOTER.fullmatch(line) or _DISCLAIMER.match(line):
+            if (
+                not line
+                or _FOOTER.fullmatch(line)
+                or _DISCLAIMER.match(line)
+                or _ANSWER_SECTION_HEADER.fullmatch(line)
+                or _STANDALONE_ANSWER_TITLE.fullmatch(line)
+                or (line_idx < 5 and doc_title and doc_title == line)
+            ):
                 continue
             if _QUESTION_SECTION_HEADER.fullmatch(line):
                 current = None
                 section_type = _section_type_for(line)
+                continue
+            if _TOPIC_SECTION_HEADER.fullmatch(line):
+                current = None
                 continue
             heading = _HEADING.match(line)
             reference = _EXAM_REFERENCE.match(line)
@@ -503,14 +529,17 @@ def _extract_pages_into_blocks(
                     "number": number,
                     "page": page_index,
                     "end_page": page_index,
+                    "start_line": line_idx,
+                    "end_line": line_idx,
                     "lines": [] if reference else [line[heading.end() :].strip()],
                     "textbook_section_id": section_id,
                     "section_type": prefix_type or section_type,
                 }
                 question_blocks.append(current)
-            elif current is not None and page_index - current["page"] <= 1:
+            elif current is not None and page_index - current["end_page"] <= 1:
                 current["lines"].append(raw_line)
                 current["end_page"] = page_index
+                current["end_line"] = line_idx
     return question_blocks, answer_pages
 
 
@@ -533,11 +562,226 @@ def _format_question_math(question: dict) -> dict:
     return question
 
 
-def extract_pdf_draft(path: Path, *, use_vision: bool = True) -> tuple[list[dict], list[str]]:
+def _excerpt_prefix(source_id: str) -> str:
+    return f"/api/question-notebook/practice/pdf-imports/{source_id}/excerpt/"
+
+
+def _append_excerpts(text: str, excerpts: list[str]) -> str:
+    if not excerpts:
+        return text
+    preview = "\n\n".join(excerpts)
+    if len(preview) > MAX_CELL:
+        return text
+    if len(preview) >= MAX_CELL - 2 or not _MEANINGFUL_STEM.search(text):
+        return preview
+    return f"{text[: MAX_CELL - len(preview) - 2].rstrip()}\n\n{preview}"
+
+
+def _source_layout(page, lines: list[PdfTextLine], needs_vision: bool) -> tuple[list[PdfTextLine], bool]:
+    """Include graphical ink in each source row without changing its extracted text."""
+    boxes = [item["bbox"] for item in page.get_image_info()]
+    if needs_vision:
+        boxes.extend(
+            item["rect"]
+            for item in page.get_drawings()
+            if any(segment[0] == "c" for segment in item["items"])
+        )
+    rect = page.rect
+    bounds = [[line.top, line.bottom] for line in lines]
+    centers = sorted(((line.top + line.bottom) / 2, i) for i, line in enumerate(lines))
+    positions = [center for center, _ in centers]
+    has_graphics = False
+    for x0, y0, x1, y1 in boxes:
+        if not 2 <= y1 - y0 < rect.height * 0.85 or x1 - x0 < 2:
+            continue
+        has_graphics = True
+        center = (y0 + y1) / 2
+        index = bisect_left(positions, center)
+        _, nearest = min(
+            centers[max(index - 1, 0) : index + 1], key=lambda row: abs(row[0] - center)
+        )
+        bounds[nearest][0] = min(bounds[nearest][0], y0)
+        bounds[nearest][1] = max(bounds[nearest][1], y1)
+    return (
+        [PdfTextLine(line.text, *extent) for line, extent in zip(lines, bounds, strict=True)],
+        has_graphics,
+    )
+
+
+def _add_source_excerpts(
+    questions: list[dict],
+    layouts: dict[int, tuple[float, list[PdfTextLine]]],
+    visual_pages: set[int],
+    source_id: str,
+) -> int:
+    native_pages = [(page, [row.text for row in lines]) for page, (_, lines) in layouts.items()]
+    title = _document_title(native_pages)
+    blocks, answer_pages = _extract_pages_into_blocks(
+        native_pages, [], allow_answer_section=True, doc_title=title
+    )
+    indexed: dict[tuple[int, str], list[dict]] = defaultdict(list)
+    for block in blocks:
+        indexed[block["page"], _normalize_number(block["number"])].append(block)
+
+    answer_blocks, _ = _extract_pages_into_blocks(
+        answer_pages, [], allow_answer_section=False, doc_title=title
+    )
+    worked_solutions: dict[str, list[dict]] = defaultdict(list)
+    for block in answer_blocks:
+        if any(_ANSWER.match(line) or _EXPLANATION.match(line) for line in block["lines"]):
+            worked_solutions[_normalize_number(block["number"])].append(block)
+    question_counts = Counter(_normalize_number(question["number"]) for question in questions)
+    section_counts = Counter(
+        (block["section_type"], _normalize_number(block["number"])) for block in blocks
+    )
+    prefix = _excerpt_prefix(source_id)
+    restored = 0
+    for question in questions:
+        number = _normalize_number(question["number"])
+        matches = indexed[question["page"], number]
+        if len(matches) != 1:
+            if _block_on_visual_page(question, visual_pages):
+                question["approved"] = False
+            continue
+        (block,) = matches
+        figure_options = [
+            key for key, option in question["options"].items() if _FIGURE_OPTION.fullmatch(option)
+        ]
+        solution = []
+        if _block_on_visual_page(block, visual_pages) or figure_options:
+            stem, solution = _question_excerpts(block, layouts, prefix, title)
+            content = _append_excerpts(question["question"], stem)
+            if content != question["question"]:
+                question["end_page"] = block["end_page"]
+                question["question"] = content
+                for letter in figure_options:
+                    question["options"][letter] = ""
+                restored += 1
+            else:
+                question["approved"] = False
+        answers = worked_solutions[number]
+        if question_counts[number] > 1:
+            section = block["section_type"]
+            answers = (
+                [entry for entry in answers if entry["section_type"] == section]
+                if section_counts[section, number] == 1
+                else []
+            )
+        if len(answers) == 1 and _block_on_visual_page(answers[0], visual_pages):
+            _, worked = _question_excerpts(answers[0], layouts, prefix, title)
+            solution = solution or worked
+        content = _append_excerpts(question["explanation"], solution)
+        if content != question["explanation"]:
+            question["explanation"] = content
+            restored += 1
+    return restored
+
+
+def _block_on_visual_page(block: dict, visual_pages: set[int]) -> bool:
+    return any(page in visual_pages for page in range(block["page"], block["end_page"] + 1))
+
+
+def _source_slice(
+    page: int, height: float, lines: list[PdfTextLine], first: int, last: int, prefix: str, kind: str,
+) -> str | None:
+    if first >= last:
+        return None
+    content_top = min(line.top for line in lines[first:last])
+    content_bottom = max(line.bottom for line in lines[first:last])
+    top = max(0, floor(content_top) - 2)
+    bottom = min(ceil(height), ceil(content_bottom) + 2)
+    # Never show the neighboring question or reveal a solution in the stem.
+    if first:
+        top = max(top, ceil(lines[first - 1].bottom))
+    if last < len(lines):
+        bottom = min(bottom, floor(lines[last].top))
+    if top >= bottom or top > ceil(content_top) or bottom < floor(content_bottom):
+        return None
+    return f"![Original PDF {kind}]({prefix}{page}/{top}/{bottom})"
+
+
+def _question_excerpts(
+    block: dict, layouts: dict[int, tuple[float, list[PdfTextLine]]], prefix: str, doc_title: str,
+) -> tuple[list[str], list[str]]:
+    stem: list[str] = []
+    solution: list[str] = []
+    in_solution = False
+    stem_complete = True
+    solution_complete = True
+    for page in range(block["page"], block["end_page"] + 1):
+        if page not in layouts:
+            return [], []
+        height, lines = layouts[page]
+        first = block["start_line"] if page == block["page"] else 0
+        last = block["end_line"] + 1 if page == block["end_page"] else len(lines)
+        while first < last and (_FOOTER.fullmatch(lines[first].text) or lines[first].text == doc_title):
+            first += 1
+        while last > first and (_FOOTER.fullmatch(lines[last - 1].text) or _DISCLAIMER.match(lines[last - 1].text)):
+            last -= 1
+        if not in_solution:
+            boundary = next(
+                (
+                    i for i in range(first, last)
+                    if _ANSWER.match(lines[i].text) or _EXPLANATION.match(lines[i].text)
+                    or _INLINE_SOLUTION_MARKER.search(lines[i].text)
+                ),
+                last,
+            )
+            if boundary > first:
+                excerpt = _source_slice(page, height, lines, first, boundary, prefix, "question")
+                if excerpt:
+                    stem.append(excerpt)
+                else:
+                    stem_complete = False
+            if boundary < last:
+                if not (_ANSWER.match(lines[boundary].text) or _EXPLANATION.match(lines[boundary].text)):
+                    # A crop cannot separate a stem from an answer on the same line.
+                    stem_complete = False
+                first, in_solution = boundary, True
+        if in_solution and first < last:
+            excerpt = _source_slice(page, height, lines, first, last, prefix, "solution")
+            if excerpt:
+                solution.append(excerpt)
+            else:
+                solution_complete = False
+    return stem if stem_complete else [], solution if solution_complete else []
+
+
+def normalize_pdf_question(
+    row: dict, source_id: str, source_digest: str = "", *, allowed_sections: set[str] | None = None
+) -> dict:
+    options = dict(allow_empty_answer=True, allow_empty_options=True, allowed_sections=allowed_sections)
+    normalized = normalize_question(row, **options)
+    prefix = _excerpt_prefix(source_id)
+    if source_digest and prefix in normalized["question"]:
+        regions = re.findall(
+            rf"^!\[Original PDF question\]\({re.escape(prefix)}(\d+/\d+/\d+)\)$",
+            normalized["question"],
+            re.MULTILINE,
+        )
+        if regions:
+            # The same printed question survives a new import and OCR corrections.
+            identity = f"pdf:{source_digest}:" + ",".join(regions)
+            normalized["question_id"] = "import:" + hashlib.sha256(identity.encode()).hexdigest()
+        else:
+            identity = {**row, "question": row["question"].replace(prefix, f"pdf:{source_digest}/")}
+            normalized["question_id"] = normalize_question(identity, **options)["question_id"]
+    return normalized
+
+
+def extract_pdf_draft(
+    path: Path,
+    *,
+    use_vision: bool = True,
+    source_id: str | None = None,
+    filename: str = "",
+    use_topic_model: bool = False,
+) -> tuple[list[dict], list[str]]:
     """Extract numbered candidates. The original page always remains the authority."""
     import pymupdf
 
     pages: list[tuple[int, list[str]]] = []
+    layouts: dict[int, tuple[float, list[PdfTextLine]]] = {}
     pages_without_text = 0
     engine = None
     ocr_enabled = True
@@ -549,17 +793,33 @@ def extract_pdf_draft(path: Path, *, use_vision: bool = True) -> tuple[list[dict
     consecutive_vision_failures = 0
     formula_fallback_pages = 0
     fallback_page_numbers: set[int] = set()
+    visual_page_numbers: set[int] = set()
     budget_end = time.monotonic() + _EXTRACTION_BUDGET
     warnings: list[str] = []
+    native_has_questions = False
+    native_has_answer_section = False
     with pymupdf.open(path) as document:
         for page_index, page in enumerate(document, 1):
-            span_lines, needs_vision = extract_page_math_lines(page)
+            positioned, needs_vision = extract_page_math_layout(page)
+            if source_id and positioned and not page.rotation:
+                source_lines, has_graphics = _source_layout(page, positioned, needs_vision)
+                layouts[page_index] = (page.rect.height, source_lines)
+                if needs_vision or has_graphics:
+                    visual_page_numbers.add(page_index)
+            span_lines = [row.text for row in positioned]
             lines = span_lines
             page_used_vision = False
+            for line in span_lines:
+                if native_has_questions and _ANSWER_SECTION_HEADER.fullmatch(line):
+                    if not _STANDALONE_ANSWER_TITLE.fullmatch(line):
+                        native_has_answer_section = True
+                        break
+                native_has_questions |= bool(_HEADING.match(line) or _EXAM_REFERENCE.match(line))
 
             if (
                 needs_vision
                 and vision_enabled
+                and not (native_has_answer_section and span_lines)
                 and vision_pages < MAX_VISION_PAGES
                 and time.monotonic() < budget_end
             ):
@@ -627,9 +887,14 @@ def extract_pdf_draft(path: Path, *, use_vision: bool = True) -> tuple[list[dict
             if bounded:
                 pages.append((page_index, bounded))
 
-    doc_title = _strip_md_line(pages[0][1][0]) if pages and pages[0][1] else ""
+    doc_title = _document_title(pages)
+    subject = pdf_subject(filename or path.name)
+    if not subject:
+        subject = pdf_subject(doc_title)
+    math_topic_hints = subject in {"", "math"}
     question_blocks, answer_pages = _extract_pages_into_blocks(
-        pages, warnings, allow_answer_section=True
+        pages, warnings, allow_answer_section=True, math_topic_hints=math_topic_hints,
+        doc_title=doc_title,
     )
     candidates: list[tuple[dict, str]] = [
         (candidate, block.get("section_type", ""))
@@ -643,11 +908,13 @@ def extract_pdf_draft(path: Path, *, use_vision: bool = True) -> tuple[list[dict
         expected_numbers = {_normalize_number(q["number"]) for q in questions}
         parsed_answers = _parse_answer_section(answer_pages, expected_numbers, doc_title)
         matched = _apply_trailing_answers(questions, question_sections, parsed_answers)
-        if not matched:
-            # If the detected heading yielded no matching answers, keep normal extraction.
+        header = next((line for line in answer_pages[0][1] if line.strip()), "")
+        if not matched and _STANDALONE_ANSWER_TITLE.fullmatch(_strip_md_line(header)):
+            # A bare answer label can be the inline solution to one question.
             fallback_warnings: list[str] = []
             question_blocks, _ = _extract_pages_into_blocks(
-                pages, fallback_warnings, allow_answer_section=False
+                pages, fallback_warnings, allow_answer_section=False,
+                math_topic_hints=math_topic_hints, doc_title=doc_title,
             )
             questions = [
                 candidate for block in question_blocks if (candidate := _candidate(block))
@@ -659,6 +926,11 @@ def extract_pdf_draft(path: Path, *, use_vision: bool = True) -> tuple[list[dict
             q_pages = range(question["page"], question["end_page"] + 1)
             if any(p in fallback_page_numbers for p in q_pages):
                 question["approved"] = False
+
+    if source_id and visual_page_numbers and _add_source_excerpts(
+        questions, layouts, visual_page_numbers, source_id
+    ):
+        warnings.append("Original PDF excerpts preserve formulas and figures that need visual review.")
 
     if ocr_pages:
         warnings.append(
@@ -676,6 +948,7 @@ def extract_pdf_draft(path: Path, *, use_vision: bool = True) -> tuple[list[dict
         warnings.append(
             "No numbered questions were detected. Add questions from the source manually."
         )
+    prefill_pdf_topics(questions, subject, use_model=use_topic_model)
     return questions, warnings
 
 
@@ -692,8 +965,6 @@ def _candidate(block: dict) -> dict | None:
             if field_match:
                 field = "explanation"
                 line = line[field_match.end() :]
-            elif field == "correct_answer" and _EXPLANATION_SUBHEADING.match(line):
-                field = "explanation"
         fields[field].append(line)
     stem, answer, explanation = ("\n".join(lines)[:MAX_CELL].strip() for lines in fields.values())
     if not stem:
@@ -815,6 +1086,9 @@ def initialize_pdf_imports(conn: sqlite3.Connection) -> None:
                     page_count INTEGER NOT NULL,
                     created_at REAL NOT NULL,
                     status TEXT NOT NULL,
+                    category TEXT,
+                    extraction_started_at REAL,
+                    deleted_at REAL,
                     revision INTEGER NOT NULL DEFAULT 0,
                     warnings_json TEXT NOT NULL DEFAULT '[]',
                     questions_json TEXT NOT NULL DEFAULT '[]',
@@ -831,6 +1105,13 @@ def initialize_pdf_imports(conn: sqlite3.Connection) -> None:
                 CREATE INDEX IF NOT EXISTS idx_practice_pdf_document
                     ON practice_pdf_sources(document_id, entry_id);
             """)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(practice_pdf_imports)")}
+    if "category" not in columns:
+        conn.execute("ALTER TABLE practice_pdf_imports ADD COLUMN category TEXT")
+    if "extraction_started_at" not in columns:
+        conn.execute("ALTER TABLE practice_pdf_imports ADD COLUMN extraction_started_at REAL")
+    if "deleted_at" not in columns:
+        conn.execute("ALTER TABLE practice_pdf_imports ADD COLUMN deleted_at REAL")
 
 
 class PdfImportStore(PracticeStore):
@@ -858,31 +1139,65 @@ class PdfImportStore(PracticeStore):
             raise
         return self.get(source_id)
 
-    def extract(self, source_id: str) -> None:
-        if self.get(source_id)["status"] != "processing":
+    def retry_extraction(self, source_id: str, revision: int) -> dict:
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            self._finish_interrupted(conn)
+            document = self._get(conn, source_id)
+            if document["revision"] != revision or document["status"] != "draft":
+                raise PdfImportConflict("PDF review changed. Reload the draft and try again.")
+            if (document["result"] and document["result"]["total"]) or any(
+                question["status"] != "pending" for question in document["questions"]
+            ):
+                raise PdfImportConflict("This PDF already has reviewed questions.")
+            if not (self.source_directory / (source_id + ".pdf")).is_file():
+                raise LookupError("The original PDF is unavailable")
+            conn.execute(
+                """UPDATE practice_pdf_imports SET status='processing', revision=revision+1,
+                       extraction_started_at=? WHERE id=?""",
+                (time.time(), source_id),
+            )
+            return self._get(conn, source_id)
+
+    def extract(self, source_id: str, revision: int | None = None) -> None:
+        document = self.get(source_id)
+        if document["status"] != "processing" or (
+            revision is not None and document["revision"] != revision
+        ):
             return
         try:
-            questions, warnings = extract_pdf_draft(self.source_path(source_id)[0])
+            path, filename = self.source_path(source_id)
+            questions, warnings = extract_pdf_draft(
+                path, source_id=source_id, filename=filename, use_topic_model=True
+            )
         except Exception:
             _logger.warning("Practice PDF candidate extraction failed", exc_info=True)
             questions, warnings = [], ["Extraction failed. Add questions from the original PDF."]
+        if not questions and document["questions"]:
+            questions = document["questions"]
+            warnings = [
+                "No new questions were recognized. Your previous review draft is still available."
+            ]
         with self.connect() as conn:
             conn.execute(
                 """UPDATE practice_pdf_imports SET status='draft', revision=revision+1,
-                       warnings_json=?, questions_json=? WHERE id=? AND status='processing'""",
+                       extraction_started_at=NULL, warnings_json=?, questions_json=?
+                   WHERE id=? AND status='processing' AND revision=?""",
                 (
                     json.dumps(warnings, ensure_ascii=False),
                     json.dumps(questions, ensure_ascii=False),
                     source_id,
+                    document["revision"],
                 ),
             )
 
     def _finish_interrupted(self, conn: sqlite3.Connection) -> None:
         conn.execute(
             """UPDATE practice_pdf_imports SET status='draft', revision=revision+1,
-                   warnings_json=? WHERE status='processing' AND created_at < ?""",
+                   extraction_started_at=NULL, warnings_json=?
+               WHERE status='processing' AND COALESCE(extraction_started_at, created_at) < ?""",
             (
-                json.dumps(["Extraction was interrupted. Add questions from the original PDF."]),
+                json.dumps(["Extraction was interrupted. Recognize the PDF again to retry."]),
                 time.time() - _PROCESSING_TIMEOUT,
             ),
         )
@@ -890,23 +1205,64 @@ class PdfImportStore(PracticeStore):
     @staticmethod
     def _serialize(row: sqlite3.Row, *, include_questions: bool) -> dict:
         data = dict(row)
+        data.pop("extraction_started_at", None)
         data["warnings"] = json.loads(data.pop("warnings_json"))
         data["result"] = json.loads(data.pop("result_json") or "null")
         if include_questions:
             data["questions"] = json.loads(data.pop("questions_json"))
+            data["pending_count"] = sum(
+                question["status"] == "pending" for question in data["questions"]
+            )
         return data
 
-    def list_imports(self) -> list[dict]:
+    def list_imports(self, *, include_deleted: bool = False) -> list[dict]:
         with self.connect() as conn:
             self._finish_interrupted(conn)
             rows = conn.execute(
-                """SELECT id, filename, page_count, created_at, status, revision, warnings_json, result_json
-                   FROM practice_pdf_imports ORDER BY created_at DESC"""
+                """SELECT id, filename, page_count, created_at, status, category, deleted_at,
+                          revision, warnings_json, result_json,
+                          MAX(0, json_array_length(questions_json)
+                              - COALESCE(json_extract(result_json, '$.total'), 0)) AS pending_count
+                   FROM practice_pdf_imports
+                   WHERE deleted_at IS NULL OR ? ORDER BY created_at DESC""",
+                (include_deleted,),
             ).fetchall()
         return [self._serialize(row, include_questions=False) for row in rows]
 
-    def _get(self, conn: sqlite3.Connection, source_id: str) -> dict:
-        row = conn.execute("SELECT * FROM practice_pdf_imports WHERE id=?", (source_id,)).fetchone()
+    def set_deleted(self, source_id: str, revision: int, *, deleted: bool) -> dict:
+        # Committed questions can embed excerpts served from this document's PDF.
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            self._finish_interrupted(conn)
+            document = self._get(conn, source_id, include_deleted=True)
+            if (document["deleted_at"] is not None) == deleted:
+                return document
+            if document["revision"] != revision:
+                raise PdfImportConflict("PDF import changed. Refresh the list and try again.")
+            if document["status"] == "processing":
+                raise PdfImportConflict("PDF extraction is still running")
+            conn.execute(
+                "UPDATE practice_pdf_imports SET deleted_at=?, revision=revision+1 WHERE id=?",
+                (time.time() if deleted else None, source_id),
+            )
+            return self._get(conn, source_id, include_deleted=True)
+
+    def set_category(self, source_id: str, category: str | None) -> str | None:
+        category = (category or "").strip() or None
+        with self.connect() as conn:
+            updated = conn.execute(
+                "UPDATE practice_pdf_imports SET category=? WHERE id=? AND deleted_at IS NULL",
+                (category, source_id),
+            )
+            if not updated.rowcount:
+                raise LookupError("PDF import not found")
+        return category
+
+    def _get(self, conn: sqlite3.Connection, source_id: str, *, include_deleted: bool = False) -> dict:
+        row = conn.execute(
+            "SELECT * FROM practice_pdf_imports WHERE id=? AND (deleted_at IS NULL OR ?)",
+            (source_id, include_deleted),
+        ).fetchone()
         if not row:
             raise LookupError("PDF import not found")
         return self._serialize(row, include_questions=True)
@@ -927,6 +1283,22 @@ class PdfImportStore(PracticeStore):
         if not source.is_file():
             raise LookupError("The original PDF is unavailable")
         return source, row["filename"]
+
+    def render_excerpt(self, source_id: str, page_number: int, top: int, bottom: int) -> bytes:
+        import pymupdf
+
+        source, _ = self.source_path(source_id)
+        with pymupdf.open(source) as pdf:
+            if not 1 <= page_number <= len(pdf) or not 0 <= top < bottom:
+                raise ValueError("Invalid PDF excerpt range")
+            page = pdf[page_number - 1]
+            if bottom > ceil(page.rect.height) or page.rotation:
+                raise ValueError("Invalid PDF excerpt range")
+            clip = pymupdf.Rect(0, top, page.rect.width, min(bottom, page.rect.height))
+            if clip.is_empty:
+                raise ValueError("Invalid PDF excerpt range")
+            scale = min(2, 1600 / max(clip.width, clip.height))
+            return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip).tobytes("png")
 
     def save(
         self, source_id: str, questions: list[dict], revision: int | None, *, commit: bool
@@ -1000,11 +1372,24 @@ class PdfImportStore(PracticeStore):
         approved = [row for row in pending if row["approved"]]
         if not approved:
             raise ValueError("Approve at least one question to import")
+        source_id = document["id"]
+        prefix = _excerpt_prefix(source_id)
+        source_digest = ""
+        if any(prefix in row["question"] for row in approved):
+            source_path = self.source_directory / (source_id + ".pdf")
+            try:
+                with source_path.open("rb") as source:
+                    source_digest = hashlib.file_digest(source, "sha256").hexdigest()
+            except FileNotFoundError as exc:
+                raise LookupError("The original PDF is unavailable") from exc
         normalized = []
+        allowed_sections = textbook_section_ids(
+            str(row.get("textbook_section_id") or "").strip() for row in approved
+        )
         for row in approved:
             try:
                 normalized.append(
-                    normalize_question(row, allow_empty_answer=True, allow_empty_options=True)
+                    normalize_pdf_question(row, source_id, source_digest, allowed_sections=allowed_sections)
                 )
             except ValueError as exc:
                 raise ValueError(

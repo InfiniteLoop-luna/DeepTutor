@@ -23,12 +23,10 @@ import { bookRoute, masterySessionRoute } from "@/lib/learning-routes";
 import { setPendingPrompt } from "@/lib/pending-prompt";
 import { scopedUrl } from "@/lib/workspace-scope";
 import CategoryMenu from "./CategoryMenu";
-import { practiceMarkdown } from "@/lib/practice-content";
+import { hasOriginalPdfQuestion, practiceMarkdown } from "@/lib/practice-content";
 import Tooltip from "@/shared/ui/Tooltip";
-import { textbookSectionLabel, TextbookSectionOptions } from "./BankCurriculum";
+import { findTextbookSection, TextbookSectionPicker } from "./BankCurriculum";
 
-const TEXTBOOK_KB = "北京高中数学教材";
-const TEXTBOOK_CHAT = `/chat?${new URLSearchParams({ capability: "deep_solve", kb: TEXTBOOK_KB })}`;
 const QuestionLessonDialog = dynamic(
   () => import("@/components/video-lesson/QuestionLessonDialog"),
   {
@@ -169,10 +167,11 @@ export default function QuestionCard({
   onAssignTextbook,
 }: QuestionCardProps) {
   const { t } = useTranslation();
-  const [answersVisible, setAnswersVisible] = useState(!collapseAnswers);
+  const originalPdf = hasOriginalPdfQuestion(entry.question);
+  const collapse = collapseAnswers || originalPdf;
+  const [answersVisible, setAnswersVisible] = useState(!collapse);
   const [lessonOpen, setLessonOpen] = useState(false);
-  const [editingSection, setEditingSection] = useState(false);
-  const textbookLabel = textbookSectionLabel(curriculum ?? null, entry.textbook_section_id ?? "");
+  const textbook = findTextbookSection(curriculum ?? null, entry.textbook_section_id ?? "");
   const options = entry.options || {};
   const hasOptions = Object.keys(options).length > 0;
   const isCode = entry.question_type === "coding";
@@ -220,40 +219,12 @@ export default function QuestionCard({
         <div className="min-w-0 flex-1">
           {curriculum && onAssignTextbook && (
             <div className="mb-2.5">
-              {editingSection ? (
-                <div className="flex items-center gap-1.5">
-                  <select
-                    aria-label={t("Textbook section")}
-                    value={entry.textbook_section_id ?? ""}
-                    disabled={disabled}
-                    onChange={async event => {
-                      if (await onAssignTextbook(event.target.value)) setEditingSection(false);
-                    }}
-                    className="min-w-0 max-w-full rounded-md border border-border bg-card px-2 py-1 text-xs"
-                  >
-                    <option value="">{t("Awaiting classification")}</option>
-                    <TextbookSectionOptions catalog={curriculum} />
-                  </select>
-                  <button
-                    type="button"
-                    className="rounded p-1 hover:bg-muted"
-                    aria-label={t("Cancel")}
-                    onClick={() => setEditingSection(false)}
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  aria-label={`${t("Assign textbook section")} · ${textbookLabel || t("Awaiting classification")}`}
-                  onClick={() => setEditingSection(true)}
-                  className="flex max-w-full items-center gap-1.5 rounded py-0.5 pr-1 text-left text-xs font-medium text-primary hover:underline"
-                >
-                  <BookOpen size={13} className="shrink-0" />
-                  {textbookLabel || t("Awaiting classification")}
-                </button>
-              )}
+              <TextbookSectionPicker
+                catalog={curriculum}
+                value={entry.textbook_section_id ?? ""}
+                onChange={onAssignTextbook}
+                disabled={disabled}
+              />
             </div>
           )}
           <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
@@ -381,7 +352,7 @@ export default function QuestionCard({
 
       {/* Aligned with the question text: checkbox (0.875rem) + gap (0.75rem). */}
       <div className="mt-3 space-y-2" style={{ paddingLeft: "1.625rem" }}>
-        {hasOptions && (
+        {hasOptions && !originalPdf && (
           <div className="space-y-1">
             {Object.entries(options).map(([key, text]) => {
               const isUserAnswer =
@@ -442,7 +413,7 @@ export default function QuestionCard({
           </div>
         )}
         <details
-          open={collapseAnswers ? undefined : true}
+          open={collapse ? undefined : true}
           onToggle={event => setAnswersVisible(event.currentTarget.open)}
           className="space-y-2"
         >
@@ -450,7 +421,7 @@ export default function QuestionCard({
             {t("Answer and explanation")}
           </summary>
 
-          {!hasOptions && (
+          {(!hasOptions || originalPdf) && (
             <div className="grid gap-2 sm:grid-cols-2">
               <AnswerBlock
                 label={`${t("Your Answer")}${
@@ -471,7 +442,7 @@ export default function QuestionCard({
             </div>
           )}
 
-          {entry.explanation && (
+          {entry.explanation && (!originalPdf || answersVisible) && (
             <div className="rounded-lg border border-blue-200/60 bg-blue-50/30 px-3 py-2 dark:border-blue-900/40 dark:bg-blue-950/15">
               <div className="mb-1 text-[10.5px] font-medium uppercase tracking-wide text-blue-600 dark:text-blue-400">
                 {t("Explanation")}
@@ -479,7 +450,7 @@ export default function QuestionCard({
               <div className="text-[13px] leading-relaxed text-[var(--foreground)]">
                 <MarkdownRenderer
                   learningTextSize={16}
-                  content={entry.explanation}
+                  content={practiceMarkdown(entry.explanation)}
                   variant="prose"
                   className="text-[13px] leading-relaxed"
                   enableMath
@@ -498,9 +469,9 @@ export default function QuestionCard({
           )}
         </details>
         <div className="flex flex-wrap items-center gap-2">
-          {textbookLabel && (
+          {textbook?.subject.kb_ref && (
             <Link
-              href={scopedUrl(TEXTBOOK_CHAT)}
+              href={scopedUrl(`/chat?${new URLSearchParams({ capability: "deep_solve", kb: textbook.subject.kb_ref })}`)}
               className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-primary hover:bg-muted"
               onClick={() => {
                 const choices = Object.entries(options).map(([key, value]) => `${key}. ${value}`);
@@ -508,7 +479,7 @@ export default function QuestionCard({
                   [
                     t(
                       "Solve this problem using the textbook section {{section}}. Retrieve and cite the relevant definitions, formulas or examples first. If the problem relies on a missing diagram or a condition is missing, ask me to supply it.",
-                      { section: textbookLabel },
+                      { section: `${t(textbook.subject.title)} · ${textbook.label}` },
                     ),
                     entry.question,
                     ...choices,
@@ -536,7 +507,7 @@ export default function QuestionCard({
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
           <div className="flex flex-wrap items-center gap-1.5">
             {filed
-              .filter(category => !textbookLabel || !category.name.startsWith("教材·"))
+              .filter(category => !textbook || !category.name.startsWith("教材·"))
               .map(category => (
                 <span
                   key={category.id}

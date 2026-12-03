@@ -1,3 +1,4 @@
+import type { SchemaPdfImportCategory, SchemaPdfImportSummary } from "@/contracts/generated/api";
 import { apiUrl, requestJson } from "@/shared/api/client";
 
 const ROOT = "/api/question-notebook/practice/pdf-imports";
@@ -27,19 +28,14 @@ export interface PdfImportQuestion {
   entry_id: number | null;
 }
 
-export interface PdfImportSummary {
-  id: string;
-  filename: string;
-  page_count: number;
-  created_at: number;
-  status: "processing" | "draft" | "imported";
-  warnings: string[];
-  result: { imported: number; duplicates: number; total: number } | null;
-}
+export type PdfImportSummary = SchemaPdfImportSummary;
 
 export interface PdfImportBatch extends PdfImportSummary {
   questions: PdfImportQuestion[];
-  revision: number;
+}
+
+export function canRetryPdfImport(document: PdfImportSummary): boolean {
+  return document.deleted_at == null && document.status === "draft" && !document.result?.total;
 }
 
 function batchUrl(id: string, suffix = "") {
@@ -47,7 +43,7 @@ function batchUrl(id: string, suffix = "") {
 }
 
 export function listPdfImports(signal?: AbortSignal) {
-  return requestJson<PdfImportSummary[]>(apiUrl(ROOT), { cache: "no-store", signal });
+  return requestJson<PdfImportSummary[]>(apiUrl(`${ROOT}?include_deleted=true`), { cache: "no-store", signal });
 }
 
 export function uploadPdfImport(file: File) {
@@ -58,6 +54,29 @@ export function uploadPdfImport(file: File) {
 
 export function getPdfImport(id: string, signal?: AbortSignal) {
   return requestJson<PdfImportBatch>(batchUrl(id), { cache: "no-store", signal });
+}
+
+export function retryPdfImport(id: string, revision: number) {
+  return requestJson<PdfImportBatch>(batchUrl(id, "/retry"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ revision }),
+  });
+}
+
+export function setPdfImportDeleted(id: string, revision: number, deleted: boolean) {
+  const suffix = deleted ? "" : "/restore";
+  return requestJson<PdfImportSummary>(batchUrl(id, `${suffix}?revision=${revision}`), {
+    method: deleted ? "DELETE" : "POST",
+  });
+}
+
+export function setPdfImportCategory(id: string, category: string | null) {
+  return requestJson<SchemaPdfImportCategory>(batchUrl(id), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ category }),
+  });
 }
 
 export function pdfImportSourceUrl(id: string) {

@@ -12,11 +12,12 @@ import uuid as _uuid
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field, model_validator
+from starlette.concurrency import run_in_threadpool
 
 from deeptutor.core.assessment import AssessmentResult, AssessmentSource, QuestionOriginType
 from deeptutor.services.practice.curriculum import (
-    Curriculum,
-    get_curriculum,
+    QuestionBankCatalog,
+    get_question_bank_catalog,
     is_textbook_node_id,
     is_textbook_section_id,
 )
@@ -113,15 +114,7 @@ class EntryUpdateRequest(BaseModel):
     followup_session_id: str | None = None
     ai_judgment: str | None = None
     resolved: bool | None = None
-    textbook_section_id: str | None = Field(default=None, max_length=50)
-
-    @model_validator(mode="after")
-    def validate_textbook_section(self) -> "EntryUpdateRequest":
-        if self.textbook_section_id is not None:
-            self.textbook_section_id = self.textbook_section_id.strip()
-            if self.textbook_section_id and not is_textbook_section_id(self.textbook_section_id):
-                raise ValueError("Unknown textbook section ID")
-        return self
+    textbook_section_id: str | None = Field(default=None, max_length=80)
 
 
 class CategoryCreateRequest(BaseModel):
@@ -346,9 +339,9 @@ async def upsert_single_entry(payload: UpsertEntryRequest):
     return entry
 
 
-@router.get("/curriculum", response_model=Curriculum)
-async def list_curriculum() -> Curriculum:
-    return get_curriculum()
+@router.get("/curriculum", response_model=QuestionBankCatalog)
+def list_curriculum() -> QuestionBankCatalog:
+    return get_question_bank_catalog()
 
 
 @router.get("/entries", response_model=NotebookEntryListResponse)
@@ -366,7 +359,7 @@ async def list_entries(
     material_id: str = Query(default="", max_length=500),
     pdf_source_id: str = Query(default="", max_length=100),
     section_id: str = Query(default="", max_length=500),
-    textbook_section_id: str = Query(default="", max_length=50),
+    textbook_section_id: str = Query(default="", max_length=80),
     textbook_unassigned: bool = Query(default=False),
     question_type: str = Query(default="", max_length=50),
     difficulty: str = Query(default="", max_length=50),
@@ -382,9 +375,9 @@ async def list_entries(
     offset: int = Query(default=0, ge=0),
 ) -> NotebookEntryListResponse:
     textbook_section_id = textbook_section_id.strip()
-    if textbook_section_id and not is_textbook_node_id(textbook_section_id):
+    if textbook_section_id and not await run_in_threadpool(is_textbook_node_id, textbook_section_id):
         raise HTTPException(
-            status_code=422, detail="Unknown textbook volume, chapter or section ID"
+            status_code=422, detail="Unknown textbook subject, volume, chapter or section ID"
         )
     store = get_sqlite_session_store()
     listing = await store.list_notebook_entries(
@@ -467,6 +460,11 @@ async def get_entry(entry_id: int) -> NotebookEntryItem:
 async def update_entry(entry_id: int, payload: EntryUpdateRequest):
     store = get_sqlite_session_store()
     updates = payload.model_dump(exclude_none=True)
+    if payload.textbook_section_id is not None:
+        section_id = payload.textbook_section_id.strip()
+        if section_id and not await run_in_threadpool(is_textbook_section_id, section_id):
+            raise HTTPException(status_code=422, detail="Unknown textbook section ID")
+        updates["textbook_section_id"] = section_id
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
     updated = await store.update_notebook_entry(entry_id, updates)

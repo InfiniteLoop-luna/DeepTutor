@@ -1,7 +1,7 @@
 'use client'
 
 import Markdown from '@/components/common/MarkdownRenderer'
-import { practiceMarkdown } from '@/lib/practice-content'
+import { hasOriginalPdfQuestion, practiceMarkdown } from '@/lib/practice-content'
 import { randomUuid } from '@/lib/random-uuid'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -224,6 +224,7 @@ function PracticeTurn({
   const multi =
     entry?.question_type === 'multi_choice' || entry?.question_type === 'multiple_select'
   const choices = Object.entries(entry?.options || {})
+  const originalPdf = hasOriginalPdfQuestion(entry?.question ?? '')
   return (
     <div className="rounded-2xl border border-border bg-card p-5 sm:p-8">
       {error && (
@@ -262,7 +263,7 @@ function PracticeTurn({
             <p className="mt-3 text-xs text-muted-foreground">{t('Select all correct answers')}</p>
           )}
           {choices.length > 0 ? (
-            <fieldset disabled={revealed || busy} className="mt-6 grid gap-2">
+            <fieldset disabled={revealed || busy} className={originalPdf ? 'mt-4 flex flex-wrap gap-2' : 'mt-6 grid gap-2'}>
               <legend className="sr-only">{t('Your answer')}</legend>
               {choices.map(([key, text]) => {
                 const selected = multi ? answer.split(',').includes(key) : answer === key
@@ -291,9 +292,11 @@ function PracticeTurn({
                       className="mt-1 accent-primary"
                     />
                     <span className="font-semibold">{key}</span>
-                    <div className="min-w-0">
-                      <Markdown learningTextSize={16} content={practiceMarkdown(text)} allowHtml={false} />
-                    </div>
+                    {!originalPdf && (
+                      <div className="min-w-0">
+                        <Markdown learningTextSize={16} content={practiceMarkdown(text)} allowHtml={false} />
+                      </div>
+                    )}
                   </label>
                 )
               })}
@@ -353,7 +356,7 @@ function PracticeTurn({
                   <Markdown
                     learningTextSize={16}
                     content={
-                      entry.correct_answer ||
+                      (entry.correct_answer && practiceMarkdown(entry.correct_answer)) ||
                       t(
                         'No reference answer was saved. Use the original source to check your work.'
                       )
@@ -361,7 +364,7 @@ function PracticeTurn({
                   />
                   {entry.explanation && (
                     <div className="mt-3 border-t border-border pt-3">
-                      <Markdown learningTextSize={16} content={entry.explanation} />
+                      <Markdown learningTextSize={16} content={practiceMarkdown(entry.explanation)} />
                     </div>
                   )}
                 </div>

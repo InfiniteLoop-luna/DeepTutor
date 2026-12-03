@@ -1304,6 +1304,159 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/bridge/v1/active": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Active Release */
+    readonly get: operations["active_release_api_bridge_v1_active_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/bridge/v1/capabilities": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Capabilities */
+    readonly get: operations["capabilities_api_bridge_v1_capabilities_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/bridge/v1/query": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Query References */
+    readonly post: operations["query_references_api_bridge_v1_query_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/bridge/v1/references/{external_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Active Reference */
+    readonly get: operations["active_reference_api_bridge_v1_references__external_id__get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/bridge/v1/releases": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Receive Release */
+    readonly post: operations["receive_release_api_bridge_v1_releases_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/bridge/v1/releases/{release_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Read Release */
+    readonly get: operations["read_release_api_bridge_v1_releases__release_id__get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/bridge/v1/releases/{release_id}/activate": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Activate Release */
+    readonly post: operations["activate_release_api_bridge_v1_releases__release_id__activate_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/bridge/v1/releases/{release_id}/retry": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Retry Release */
+    readonly post: operations["retry_release_api_bridge_v1_releases__release_id__retry_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/bridge/v1/revocations": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Revoke Release */
+    readonly post: operations["revoke_release_api_bridge_v1_revocations_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/calendar/automations/{job_id}": {
     readonly parameters: {
       readonly query?: never;
@@ -6867,6 +7020,23 @@ export interface paths {
     readonly patch: operations["rename_category_api_question_notebook_categories__category_id__patch"];
     readonly trace?: never;
   };
+  readonly "/api/question-notebook/curriculum": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Curriculum */
+    readonly get: operations["list_curriculum_api_question_notebook_curriculum_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/question-notebook/entries": {
     readonly parameters: {
       readonly query?: never;
@@ -7076,6 +7246,272 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/question-notebook/practice/local-exercises": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Local Exercises
+     * @description Browse a host-mounted exercise source without importing into any account.
+     */
+    readonly get: operations["local_exercises_api_question_notebook_practice_local_exercises_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/pdf-imports": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Pdf Imports */
+    readonly get: operations["list_pdf_imports_api_question_notebook_practice_pdf_imports_get"];
+    readonly put?: never;
+    /** Upload Pdf */
+    readonly post: operations["upload_pdf_api_question_notebook_practice_pdf_imports_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/pdf-imports/{source_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Read Pdf Import */
+    readonly get: operations["read_pdf_import_api_question_notebook_practice_pdf_imports__source_id__get"];
+    /** Save Pdf Review */
+    readonly put: operations["save_pdf_review_api_question_notebook_practice_pdf_imports__source_id__put"];
+    readonly post?: never;
+    /** Delete Pdf Import */
+    readonly delete: operations["delete_pdf_import_api_question_notebook_practice_pdf_imports__source_id__delete"];
+    readonly options?: never;
+    readonly head?: never;
+    /** Set Pdf Import Category */
+    readonly patch: operations["set_pdf_import_category_api_question_notebook_practice_pdf_imports__source_id__patch"];
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/pdf-imports/{source_id}/commit": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Commit Pdf Review */
+    readonly post: operations["commit_pdf_review_api_question_notebook_practice_pdf_imports__source_id__commit_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/pdf-imports/{source_id}/excerpt/{page}/{top}/{bottom}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Read Pdf Excerpt */
+    readonly get: operations["read_pdf_excerpt_api_question_notebook_practice_pdf_imports__source_id__excerpt__page___top___bottom__get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/pdf-imports/{source_id}/restore": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Restore Pdf Import */
+    readonly post: operations["restore_pdf_import_api_question_notebook_practice_pdf_imports__source_id__restore_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/pdf-imports/{source_id}/retry": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Retry Pdf Import */
+    readonly post: operations["retry_pdf_import_api_question_notebook_practice_pdf_imports__source_id__retry_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/pdf-imports/{source_id}/source": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Read Pdf Source */
+    readonly get: operations["read_pdf_source_api_question_notebook_practice_pdf_imports__source_id__source_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/question-lessons/{entry_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Question Lesson */
+    readonly get: operations["get_question_lesson_api_question_notebook_practice_question_lessons__entry_id__get"];
+    readonly put?: never;
+    /** Create Question Lesson */
+    readonly post: operations["create_question_lesson_api_question_notebook_practice_question_lessons__entry_id__post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/question-lessons/{entry_id}/{version}/audio/{beat_id}/{recording}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Question Lesson Audio */
+    readonly get: operations["get_question_lesson_audio_api_question_notebook_practice_question_lessons__entry_id___version__audio__beat_id___recording__get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/question-lessons/{entry_id}/{version}/figure": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Question Lesson Figure */
+    readonly get: operations["get_question_lesson_figure_api_question_notebook_practice_question_lessons__entry_id___version__figure_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/question-lessons/{entry_id}/{version}/narration": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Start Question Lesson Narration */
+    readonly post: operations["start_question_lesson_narration_api_question_notebook_practice_question_lessons__entry_id___version__narration_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/question-lessons/{entry_id}/{version}/scenes/{scene_id}/narration": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Retry Question Lesson Scene */
+    readonly post: operations["retry_question_lesson_scene_api_question_notebook_practice_question_lessons__entry_id___version__scenes__scene_id__narration_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/question-lessons/{entry_id}/solve": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Solve Question Lesson */
+    readonly post: operations["solve_question_lesson_api_question_notebook_practice_question_lessons__entry_id__solve_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/question-lessons/solve": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Solve Pasted Question
+     * @description Give pasted questions an ordinary notebook entry once a solution is ready.
+     */
+    readonly post: operations["solve_pasted_question_api_question_notebook_practice_question_lessons_solve_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/question-notebook/practice/questions/{entry_id}": {
     readonly parameters: {
       readonly query?: never;
@@ -7142,6 +7578,42 @@ export interface paths {
     readonly options?: never;
     readonly head?: never;
     readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/sets": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Sets */
+    readonly get: operations["list_sets_api_question_notebook_practice_sets_get"];
+    readonly put?: never;
+    /** Create Set */
+    readonly post: operations["create_set_api_question_notebook_practice_sets_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/sets/{set_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    readonly post?: never;
+    /** Delete Set */
+    readonly delete: operations["delete_set_api_question_notebook_practice_sets__set_id__delete"];
+    readonly options?: never;
+    readonly head?: never;
+    /** Rename Set */
+    readonly patch: operations["rename_set_api_question_notebook_practice_sets__set_id__patch"];
     readonly trace?: never;
   };
   readonly "/api/question-notebook/practice/summary": {
@@ -11588,6 +12060,130 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/workbenches": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Workbenches */
+    readonly get: operations["list_workbenches_api_workbenches_get"];
+    readonly put?: never;
+    /** Create Workbench */
+    readonly post: operations["create_workbench_api_workbenches_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/workbenches/{workbench_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Workbench */
+    readonly get: operations["get_workbench_api_workbenches__workbench_id__get"];
+    readonly put?: never;
+    readonly post?: never;
+    /** Delete Workbench */
+    readonly delete: operations["delete_workbench_api_workbenches__workbench_id__delete"];
+    readonly options?: never;
+    readonly head?: never;
+    /** Update Workbench */
+    readonly patch: operations["update_workbench_api_workbenches__workbench_id__patch"];
+    readonly trace?: never;
+  };
+  readonly "/api/workbenches/{workbench_id}/download": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Download Workbench Html */
+    readonly get: operations["download_workbench_html_api_workbenches__workbench_id__download_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/workbenches/{workbench_id}/preview": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Preview Workbench Html */
+    readonly get: operations["preview_workbench_html_api_workbenches__workbench_id__preview_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/workbenches/categories": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Create Workbench Category */
+    readonly post: operations["create_workbench_category_api_workbenches_categories_post"];
+    /** Delete Workbench Category */
+    readonly delete: operations["delete_workbench_category_api_workbenches_categories_delete"];
+    readonly options?: never;
+    readonly head?: never;
+    /** Rename Workbench Category */
+    readonly patch: operations["rename_workbench_category_api_workbenches_categories_patch"];
+    readonly trace?: never;
+  };
+  readonly "/api/workbenches/taxonomy": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Workbench Taxonomy */
+    readonly get: operations["get_workbench_taxonomy_api_workbenches_taxonomy_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/workbenches/textbooks": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Workbench Textbooks */
+    readonly get: operations["get_workbench_textbooks_api_workbenches_textbooks_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/files/attachments/{session_id}/{attachment_id}/{filename}": {
     readonly parameters: {
       readonly query?: never;
@@ -12500,6 +13096,22 @@ export interface components {
       /** Storage Workspace Id */
       readonly storage_workspace_id?: string | null;
     };
+    /** Body_create_question_lesson_api_question_notebook_practice_question_lessons__entry_id__post */
+    readonly Body_create_question_lesson_api_question_notebook_practice_question_lessons__entry_id__post: {
+      /** Figure */
+      readonly figure?: string | null;
+      /**
+       * Language
+       * @default zh
+       * @enum {string}
+       */
+      readonly language: "zh" | "en";
+      /**
+       * Use Original
+       * @default false
+       */
+      readonly use_original: boolean;
+    };
     /** Body_import_docx_api_documents_import_docx_post */
     readonly Body_import_docx_api_documents_import_docx_post: {
       /** File */
@@ -12562,6 +13174,35 @@ export interface components {
        */
       readonly indexing_llm: string;
     };
+    /** Body_solve_pasted_question_api_question_notebook_practice_question_lessons_solve_post */
+    readonly Body_solve_pasted_question_api_question_notebook_practice_question_lessons_solve_post: {
+      /** Figure */
+      readonly figure?: string | null;
+      /**
+       * Language
+       * @default zh
+       * @enum {string}
+       */
+      readonly language: "zh" | "en";
+      /** Question */
+      readonly question: string;
+    };
+    /** Body_solve_question_lesson_api_question_notebook_practice_question_lessons__entry_id__solve_post */
+    readonly Body_solve_question_lesson_api_question_notebook_practice_question_lessons__entry_id__solve_post: {
+      /** Figure */
+      readonly figure?: string | null;
+      /**
+       * Language
+       * @default zh
+       * @enum {string}
+       */
+      readonly language: "zh" | "en";
+      /**
+       * Use Original
+       * @default false
+       */
+      readonly use_original: boolean;
+    };
     /** Body_speech_to_text_api_voice_stt_post */
     readonly Body_speech_to_text_api_voice_stt_post: {
       /** File */
@@ -12597,6 +13238,11 @@ export interface components {
     };
     /** Body_upload_note_asset_api_documents__doc_id__assets_post */
     readonly Body_upload_note_asset_api_documents__doc_id__assets_post: {
+      /** File */
+      readonly file: string;
+    };
+    /** Body_upload_pdf_api_question_notebook_practice_pdf_imports_post */
+    readonly Body_upload_pdf_api_question_notebook_practice_pdf_imports_post: {
       /** File */
       readonly file: string;
     };
@@ -13054,6 +13700,17 @@ export interface components {
        * @enum {string}
        */
       readonly channel: "feishu" | "wecom";
+    };
+    /** Chapter */
+    readonly Chapter: {
+      /** Id */
+      readonly id: string;
+      /** Number */
+      readonly number: string;
+      /** Sections */
+      readonly sections: readonly components["schemas"]["Section"][];
+      /** Title */
+      readonly title: string;
     };
     /** ChapterImport */
     readonly ChapterImport: {
@@ -13517,6 +14174,13 @@ export interface components {
       /** Title */
       readonly title: string;
     };
+    /** CreateCategoryPayload */
+    readonly CreateCategoryPayload: {
+      /** Name */
+      readonly name: string;
+      /** Subject */
+      readonly subject: string;
+    };
     /** CreateDocumentRequest */
     readonly CreateDocumentRequest: {
       /** Blocks */
@@ -13671,6 +14335,13 @@ export interface components {
       /** Name */
       readonly name: string;
     };
+    /** CreatePracticeSet */
+    readonly CreatePracticeSet: {
+      /** Entry Ids */
+      readonly entry_ids: readonly number[];
+      /** Name */
+      readonly name: string;
+    };
     /** CreateSkillRequest */
     readonly CreateSkillRequest: {
       /**
@@ -13738,6 +14409,38 @@ export interface components {
       /** Time Seconds */
       readonly time_seconds: number;
     };
+    /** CreateWorkbenchPayload */
+    readonly CreateWorkbenchPayload: {
+      /**
+       * Category
+       * @default
+       */
+      readonly category: string;
+      /** Html */
+      readonly html: string;
+      /**
+       * Stage
+       * @default
+       */
+      readonly stage: string;
+      /**
+       * Subject
+       * @default
+       */
+      readonly subject: string;
+      /**
+       * Summary
+       * @default
+       */
+      readonly summary: string;
+      /** Tags */
+      readonly tags?: readonly string[];
+      /**
+       * Title
+       * @default
+       */
+      readonly title: string;
+    };
     /** CreateWorkspacePayload */
     readonly CreateWorkspacePayload: {
       /** Instructions */
@@ -13747,6 +14450,19 @@ export interface components {
       /** Path */
       readonly path?: string | null;
       readonly resources?: components["schemas"]["WorkspaceResources"] | null;
+    };
+    /** CurriculumSubject */
+    readonly CurriculumSubject: {
+      /** Edition */
+      readonly edition: string;
+      /** Id */
+      readonly id: string;
+      /** Kb Ref */
+      readonly kb_ref: string;
+      /** Title */
+      readonly title: string;
+      /** Volumes */
+      readonly volumes: readonly components["schemas"]["Volume"][];
     };
     /** DailyUsage */
     readonly DailyUsage: {
@@ -14085,6 +14801,67 @@ export interface components {
       /** Content */
       readonly content: string;
     };
+    /** DraftQuestion */
+    readonly DraftQuestion: {
+      /**
+       * Approved
+       * @default false
+       */
+      readonly approved: boolean;
+      /**
+       * Correct Answer
+       * @default
+       */
+      readonly correct_answer: string;
+      /**
+       * Difficulty
+       * @default
+       */
+      readonly difficulty: string;
+      /** End Page */
+      readonly end_page: number;
+      /**
+       * Explanation
+       * @default
+       */
+      readonly explanation: string;
+      /** Id */
+      readonly id: string;
+      /**
+       * Number
+       * @default
+       */
+      readonly number: string;
+      /** Options */
+      readonly options?: {
+        readonly [key: string]: string;
+      };
+      /** Page */
+      readonly page: number;
+      /**
+       * Question
+       * @default
+       */
+      readonly question: string;
+      /**
+       * Question Type
+       * @default short_answer
+       * @enum {string}
+       */
+      readonly question_type:
+        | "single_choice"
+        | "multi_choice"
+        | "true_false"
+        | "fill_blank"
+        | "short_answer";
+      /** Tags */
+      readonly tags?: readonly string[];
+      /**
+       * Textbook Section Id
+       * @default
+       */
+      readonly textbook_section_id: string;
+    };
     /** DuplicateCheckRequest */
     readonly DuplicateCheckRequest: {
       /** Files */
@@ -14175,6 +14952,8 @@ export interface components {
       readonly followup_session_id?: string | null;
       /** Resolved */
       readonly resolved?: boolean | null;
+      /** Textbook Section Id */
+      readonly textbook_section_id?: string | null;
     };
     /** EpubPairingRequest */
     readonly EpubPairingRequest: {
@@ -14567,6 +15346,15 @@ export interface components {
     readonly ImportFromBookRequest: {
       /** Chapters */
       readonly chapters: readonly components["schemas"]["ChapterImport"][];
+    };
+    /** ImportResult */
+    readonly ImportResult: {
+      /** Duplicates */
+      readonly duplicates: number;
+      /** Imported */
+      readonly imported: number;
+      /** Total */
+      readonly total: number;
     };
     /**
      * IndexingLLMSelectionRequest
@@ -15157,6 +15945,41 @@ export interface components {
        * @default null
        */
       readonly reasoning_effort: string | null;
+    };
+    /** LocalExercise */
+    readonly LocalExercise: {
+      /** Checked Solution */
+      readonly checked_solution: string | null;
+      /** Id */
+      readonly id: string;
+      /** Number */
+      readonly number: string;
+      /** Page */
+      readonly page: number;
+      /** Source Answer */
+      readonly source_answer: string | null;
+      /** Source Label */
+      readonly source_label: string;
+      /** Stem */
+      readonly stem: string;
+      /**
+       * Subject
+       * @enum {string}
+       */
+      readonly subject: "math" | "physics";
+      /** Types */
+      readonly types: readonly string[];
+    };
+    /** LocalExercisePage */
+    readonly LocalExercisePage: {
+      /** Configured */
+      readonly configured: boolean;
+      /** Grade */
+      readonly grade: string;
+      /** Items */
+      readonly items: readonly components["schemas"]["LocalExercise"][];
+      /** Total */
+      readonly total: number;
     };
     /**
      * LoginRequest
@@ -15907,6 +16730,8 @@ export interface components {
        */
       readonly origin_type:
         "conversation" | "external_import" | "document_analysis";
+      /** Pdf Sources */
+      readonly pdf_sources?: readonly components["schemas"]["PdfSourceItem"][];
       /** Practice */
       readonly practice?: {
         readonly [key: string]: unknown;
@@ -15976,6 +16801,11 @@ export interface components {
         | "book"
         | "partner_chat"
         | "import";
+      /**
+       * Textbook Section Id
+       * @default
+       */
+      readonly textbook_section_id: string;
       /**
        * Turn Id
        * @default
@@ -16233,6 +17063,98 @@ export interface components {
       /** Expected Revision */
       readonly expected_revision?: number | null;
     };
+    /** PdfImportCategory */
+    readonly PdfImportCategory: {
+      /** Category */
+      readonly category: string | null;
+    };
+    /** PdfImportDetail */
+    readonly PdfImportDetail: {
+      /** Category */
+      readonly category: string | null;
+      /** Created At */
+      readonly created_at: number;
+      /** Deleted At */
+      readonly deleted_at?: number | null;
+      /** Filename */
+      readonly filename: string;
+      /** Id */
+      readonly id: string;
+      /** Page Count */
+      readonly page_count: number;
+      /**
+       * Pending Count
+       * @default 0
+       */
+      readonly pending_count: number;
+      /** Questions */
+      readonly questions: readonly components["schemas"]["ReviewedQuestion"][];
+      readonly result: components["schemas"]["ImportResult"] | null;
+      /** Revision */
+      readonly revision: number;
+      /**
+       * Status
+       * @enum {string}
+       */
+      readonly status: "processing" | "draft" | "imported";
+      /** Warnings */
+      readonly warnings: readonly string[];
+    };
+    /** PdfImportRetry */
+    readonly PdfImportRetry: {
+      /** Revision */
+      readonly revision: number;
+    };
+    /** PdfImportSummary */
+    readonly PdfImportSummary: {
+      /** Category */
+      readonly category: string | null;
+      /** Created At */
+      readonly created_at: number;
+      /** Deleted At */
+      readonly deleted_at?: number | null;
+      /** Filename */
+      readonly filename: string;
+      /** Id */
+      readonly id: string;
+      /** Page Count */
+      readonly page_count: number;
+      /**
+       * Pending Count
+       * @default 0
+       */
+      readonly pending_count: number;
+      readonly result: components["schemas"]["ImportResult"] | null;
+      /** Revision */
+      readonly revision: number;
+      /**
+       * Status
+       * @enum {string}
+       */
+      readonly status: "processing" | "draft" | "imported";
+      /** Warnings */
+      readonly warnings: readonly string[];
+    };
+    /** PdfReview */
+    readonly PdfReview: {
+      /** Questions */
+      readonly questions: readonly components["schemas"]["DraftQuestion"][];
+      /** Revision */
+      readonly revision?: number | null;
+    };
+    /** PdfSourceItem */
+    readonly PdfSourceItem: {
+      /** Document Id */
+      readonly document_id: string;
+      /** End Page */
+      readonly end_page: number;
+      /** Filename */
+      readonly filename: string;
+      /** Number */
+      readonly number: string;
+      /** Page */
+      readonly page: number;
+    };
     /** PositionInfo */
     readonly PositionInfo: {
       /** Locator */
@@ -16320,6 +17242,11 @@ export interface components {
       readonly state: {
         readonly [key: string]: unknown;
       };
+    };
+    /** PracticeSetName */
+    readonly PracticeSetName: {
+      /** Name */
+      readonly name: string;
     };
     /** PracticeSourceCounts */
     readonly PracticeSourceCounts: {
@@ -16493,6 +17420,15 @@ export interface components {
         | "stt"
         | "imagegen"
         | "videogen";
+    };
+    /** QuestionBankCatalog */
+    readonly QuestionBankCatalog: {
+      /** Edition */
+      readonly edition: string;
+      /** Subjects */
+      readonly subjects: readonly components["schemas"]["CurriculumSubject"][];
+      /** Volumes */
+      readonly volumes: readonly components["schemas"]["Volume"][];
     };
     /** QuestionBankMaterial */
     readonly QuestionBankMaterial: {
@@ -16884,6 +17820,15 @@ export interface components {
         readonly [key: string]: unknown;
       } | null;
     };
+    /** RenameCategoryPayload */
+    readonly RenameCategoryPayload: {
+      /** New Name */
+      readonly new_name: string;
+      /** Old Name */
+      readonly old_name: string;
+      /** Subject */
+      readonly subject: string;
+    };
     /**
      * RenamePathRequest
      * @description An empty name is a valid request: it restores the derived display name.
@@ -16950,6 +17895,74 @@ export interface components {
        * @default 0
        */
       readonly practice: number;
+    };
+    /** ReviewedQuestion */
+    readonly ReviewedQuestion: {
+      /**
+       * Approved
+       * @default false
+       */
+      readonly approved: boolean;
+      /**
+       * Correct Answer
+       * @default
+       */
+      readonly correct_answer: string;
+      /**
+       * Difficulty
+       * @default
+       */
+      readonly difficulty: string;
+      /** End Page */
+      readonly end_page: number;
+      /** Entry Id */
+      readonly entry_id: number | null;
+      /**
+       * Explanation
+       * @default
+       */
+      readonly explanation: string;
+      /** Id */
+      readonly id: string;
+      /**
+       * Number
+       * @default
+       */
+      readonly number: string;
+      /** Options */
+      readonly options?: {
+        readonly [key: string]: string;
+      };
+      /** Page */
+      readonly page: number;
+      /**
+       * Question
+       * @default
+       */
+      readonly question: string;
+      /**
+       * Question Type
+       * @default short_answer
+       * @enum {string}
+       */
+      readonly question_type:
+        | "single_choice"
+        | "multi_choice"
+        | "true_false"
+        | "fill_blank"
+        | "short_answer";
+      /**
+       * Status
+       * @enum {string}
+       */
+      readonly status: "pending" | "imported" | "duplicate";
+      /** Tags */
+      readonly tags?: readonly string[];
+      /**
+       * Textbook Section Id
+       * @default
+       */
+      readonly textbook_section_id: string;
     };
     /** ReviewPathCount */
     readonly ReviewPathCount: {
@@ -17107,6 +18120,24 @@ export interface components {
       readonly worker_count: number;
       /** Worker Id */
       readonly worker_id: string;
+    };
+    /** SavedPracticeSet */
+    readonly SavedPracticeSet: {
+      /** Entry Ids */
+      readonly entry_ids: readonly number[];
+      /** Id */
+      readonly id: string;
+      /** Name */
+      readonly name: string;
+    };
+    /** Section */
+    readonly Section: {
+      /** Id */
+      readonly id: string;
+      /** Number */
+      readonly number: string;
+      /** Title */
+      readonly title: string;
     };
     /**
      * ServerPayload
@@ -17643,6 +18674,59 @@ export interface components {
       readonly response_time_ms?: number | null;
       /** Success */
       readonly success: boolean;
+    };
+    /** TextbookCatalog */
+    readonly TextbookCatalog: {
+      /** Edition */
+      readonly edition: string;
+      /**
+       * Kb Ref
+       * @default
+       */
+      readonly kb_ref: string;
+      /** Subject */
+      readonly subject: string;
+      /** Volumes */
+      readonly volumes: readonly components["schemas"]["TextbookVolume"][];
+    };
+    /** TextbookChapter */
+    readonly TextbookChapter: {
+      /** Number */
+      readonly number: number;
+      /** Sections */
+      readonly sections: readonly components["schemas"]["TextbookSection"][];
+      /** Title */
+      readonly title: string;
+    };
+    /** TextbookSection */
+    readonly TextbookSection: {
+      /** End Page */
+      readonly end_page: number;
+      /** Id */
+      readonly id: string;
+      /** Number */
+      readonly number: string;
+      /** Page */
+      readonly page: number;
+      /** Printed End Page */
+      readonly printed_end_page: number;
+      /** Printed Page */
+      readonly printed_page: number;
+      /** Title */
+      readonly title: string;
+    };
+    /** TextbookVolume */
+    readonly TextbookVolume: {
+      /** Chapters */
+      readonly chapters: readonly components["schemas"]["TextbookChapter"][];
+      /** Filename */
+      readonly filename: string;
+      /** Id */
+      readonly id: string;
+      /** Page Count */
+      readonly page_count: number;
+      /** Title */
+      readonly title: string;
     };
     /** TextPositionSelectorPayload */
     readonly TextPositionSelectorPayload: {
@@ -18487,6 +19571,25 @@ export interface components {
       /** Body */
       readonly body: string;
     };
+    /** UpdateWorkbenchPayload */
+    readonly UpdateWorkbenchPayload: {
+      /** Category */
+      readonly category?: string | null;
+      /** Html */
+      readonly html?: string | null;
+      /** Stage */
+      readonly stage?: string | null;
+      /** Starred */
+      readonly starred?: boolean | null;
+      /** Subject */
+      readonly subject?: string | null;
+      /** Summary */
+      readonly summary?: string | null;
+      /** Tags */
+      readonly tags?: readonly string[] | null;
+      /** Title */
+      readonly title?: string | null;
+    };
     /** UpdateWorkspacePayload */
     readonly UpdateWorkspacePayload: {
       /** Archived */
@@ -18832,6 +19935,15 @@ export interface components {
       /** Text */
       readonly text: string;
     };
+    /** Volume */
+    readonly Volume: {
+      /** Chapters */
+      readonly chapters: readonly components["schemas"]["Chapter"][];
+      /** Id */
+      readonly id: string;
+      /** Title */
+      readonly title: string;
+    };
     /** WebContinuityBody */
     readonly WebContinuityBody: {
       /** Enabled */
@@ -19095,6 +20207,8 @@ export type SchemaBodyAdminImportUsersApiAuthUsersImportPost =
   components["schemas"]["Body_admin_import_users_api_auth_users_import_post"];
 export type SchemaBodyCreateKnowledgeBaseApiKnowledgeBasesPost =
   components["schemas"]["Body_create_knowledge_base_api_knowledge_bases_post"];
+export type SchemaBodyCreateQuestionLessonApiQuestionNotebookPracticeQuestionLessonsEntryIdPost =
+  components["schemas"]["Body_create_question_lesson_api_question_notebook_practice_question_lessons__entry_id__post"];
 export type SchemaBodyImportDocxApiDocumentsImportDocxPost =
   components["schemas"]["Body_import_docx_api_documents_import_docx_post"];
 export type SchemaBodyImportPreviewApiQuestionNotebookPracticeImportPreviewPost =
@@ -19106,6 +20220,10 @@ export type SchemaBodyPreviewOfficeUploadApiFilePreviewPdfPost =
   components["schemas"]["Body_preview_office_upload_api_file_preview_pdf_post"];
 export type SchemaBodyReindexKnowledgeBaseApiKnowledgeBasesKbNameReindexPost =
   components["schemas"]["Body_reindex_knowledge_base_api_knowledge_bases__kb_name__reindex_post"];
+export type SchemaBodySolvePastedQuestionApiQuestionNotebookPracticeQuestionLessonsSolvePost =
+  components["schemas"]["Body_solve_pasted_question_api_question_notebook_practice_question_lessons_solve_post"];
+export type SchemaBodySolveQuestionLessonApiQuestionNotebookPracticeQuestionLessonsEntryIdSolvePost =
+  components["schemas"]["Body_solve_question_lesson_api_question_notebook_practice_question_lessons__entry_id__solve_post"];
 export type SchemaBodySpeechToTextApiVoiceSttPost =
   components["schemas"]["Body_speech_to_text_api_voice_stt_post"];
 export type SchemaBodyUploadAvatarApiAuthProfileAvatarPut =
@@ -19116,6 +20234,8 @@ export type SchemaBodyUploadMaterialApiReadingMaterialsPost =
   components["schemas"]["Body_upload_material_api_reading_materials_post"];
 export type SchemaBodyUploadNoteAssetApiDocumentsDocIdAssetsPost =
   components["schemas"]["Body_upload_note_asset_api_documents__doc_id__assets_post"];
+export type SchemaBodyUploadPdfApiQuestionNotebookPracticePdfImportsPost =
+  components["schemas"]["Body_upload_pdf_api_question_notebook_practice_pdf_imports_post"];
 export type SchemaBookEdit = components["schemas"]["BookEdit"];
 export type SchemaBookmarkInfo = components["schemas"]["BookmarkInfo"];
 export type SchemaBookmarkList = components["schemas"]["BookmarkList"];
@@ -19158,6 +20278,7 @@ export type SchemaChangePasswordRequest =
   components["schemas"]["ChangePasswordRequest"];
 export type SchemaChannelOnboardingStartRequest =
   components["schemas"]["ChannelOnboardingStartRequest"];
+export type SchemaChapter = components["schemas"]["Chapter"];
 export type SchemaChapterImport = components["schemas"]["ChapterImport"];
 export type SchemaChatAttachmentRequest =
   components["schemas"]["ChatAttachmentRequest"];
@@ -19210,6 +20331,8 @@ export type SchemaCreateBookRequest =
   components["schemas"]["CreateBookRequest"];
 export type SchemaCreateCalendar = components["schemas"]["CreateCalendar"];
 export type SchemaCreateCard = components["schemas"]["CreateCard"];
+export type SchemaCreateCategoryPayload =
+  components["schemas"]["CreateCategoryPayload"];
 export type SchemaCreateDocumentRequest =
   components["schemas"]["CreateDocumentRequest"];
 export type SchemaCreateFolderPayload =
@@ -19224,6 +20347,8 @@ export type SchemaCreatePartnerRequest =
   components["schemas"]["CreatePartnerRequest"];
 export type SchemaCreatePersonaRequest =
   components["schemas"]["CreatePersonaRequest"];
+export type SchemaCreatePracticeSet =
+  components["schemas"]["CreatePracticeSet"];
 export type SchemaCreateSkillRequest =
   components["schemas"]["CreateSkillRequest"];
 export type SchemaCreateSuggestionRequest =
@@ -19231,8 +20356,12 @@ export type SchemaCreateSuggestionRequest =
 export type SchemaCreateTagRequest = components["schemas"]["CreateTagRequest"];
 export type SchemaCreateVideoNoteRequest =
   components["schemas"]["CreateVideoNoteRequest"];
+export type SchemaCreateWorkbenchPayload =
+  components["schemas"]["CreateWorkbenchPayload"];
 export type SchemaCreateWorkspacePayload =
   components["schemas"]["CreateWorkspacePayload"];
+export type SchemaCurriculumSubject =
+  components["schemas"]["CurriculumSubject"];
 export type SchemaDailyUsage = components["schemas"]["DailyUsage"];
 export type SchemaDataMigrationPayload =
   components["schemas"]["DataMigrationPayload"];
@@ -19268,6 +20397,7 @@ export type SchemaDocumentResponse = components["schemas"]["DocumentResponse"];
 export type SchemaDocumentSummaryResponse =
   components["schemas"]["DocumentSummaryResponse"];
 export type SchemaDocWriteRequest = components["schemas"]["DocWriteRequest"];
+export type SchemaDraftQuestion = components["schemas"]["DraftQuestion"];
 export type SchemaDuplicateCheckRequest =
   components["schemas"]["DuplicateCheckRequest"];
 export type SchemaDuplicateFileQuery =
@@ -19329,6 +20459,7 @@ export type SchemaImportedMessage = components["schemas"]["ImportedMessage"];
 export type SchemaImportedSession = components["schemas"]["ImportedSession"];
 export type SchemaImportFromBookRequest =
   components["schemas"]["ImportFromBookRequest"];
+export type SchemaImportResult = components["schemas"]["ImportResult"];
 export type SchemaIndexingLlmSelectionRequest =
   components["schemas"]["IndexingLLMSelectionRequest"];
 export type SchemaInitModulesRequest =
@@ -19387,6 +20518,9 @@ export type SchemaListImaResponse = components["schemas"]["ListImaResponse"];
 export type SchemaLlamaIndexConfigUpdate =
   components["schemas"]["LlamaIndexConfigUpdate"];
 export type SchemaLlmSelection = components["schemas"]["LLMSelection"];
+export type SchemaLocalExercise = components["schemas"]["LocalExercise"];
+export type SchemaLocalExercisePage =
+  components["schemas"]["LocalExercisePage"];
 export type SchemaLoginRequest = components["schemas"]["LoginRequest"];
 export type SchemaManagedUpdateRequest =
   components["schemas"]["ManagedUpdateRequest"];
@@ -19455,6 +20589,13 @@ export type SchemaPartnerSeatRetryRequest =
 export type SchemaPathReviewStrategyRequest =
   components["schemas"]["PathReviewStrategyRequest"];
 export type SchemaPauseBookRequest = components["schemas"]["PauseBookRequest"];
+export type SchemaPdfImportCategory =
+  components["schemas"]["PdfImportCategory"];
+export type SchemaPdfImportDetail = components["schemas"]["PdfImportDetail"];
+export type SchemaPdfImportRetry = components["schemas"]["PdfImportRetry"];
+export type SchemaPdfImportSummary = components["schemas"]["PdfImportSummary"];
+export type SchemaPdfReview = components["schemas"]["PdfReview"];
+export type SchemaPdfSourceItem = components["schemas"]["PdfSourceItem"];
 export type SchemaPositionInfo = components["schemas"]["PositionInfo"];
 export type SchemaPositionPayload = components["schemas"]["PositionPayload"];
 export type SchemaPracticeAnalytics =
@@ -19463,6 +20604,7 @@ export type SchemaPracticeCounts = components["schemas"]["PracticeCounts"];
 export type SchemaPracticeDailyCounts =
   components["schemas"]["PracticeDailyCounts"];
 export type SchemaPracticeQuestion = components["schemas"]["PracticeQuestion"];
+export type SchemaPracticeSetName = components["schemas"]["PracticeSetName"];
 export type SchemaPracticeSourceCounts =
   components["schemas"]["PracticeSourceCounts"];
 export type SchemaPracticeSummary = components["schemas"]["PracticeSummary"];
@@ -19479,6 +20621,8 @@ export type SchemaProviderModeUpdate =
   components["schemas"]["ProviderModeUpdate"];
 export type SchemaProviderProbePayload =
   components["schemas"]["ProviderProbePayload"];
+export type SchemaQuestionBankCatalog =
+  components["schemas"]["QuestionBankCatalog"];
 export type SchemaQuestionBankMaterial =
   components["schemas"]["QuestionBankMaterial"];
 export type SchemaQuestionBankStats =
@@ -19517,6 +20661,8 @@ export type SchemaRegenerateBlockRequest =
 export type SchemaRegisterRequest = components["schemas"]["RegisterRequest"];
 export type SchemaRegistryEditPayload =
   components["schemas"]["RegistryEditPayload"];
+export type SchemaRenameCategoryPayload =
+  components["schemas"]["RenameCategoryPayload"];
 export type SchemaRenamePathRequest =
   components["schemas"]["RenamePathRequest"];
 export type SchemaRenameTagRequest = components["schemas"]["RenameTagRequest"];
@@ -19528,6 +20674,7 @@ export type SchemaResumeBookRequest =
 export type SchemaReviewCardRequest =
   components["schemas"]["ReviewCardRequest"];
 export type SchemaReviewDay = components["schemas"]["ReviewDay"];
+export type SchemaReviewedQuestion = components["schemas"]["ReviewedQuestion"];
 export type SchemaReviewPathCount = components["schemas"]["ReviewPathCount"];
 export type SchemaReviewRequest = components["schemas"]["ReviewRequest"];
 export type SchemaReviewSettingsRequest =
@@ -19540,6 +20687,8 @@ export type SchemaRoundSummaryRequest =
   components["schemas"]["RoundSummaryRequest"];
 export type SchemaRunStartRequest = components["schemas"]["RunStartRequest"];
 export type SchemaRuntimeStatus = components["schemas"]["RuntimeStatus"];
+export type SchemaSavedPracticeSet = components["schemas"]["SavedPracticeSet"];
+export type SchemaSection = components["schemas"]["Section"];
 export type SchemaServerPayload = components["schemas"]["ServerPayload"];
 export type SchemaServicePreviewPayload =
   components["schemas"]["ServicePreviewPayload"];
@@ -19608,6 +20757,10 @@ export type SchemaSyncResponse = components["schemas"]["SyncResponse"];
 export type SchemaTaskBoard = components["schemas"]["TaskBoard"];
 export type SchemaTaskCard = components["schemas"]["TaskCard"];
 export type SchemaTestResponse = components["schemas"]["TestResponse"];
+export type SchemaTextbookCatalog = components["schemas"]["TextbookCatalog"];
+export type SchemaTextbookChapter = components["schemas"]["TextbookChapter"];
+export type SchemaTextbookSection = components["schemas"]["TextbookSection"];
+export type SchemaTextbookVolume = components["schemas"]["TextbookVolume"];
 export type SchemaTextPositionSelectorPayload =
   components["schemas"]["TextPositionSelectorPayload"];
 export type SchemaTextQuoteSelectorPayload =
@@ -19662,6 +20815,8 @@ export type SchemaUpdateSkillRequest =
   components["schemas"]["UpdateSkillRequest"];
 export type SchemaUpdateVideoNoteRequest =
   components["schemas"]["UpdateVideoNoteRequest"];
+export type SchemaUpdateWorkbenchPayload =
+  components["schemas"]["UpdateWorkbenchPayload"];
 export type SchemaUpdateWorkspacePayload =
   components["schemas"]["UpdateWorkspacePayload"];
 export type SchemaUpsertEntryRequest =
@@ -19681,6 +20836,7 @@ export type SchemaVoiceMathSpeakUpdate =
   components["schemas"]["VoiceMathSpeakUpdate"];
 export type SchemaVoicePreviewPayload =
   components["schemas"]["VoicePreviewPayload"];
+export type SchemaVolume = components["schemas"]["Volume"];
 export type SchemaWebContinuityBody =
   components["schemas"]["WebContinuityBody"];
 export type SchemaWebFetchSettingsUpdate =
@@ -22508,6 +23664,230 @@ export interface operations {
         };
         content: {
           readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly active_release_api_bridge_v1_active_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+    };
+  };
+  readonly capabilities_api_bridge_v1_capabilities_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+    };
+  };
+  readonly query_references_api_bridge_v1_query_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+    };
+  };
+  readonly active_reference_api_bridge_v1_references__external_id__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path: {
+        readonly external_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly receive_release_api_bridge_v1_releases_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 202: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+    };
+  };
+  readonly read_release_api_bridge_v1_releases__release_id__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path: {
+        readonly release_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly activate_release_api_bridge_v1_releases__release_id__activate_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path: {
+        readonly release_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly retry_release_api_bridge_v1_releases__release_id__retry_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path: {
+        readonly release_id: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly revoke_release_api_bridge_v1_revocations_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
         };
       };
     };
@@ -34889,12 +36269,46 @@ export interface operations {
       };
     };
   };
+  readonly list_curriculum_api_question_notebook_curriculum_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["QuestionBankCatalog"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly list_entries_api_question_notebook_entries_get: {
     readonly parameters: {
       readonly query?: {
         readonly assessment_type?: string;
         readonly bookmarked?: boolean | null;
         readonly category_id?: number | null;
+        readonly difficulty?: string;
         readonly is_correct?: boolean | null;
         readonly knowledge_point_id?: string;
         readonly limit?: number;
@@ -34902,6 +36316,8 @@ export interface operations {
         readonly material_id?: string;
         readonly mistakes_only?: boolean;
         readonly offset?: number;
+        readonly pdf_source_id?: string;
+        readonly question_type?: string;
         readonly resolved?: boolean | null;
         readonly result?: string;
         readonly score_trend?: string;
@@ -34918,6 +36334,8 @@ export interface operations {
               | "import"
             )
           | "";
+        readonly textbook_section_id?: string;
+        readonly textbook_unassigned?: boolean;
         /** @description Only entries filed under no category — the triage inbox. Ignored when category_id is set. */
         readonly uncategorized?: boolean;
       };
@@ -35429,6 +36847,750 @@ export interface operations {
       };
     };
   };
+  readonly local_exercises_api_question_notebook_practice_local_exercises_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly limit?: number;
+        readonly offset?: number;
+        readonly q?: string;
+        readonly subject?: "math" | "physics" | "";
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["LocalExercisePage"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly list_pdf_imports_api_question_notebook_practice_pdf_imports_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly include_deleted?: boolean;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": readonly components["schemas"]["PdfImportSummary"][];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly upload_pdf_api_question_notebook_practice_pdf_imports_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "multipart/form-data": components["schemas"]["Body_upload_pdf_api_question_notebook_practice_pdf_imports_post"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 202: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PdfImportDetail"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly read_pdf_import_api_question_notebook_practice_pdf_imports__source_id__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly source_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PdfImportDetail"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly save_pdf_review_api_question_notebook_practice_pdf_imports__source_id__put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly source_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["PdfReview"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PdfImportDetail"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly delete_pdf_import_api_question_notebook_practice_pdf_imports__source_id__delete: {
+    readonly parameters: {
+      readonly query: {
+        readonly revision: number;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly source_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PdfImportSummary"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly set_pdf_import_category_api_question_notebook_practice_pdf_imports__source_id__patch: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly source_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["PdfImportCategory"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PdfImportCategory"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly commit_pdf_review_api_question_notebook_practice_pdf_imports__source_id__commit_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly source_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["PdfReview"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PdfImportDetail"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly read_pdf_excerpt_api_question_notebook_practice_pdf_imports__source_id__excerpt__page___top___bottom__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly bottom: number;
+        readonly page: number;
+        readonly source_id: string;
+        readonly top: number;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "image/png": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly restore_pdf_import_api_question_notebook_practice_pdf_imports__source_id__restore_post: {
+    readonly parameters: {
+      readonly query: {
+        readonly revision: number;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly source_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PdfImportSummary"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly retry_pdf_import_api_question_notebook_practice_pdf_imports__source_id__retry_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly source_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["PdfImportRetry"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 202: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PdfImportDetail"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly read_pdf_source_api_question_notebook_practice_pdf_imports__source_id__source_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly source_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_question_lesson_api_question_notebook_practice_question_lessons__entry_id__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly entry_id: number;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly create_question_lesson_api_question_notebook_practice_question_lessons__entry_id__post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly entry_id: number;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: {
+      readonly content: {
+        readonly "multipart/form-data": components["schemas"]["Body_create_question_lesson_api_question_notebook_practice_question_lessons__entry_id__post"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 202: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_question_lesson_audio_api_question_notebook_practice_question_lessons__entry_id___version__audio__beat_id___recording__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+        readonly Range?: string | null;
+      };
+      readonly path: {
+        readonly beat_id: string;
+        readonly entry_id: number;
+        readonly recording: string;
+        readonly version: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_question_lesson_figure_api_question_notebook_practice_question_lessons__entry_id___version__figure_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly entry_id: number;
+        readonly version: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly start_question_lesson_narration_api_question_notebook_practice_question_lessons__entry_id___version__narration_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly entry_id: number;
+        readonly version: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 202: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly retry_question_lesson_scene_api_question_notebook_practice_question_lessons__entry_id___version__scenes__scene_id__narration_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly entry_id: number;
+        readonly scene_id: string;
+        readonly version: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 202: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly solve_question_lesson_api_question_notebook_practice_question_lessons__entry_id__solve_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly entry_id: number;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: {
+      readonly content: {
+        readonly "multipart/form-data": components["schemas"]["Body_solve_question_lesson_api_question_notebook_practice_question_lessons__entry_id__solve_post"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly solve_pasted_question_api_question_notebook_practice_question_lessons_solve_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "multipart/form-data": components["schemas"]["Body_solve_pasted_question_api_question_notebook_practice_question_lessons_solve_post"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly practice_question_api_question_notebook_practice_questions__entry_id__get: {
     readonly parameters: {
       readonly query?: never;
@@ -35566,6 +37728,150 @@ export interface operations {
         };
         content: {
           readonly "application/json": readonly components["schemas"]["PracticeQuestion"][];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly list_sets_api_question_notebook_practice_sets_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": readonly components["schemas"]["SavedPracticeSet"][];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly create_set_api_question_notebook_practice_sets_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["CreatePracticeSet"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["SavedPracticeSet"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly delete_set_api_question_notebook_practice_sets__set_id__delete: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly set_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly rename_set_api_question_notebook_practice_sets__set_id__patch: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly set_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["PracticeSetName"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
         };
       };
       /** @description Validation Error */
@@ -45615,6 +47921,459 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly list_workbenches_api_workbenches_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly category?: string;
+        readonly limit?: number;
+        readonly offset?: number;
+        readonly q?: string;
+        readonly stage?: string;
+        readonly starred_only?: boolean;
+        readonly subject?: string;
+        readonly tag?: string;
+        readonly textbook_section_id?: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly create_workbench_api_workbenches_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["CreateWorkbenchPayload"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_workbench_api_workbenches__workbench_id__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly workbench_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly delete_workbench_api_workbenches__workbench_id__delete: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly workbench_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly update_workbench_api_workbenches__workbench_id__patch: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly workbench_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["UpdateWorkbenchPayload"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly download_workbench_html_api_workbenches__workbench_id__download_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly workbench_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly preview_workbench_html_api_workbenches__workbench_id__preview_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly workbench_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly create_workbench_category_api_workbenches_categories_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["CreateCategoryPayload"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: string;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly delete_workbench_category_api_workbenches_categories_delete: {
+    readonly parameters: {
+      readonly query: {
+        readonly name: string;
+        readonly subject: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: boolean;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly rename_workbench_category_api_workbenches_categories_patch: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["RenameCategoryPayload"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: string;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_workbench_taxonomy_api_workbenches_taxonomy_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_workbench_textbooks_api_workbenches_textbooks_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": readonly components["schemas"]["TextbookCatalog"][];
         };
       };
       /** @description Validation Error */

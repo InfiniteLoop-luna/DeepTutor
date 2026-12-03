@@ -1,5 +1,5 @@
 {
-  "fingerprint": "bd7b392d54ee3b294a1c5153584e7d96ac1e026280b5253a9d38fbb422e54999",
+  "fingerprint": "95387f9609dd8e69f4707e810d90492fde7f2560234b54a5ef1962d7c07690b0",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3666,8 +3666,48 @@
         ]
       },
       {
+        "path": "/{source_id}",
+        "name": "delete_pdf_import",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/{source_id}/restore",
+        "name": "restore_pdf_import",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{source_id}/retry",
+        "name": "retry_pdf_import",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{source_id}",
+        "name": "set_pdf_import_category",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
         "path": "/{source_id}/source",
         "name": "read_pdf_source",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{source_id}/excerpt/{page}/{top}/{bottom}",
+        "name": "read_pdf_excerpt",
         "kind": "http",
         "methods": [
           "GET"
@@ -6172,6 +6212,14 @@
       {
         "path": "/taxonomy",
         "name": "get_workbench_taxonomy",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/textbooks",
+        "name": "get_workbench_textbooks",
         "kind": "http",
         "methods": [
           "GET"

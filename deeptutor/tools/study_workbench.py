@@ -15,6 +15,11 @@ from deeptutor.services.workbench import (
     WorkbenchValidationError,
     get_study_workbench_service,
 )
+from deeptutor.services.workbench.textbooks import (
+    find_textbook_locations,
+    get_textbook_location,
+    read_textbook_location,
+)
 from deeptutor.services.workspace import WorkspaceError, get_content_workspace_service
 from deeptutor.tools.prompting import load_prompt_hints
 
@@ -72,15 +77,16 @@ class StudyWorkbenchTool(BaseTool):
                 "Manage the subject-classified HTML Study Workbench library (/space/workbenches). "
                 "Use `save` whenever you generate or revise a knowledge-point HTML study workbench "
                 "so it is cataloged by subject, chapter/category, and stage for reuse; use `list` "
-                "and `get` to find or read existing workbenches when iterating or building sibling topics."
+                "and `get` to find or read existing workbenches when iterating or building sibling topics. "
+                "Use `textbook` to find or read a verified textbook section before generating a textbook-based workbench."
             ),
             raw_parameters={
                 "type": "object",
                 "properties": {
                     "action": {
                         "type": "string",
-                        "enum": ["save", "list", "get", "update"],
-                        "description": "Operation: save (archive new or revised HTML), list (browse/search library), get (read metadata + full HTML), update (change classification metadata).",
+                        "enum": ["save", "list", "get", "update", "textbook"],
+                        "description": "Operation: save, list, get, update, or textbook (look up a section by title or read it by ID).",
                     },
                     "workbench_id": {
                         "type": "string",
@@ -123,7 +129,16 @@ class StudyWorkbenchTool(BaseTool):
                     },
                     "query": {
                         "type": "string",
-                        "description": "Keyword filter for `list`.",
+                        "description": "Keyword filter for `list`, or a textbook chapter/section title or keyword for `textbook`.",
+                    },
+                    "textbook_section_id": {
+                        "type": "string",
+                        "description": "Verified section ID returned by `textbook` or selected in the Workbench UI. Pass it to `textbook` to read its pages and to `save` to retain the source and classify by the textbook chapter.",
+                    },
+                    "page": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "For `textbook` section reading, continue from this one-based PDF page (use the previous result's next_page).",
                     },
                 },
                 "required": ["action"],
@@ -136,6 +151,32 @@ class StudyWorkbenchTool(BaseTool):
         service = get_study_workbench_service()
 
         try:
+            if action == "textbook":
+                section_id = str(kwargs.get("textbook_section_id") or "").strip()
+                if section_id:
+                    location = await asyncio.to_thread(get_textbook_location, section_id)
+                    if location is None:
+                        raise WorkbenchValidationError(
+                            "Textbook section is unavailable in this workspace."
+                        )
+                    try:
+                        result = await asyncio.to_thread(
+                            read_textbook_location, location, kwargs.get("page")
+                        )
+                    except ValueError as exc:
+                        raise WorkbenchValidationError(str(exc)) from exc
+                    except OSError as exc:
+                        raise WorkbenchValidationError(
+                            "The textbook PDF could not be read."
+                        ) from exc
+                else:
+                    query = str(kwargs.get("query") or "")[:200]
+                    matches = await asyncio.to_thread(
+                        find_textbook_locations, query, str(kwargs.get("subject") or "")
+                    )
+                    result = {"sections": [location.reference() for location in matches]}
+                return ToolResult(content=json.dumps(result, ensure_ascii=False, indent=2))
+
             if action == "save":
                 html_text = str(kwargs.get("html") or "").strip()
                 if not html_text:
@@ -159,6 +200,7 @@ class StudyWorkbenchTool(BaseTool):
                     workspace_id=str(kwargs.get("_workspace_id") or ""),
                     user_prompt=str(kwargs.get("_user_message") or ""),
                     workbench_id=str(kwargs.get("workbench_id") or "").strip(),
+                    textbook_section_id=str(kwargs.get("textbook_section_id") or ""),
                 )
                 return ToolResult(
                     content=(
@@ -220,7 +262,7 @@ class StudyWorkbenchTool(BaseTool):
                 )
 
             return ToolResult(
-                content=f"Unknown action {action!r}. Expected save, list, get, or update.",
+                content=f"Unknown action {action!r}. Expected save, list, get, update, or textbook.",
                 success=False,
             )
         except (WorkbenchNotFoundError, WorkbenchValidationError) as exc:

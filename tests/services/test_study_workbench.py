@@ -3,21 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
 from deeptutor.api.routers.workbenches import router as workbenches_router
-import deeptutor.services.workbench.service as wb_service_mod
 from deeptutor.services.workbench import (
     StudyWorkbenchService,
     auto_capture_from_markdown_response,
     infer_workbench_metadata,
     is_study_workbench_html,
 )
+import deeptutor.services.workbench.service as wb_service_mod
+import deeptutor.services.workbench.textbooks as textbooks
 from deeptutor.tools.study_workbench import StudyWorkbenchTool
 
 SAMPLE_MATH_HTML = """<!DOCTYPE html>
@@ -57,16 +60,16 @@ SAMPLE_PHYSICS_HTML = """<!DOCTYPE html>
 
 
 @pytest.fixture
-def isolated_workbench_svc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> StudyWorkbenchService:
+def isolated_workbench_svc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> StudyWorkbenchService:
     svc = StudyWorkbenchService(root=tmp_path / "workbenches")
     monkeypatch.setattr(wb_service_mod, "get_study_workbench_service", lambda: svc)
     monkeypatch.setattr("deeptutor.services.workbench.get_study_workbench_service", lambda: svc)
     monkeypatch.setattr(
         "deeptutor.services.workbench.auto_capture.get_study_workbench_service", lambda: svc
     )
-    monkeypatch.setattr(
-        "deeptutor.tools.study_workbench.get_study_workbench_service", lambda: svc
-    )
+    monkeypatch.setattr("deeptutor.tools.study_workbench.get_study_workbench_service", lambda: svc)
     monkeypatch.setattr(
         "deeptutor.api.routers.workbenches.get_study_workbench_service", lambda: svc
     )
@@ -84,6 +87,124 @@ def test_subject_and_stage_auto_inference_ignores_css_noise() -> None:
     assert phys["subject"] == "physics"
     assert phys["stage"] == "senior-high"
     assert phys["category"] == "牛顿运动定律"
+
+
+def test_textbook_catalog_reads_and_files_the_same_section(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    isolated_workbench_svc: StudyWorkbenchService,
+) -> None:
+    import pymupdf
+
+    kb_name = "Physics textbook"
+    kb_ref = f"account:kb:{kb_name}"
+    kb_path = tmp_path / kb_name
+    kb_path.mkdir()
+    filename = "physics.pdf"
+    pdf_path = kb_path / filename
+    with pymupdf.open() as document:
+        for page in range(1, 10):
+            document.new_page().insert_text((72, 72), f"Textbook material {page}")
+        document.save(pdf_path)
+    section_id = "physics-b1-4.3"
+    (kb_path / textbooks.CATALOG_FILENAME).write_text(
+        json.dumps(
+            {
+                "subject": "physics",
+                "edition": "PEP",
+                "volumes": [
+                    {
+                        "id": "physics-b1",
+                        "title": "Compulsory 1",
+                        "filename": filename,
+                        "sha256": hashlib.sha256(pdf_path.read_bytes()).hexdigest(),
+                        "page_count": 9,
+                        "chapters": [
+                            {
+                                "number": 4,
+                                "title": "运动和力的关系",
+                                "sections": [
+                                    {
+                                        "id": section_id,
+                                        "title": "牛顿第二定律",
+                                        "number": "3",
+                                        "page": 3,
+                                        "end_page": 9,
+                                        "printed_page": 1,
+                                        "printed_end_page": 7,
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(textbooks, "knowledge_catalog", lambda: [{"id": kb_ref}])
+    monkeypatch.setattr(
+        textbooks,
+        "resolve_kb",
+        lambda _ref: SimpleNamespace(name=kb_name, base_dir=tmp_path),
+    )
+    monkeypatch.setattr(
+        textbooks,
+        "resolve_kb_document_path",
+        lambda ref, file: pdf_path if (ref, file) == (kb_ref, filename) else None,
+    )
+
+    app = FastAPI()
+    app.include_router(workbenches_router, prefix="/api/workbenches")
+    client = TestClient(app)
+    response = client.get("/api/workbenches/textbooks")
+    assert response.status_code == 200
+    volume = response.json()[0]["volumes"][0]
+    assert volume["chapters"][0]["sections"][0]["id"] == section_id
+    assert "sha256" not in volume
+
+    tool = StudyWorkbenchTool()
+    search = asyncio.run(tool.execute(action="textbook", subject="physics", query="牛顿第二定律"))
+    assert json.loads(search.content)["sections"][0]["id"] == section_id
+    first = asyncio.run(tool.execute(action="textbook", textbook_section_id=section_id))
+    excerpt = json.loads(first.content)
+    assert first.success and excerpt["pages"][0] == {
+        "pdf_page": 3,
+        "printed_page": 1,
+        "text": "Textbook material 3",
+    }
+    end = asyncio.run(
+        tool.execute(action="textbook", textbook_section_id=section_id, page=excerpt["next_page"])
+    )
+    assert json.loads(end.content)["next_page"] is None
+    assert not asyncio.run(
+        tool.execute(action="textbook", textbook_section_id=section_id, page=2)
+    ).success
+
+    saved = asyncio.run(
+        tool.execute(
+            action="save",
+            textbook_section_id=section_id,
+            html=SAMPLE_PHYSICS_HTML,
+            subject="math",
+            category="unrelated",
+        )
+    )
+    entry = saved.metadata["workbench"]
+    assert entry["subject"] == "physics"
+    assert entry["category"] == "运动和力的关系"
+    patched = isolated_workbench_svc.update_workbench(entry["id"], starred=True)
+    assert patched["textbook_section_id"] == section_id
+
+    isolated_workbench_svc.save_workbench(
+        html=SAMPLE_PHYSICS_HTML.replace("复习台", "其他工作台"),
+        subject="physics",
+        category="运动和力的关系",
+    )
+    filtered = client.get("/api/workbenches", params={"textbook_section_id": section_id})
+    assert filtered.status_code == 200
+    assert filtered.json()["total"] == 1
+    assert filtered.json()["items"][0]["id"] == entry["id"]
 
 
 def test_deduplication_preserves_explicit_agent_metadata_over_auto_capture(
@@ -148,9 +269,7 @@ def test_custom_categories_and_filtering(
 
     # Rename custom category -> updates item's category
     isolated_workbench_svc.rename_category("math", "函数压轴专题", "高考函数比大小")
-    math_items = isolated_workbench_svc.list_workbenches(
-        subject="math", category="高考函数比大小"
-    )
+    math_items = isolated_workbench_svc.list_workbenches(subject="math", category="高考函数比大小")
     assert math_items["total"] == 1
 
     # Delete custom category -> unfiles item without deleting the workbench

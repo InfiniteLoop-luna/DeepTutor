@@ -24,7 +24,10 @@ from deeptutor.core.assessment import (
     QUESTION_ORIGIN_TYPES,
 )
 from deeptutor.services.path_service import get_path_service
-from deeptutor.services.practice.curriculum import textbook_section_from_legacy_tags
+from deeptutor.services.practice.curriculum import (
+    textbook_descendant_prefixes,
+    textbook_section_from_legacy_tags,
+)
 from deeptutor.services.session.protocol import (
     SUBMISSION_ASSISTANT_FIELD,
     SUBMISSION_PREVIOUS_TURN_FIELD,
@@ -4287,11 +4290,12 @@ class SQLiteSessionStore:
             params.append(query.section_id)
         if query.textbook_section_id:
             section_id = query.textbook_section_id
-            separator = "." if "-" in section_id else "-"
-            conditions.append(
-                "(n.textbook_section_id = ? OR n.textbook_section_id LIKE ? ESCAPE '\\')"
-            )
-            params.extend([section_id, f"{_escape_like(section_id)}{separator}%"])
+            prefixes = textbook_descendant_prefixes(section_id)
+            matches = ["n.textbook_section_id = ?"] + [
+                "n.textbook_section_id LIKE ? ESCAPE '\\'" for _ in prefixes
+            ]
+            conditions.append(f"({' OR '.join(matches)})")
+            params.extend([section_id, *(f"{_escape_like(prefix)}%" for prefix in prefixes)])
         elif query.textbook_unassigned:
             conditions.append("(n.textbook_section_id IS NULL OR n.textbook_section_id = '')")
         if query.question_type:

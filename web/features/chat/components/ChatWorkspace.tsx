@@ -253,6 +253,7 @@ interface KnowledgeBase {
   name: string;
   is_default?: boolean;
   available?: boolean;
+  assigned?: boolean;
   status?: string;
   metadata?: {
     /** Connected-source kind, e.g. "obsidian" | "subagent". */
@@ -1520,9 +1521,14 @@ export default function ChatWorkspace() {
       if (valid.length) setTools(Array.from(new Set(valid)));
     }
     if (intent.knowledgeBase) {
-      const source = knowledgeBases.find(
-        kb => kb.name === intent.knowledgeBase && kb.metadata?.type !== "subagent",
-      );
+      const available = knowledgeBases.filter(kb => kb.metadata?.type !== "subagent");
+      const accountName = !requestedWorkspaceId
+        ? intent.knowledgeBase.match(/^account:kb:(.+)$/)?.[1]
+        : undefined;
+      const source = available.find(kb => knowledgeBaseRef(kb) === intent.knowledgeBase)
+        ?? available.find(
+          kb => kb.name === intent.knowledgeBase || (!kb.assigned && kb.name === accountName),
+        );
       if (source) setKBs([knowledgeBaseRef(source)]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

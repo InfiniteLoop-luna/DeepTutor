@@ -24,6 +24,7 @@ from deeptutor.services.workbench.taxonomy import (
     normalize_stage,
     normalize_subject,
 )
+from deeptutor.services.workbench.textbooks import get_textbook_location
 
 MAX_HTML_BYTES = 5_000_000
 _SAFE_FILENAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
@@ -127,6 +128,7 @@ class StudyWorkbenchService:
                     source_session_id TEXT NOT NULL DEFAULT '',
                     source_turn_id TEXT NOT NULL DEFAULT '',
                     workspace_id TEXT NOT NULL DEFAULT '',
+                    textbook_section_id TEXT NOT NULL DEFAULT '',
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL
                 );
@@ -145,6 +147,13 @@ class StudyWorkbenchService:
                 );
                 """
             )
+            conn.execute("BEGIN IMMEDIATE")
+            if "textbook_section_id" not in {
+                row["name"] for row in conn.execute("PRAGMA table_info(workbenches)")
+            }:
+                conn.execute(
+                    "ALTER TABLE workbenches ADD COLUMN textbook_section_id TEXT NOT NULL DEFAULT ''"
+                )
 
     def _write_blob(self, html_bytes: bytes) -> str:
         digest = _sha256_bytes(html_bytes)
@@ -200,6 +209,7 @@ class StudyWorkbenchService:
             "source_session_id": data.get("source_session_id") or "",
             "source_turn_id": data.get("source_turn_id") or "",
             "workspace_id": data.get("workspace_id") or "",
+            "textbook_section_id": data.get("textbook_section_id") or "",
             "preview_url": f"/api/workbenches/{wb_id}/preview",
             "download_url": f"/api/workbenches/{wb_id}/download",
             "created_at": float(data["created_at"]),
@@ -222,6 +232,7 @@ class StudyWorkbenchService:
         workspace_id: str = "",
         user_prompt: str = "",
         workbench_id: str = "",
+        textbook_section_id: str = "",
     ) -> dict[str, Any]:
         """Create, deduplicate, or update a study workbench entry."""
         raw_html = (html or "").strip()
@@ -234,6 +245,15 @@ class StudyWorkbenchService:
             )
         if "<html" not in raw_html.lower() and "<!doctype html" not in raw_html.lower():
             raise WorkbenchValidationError("Content must be a complete HTML document.")
+
+        section_id = textbook_section_id.strip()
+        if section_id:
+            location = get_textbook_location(section_id)
+            if location is None:
+                raise WorkbenchValidationError("Textbook section is unavailable in this workspace.")
+            subject = location.catalog.subject
+            category = location.chapter.title
+            stage = "senior-high"
 
         inferred = infer_workbench_metadata(
             html_text=raw_html,
@@ -263,12 +283,16 @@ class StudyWorkbenchService:
                     ).fetchone()
                     if existing is None:
                         raise WorkbenchNotFoundError(f"Workbench not found: {workbench_id}")
+                    if not section_id and existing["textbook_section_id"]:
+                        final_subject = existing["subject"]
+                        final_category = existing["category"]
+                        final_stage = existing["stage"]
                     conn.execute(
                         """
                         UPDATE workbenches
                         SET sha256 = ?, title = ?, subject = ?, category = ?, stage = ?,
                             tags_json = ?, summary = ?, filename = ?, size_bytes = ?,
-                            updated_at = ?
+                            textbook_section_id = ?, updated_at = ?
                         WHERE id = ?
                         """,
                         (
@@ -281,6 +305,7 @@ class StudyWorkbenchService:
                             clean_summary or existing["summary"],
                             filename,
                             len(html_bytes),
+                            section_id or existing["textbook_section_id"],
                             now,
                             workbench_id,
                         ),
@@ -307,6 +332,10 @@ class StudyWorkbenchService:
                     merged_subject = normalize_subject(subject) or dup["subject"]
                     merged_category = (category or "").strip()[:80] or dup["category"]
                     merged_stage = normalize_stage(stage, fallback="") or dup["stage"]
+                    if not section_id and dup["textbook_section_id"]:
+                        merged_subject = dup["subject"]
+                        merged_category = dup["category"]
+                        merged_stage = dup["stage"]
                     merged_summary = clean_summary or dup["summary"]
                     conn.execute(
                         """
@@ -315,7 +344,7 @@ class StudyWorkbenchService:
                             tags_json = ?, summary = ?, filename = ?, source = ?,
                             source_session_id = COALESCE(NULLIF(?, ''), source_session_id),
                             source_turn_id = COALESCE(NULLIF(?, ''), source_turn_id),
-                            updated_at = ?
+                            textbook_section_id = ?, updated_at = ?
                         WHERE id = ?
                         """,
                         (
@@ -329,6 +358,7 @@ class StudyWorkbenchService:
                             source,
                             source_session_id,
                             source_turn_id,
+                            section_id or dup["textbook_section_id"],
                             now,
                             dup["id"],
                         ),
@@ -346,9 +376,9 @@ class StudyWorkbenchService:
                     INSERT INTO workbenches (
                         id, sha256, title, subject, category, stage, tags_json,
                         summary, filename, size_bytes, starred, source,
-                        source_session_id, source_turn_id, workspace_id,
+                        source_session_id, source_turn_id, workspace_id, textbook_section_id,
                         created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         wb_id,
@@ -365,6 +395,7 @@ class StudyWorkbenchService:
                         source_session_id or "",
                         source_turn_id or "",
                         workspace_id or "",
+                        section_id,
                         now,
                         now,
                     ),
@@ -393,6 +424,7 @@ class StudyWorkbenchService:
         *,
         subject: str = "",
         category: str = "",
+        textbook_section_id: str = "",
         stage: str = "",
         tag: str = "",
         query: str = "",
@@ -415,6 +447,10 @@ class StudyWorkbenchService:
         elif category:
             clauses.append("category = ?")
             params.append(category.strip())
+
+        if textbook_section_id:
+            clauses.append("textbook_section_id = ?")
+            params.append(textbook_section_id)
 
         if stage:
             clauses.append("stage = ?")
@@ -527,6 +563,9 @@ class StudyWorkbenchService:
             next_stage = (
                 normalize_stage(stage) if stage is not None else existing["stage"]
             )
+            next_section_id = existing["textbook_section_id"]
+            if next_subject != existing["subject"] or next_stage != "senior-high":
+                next_section_id = ""
             next_tags_json = (
                 json.dumps(_clean_tags(tags), ensure_ascii=False)
                 if tags is not None
@@ -556,7 +595,7 @@ class StudyWorkbenchService:
                 UPDATE workbenches
                 SET sha256 = ?, title = ?, subject = ?, category = ?, stage = ?,
                     tags_json = ?, summary = ?, filename = ?, size_bytes = ?,
-                    starred = ?, updated_at = ?
+                    starred = ?, textbook_section_id = ?, updated_at = ?
                 WHERE id = ?
                 """,
                 (
@@ -570,6 +609,7 @@ class StudyWorkbenchService:
                     _safe_download_filename(next_title),
                     next_size,
                     next_starred,
+                    next_section_id,
                     now,
                     workbench_id,
                 ),

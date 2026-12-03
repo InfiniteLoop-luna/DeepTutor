@@ -82,7 +82,7 @@ export default function QuestionBankSection({
         />
       )}
 
-      <div className={`grid gap-4 ${bank.curriculum ? "lg:grid-cols-[230px_minmax(0,1fr)]" : ""}`}>
+      <div className={`grid gap-4 ${bank.curriculum ? "lg:grid-cols-[270px_minmax(0,1fr)]" : ""}`}>
         {bank.curriculum && (
           <BankCurriculum
             catalog={bank.curriculum}
