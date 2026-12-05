@@ -271,14 +271,156 @@ def test_import_preview_commit_retries_dedup_tags_and_no_source_overwrite(bank):
     questions = [
         normalize_question({"question": "2+2=?", "A": "3", "B": "4", "answer": "B", "tags": "复习"})
     ]
-    again = repo.commit_import(repo.stage_import("again.json", "mistakes", questions))
-    assert again["duplicates"] == 1
+    token = repo.stage_import("again.json", "mistakes", questions)
+    again = repo.commit_import(token)
+    assert again == {
+        "created": 0,
+        "imported": 0,
+        "updated_mistakes": 1,
+        "duplicates": 0,
+        "total": 1,
+    }
+    assert repo.commit_import(token) == again
     listing = asyncio.run(store.list_notebook_entries())
     assert listing["total"] == 1
     entry = listing["items"][0]
-    assert entry["result"] == "ungraded"
+    assert entry["result"] == "incorrect"
+    assert entry["attempt_count"] == 1
+    assert entry["practice"]["lapses"] == 0
     assert {category["name"] for category in entry["categories"]} == {"数学", "复习"}
     assert repo.overview("UTC")["mistakes"] == 1
+
+
+@pytest.mark.parametrize("with_figure", [True, False])
+def test_cross_origin_photo_and_chat_mistakes_reactivate_the_same_question(bank, with_figure):
+    store, repo, client = bank
+    entry = seed(
+        store, result="ungraded", correct_answer="", explanation="", user_answer="",
+        question="2 + 2?\n\n![Original PDF question](/api/question-notebook/practice/pdf-imports/old/excerpt/1/100/800)",
+    )
+    normalized = normalize_question(
+        {
+            "question": "2 + 2?",
+            "options": {"B": "4", "A": "3"},
+            "answer": "B",
+            "user_answer": "A",
+        }
+    )
+    image = {
+        "id": "work",
+        "url": "/attachments/work",
+        "filename": "work.png",
+        "mime_type": "image/png",
+    }
+    normalized.update(
+        user_answer_images=[image],
+        explanation="Add two pairs.",
+        ai_judgment="The units were added incorrectly.",
+        error_causes=["calculation_slip"],
+        mark_status="partial",
+        textbook_section_id="b1-4.3.2",
+    )
+    if with_figure:
+        normalized["question"] += "\n\n![Question figure](/api/question-notebook/practice/pdf-imports/abc/crop/1/0/0/100/100)"
+    assert (
+        repo.commit_import(repo.stage_import("exam.jpg", "mistakes", [normalized]))[
+            "updated_mistakes"
+        ]
+        == 1
+    )
+    url = f"/bank/entries/{entry['id']}"
+    first = client.get(url).json()
+    assert first["origin_type"] == "conversation" and first["session_id"] == "lesson"
+    assert first["question"] == normalized["question"]
+    assert first["result"] == "partial" and first["attempt_count"] == 1
+    assert first["correct_answer"] == "B" and first["explanation"] == "Add two pairs."
+    assert first["textbook_section_id"] == "b1-4.3.2"
+    assert first["practice"]["first_wrong_at"] == first["updated_at"]
+    assert first["practice"]["lapses"] == 0 and first["practice"]["is_mistake"]
+    repo.review(entry["id"], "already-reviewed", first["practice"]["version"], "easy", "B")
+    assert client.patch(url, json={"resolved": True, "bookmarked": True}).is_success
+    reviewed = repo.state(entry["id"])
+    chat = {
+        "question_id": "q-other",
+        "source": "deep_question",
+        "question": "2 + 2?",
+        "options": {"A": "3", "B": "4"},
+        "user_answer": "3 again",
+        "correct_answer": "AI disagrees",
+        "explanation": "Alternative solution",
+        "error_causes": ["concept_confusion", "calculation_slip"],
+        "ai_judgment": "Check both pairs.",
+    }
+    assert asyncio.run(store.record_mistake("lesson", chat)) == (entry["id"], False)
+    again = client.get(url).json()
+    assert again["attempt_count"] == 2
+    assert again["result"] == "incorrect" and not again["resolved"] and again["bookmarked"]
+    assert again["error_causes"] == ["concept_confusion", "calculation_slip"]
+    assert again["ai_judgment"] == chat["ai_judgment"]
+    assert again["user_answer"] == "3 again" and again["user_answer_images"] == [image]
+    assert again["correct_answer"] == "B" and again["explanation"] == "Add two pairs."
+    state = again["practice"]
+    assert state["lapses"] == reviewed["lapses"] + 1 and state["version"] == reviewed["version"] + 1
+    assert state["first_wrong_at"] == first["practice"]["first_wrong_at"]
+    assert state["due_at"] == again["updated_at"] + DAY
+    assert state["streak"] == 0 and state["interval_days"] == 1
+    assert client.get("/bank/categories").json() == []
+
+
+def test_concurrent_chat_retries_count_once_per_turn(bank):
+    store, repo, _ = bank
+    entry = seed(store, is_correct=True)
+    other_worker = SQLiteSessionStore(store.db_path)
+    chat = {
+        **entry, "turn_id": "turn-1", "question_id": "chat-question",
+        "source": "deep_question", "user_answer": "A",
+    }
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(
+            lambda worker: asyncio.run(worker.record_mistake("lesson", chat)),
+            [store, other_worker],
+        ))
+    assert outcomes == [(entry["id"], False)] * 2
+    updated = asyncio.run(store.get_notebook_entry(entry["id"]))
+    assert updated["score_trend"] == "declined" and updated["attempt_count"] == 2
+    assert repo.state(entry["id"])["lapses"] == 0
+    asyncio.run(store.record_mistake("lesson", {**chat, "turn_id": "turn-2"}))
+    assert repo.state(entry["id"])["lapses"] == 1
+    archive = {**chat, "mistake_request_id": "archive:photographed-problem"}
+    for retry_turn in ["shortcut-1", "shortcut-2"]:
+        asyncio.run(store.record_mistake("lesson", {**archive, "turn_id": retry_turn}))
+    assert repo.state(entry["id"])["lapses"] == 2
+
+
+def test_error_cause_upsert_filter_patch_and_migration(bank):
+    store, repo, client = bank
+    item = {
+        "question": "Find x",
+        "question_id": "q",
+        "origin_type": "external_import",
+        "origin_ref": "exam",
+    }
+    response = client.post(
+        "/bank/entries/upsert", json={**item, "error_causes": ["strategy_stuck"]}
+    )
+    assert response.is_success
+    entry_id = response.json()["id"]
+    assert client.post("/bank/entries/upsert", json=item).json()["error_causes"] == [
+        "strategy_stuck"
+    ]
+    assert client.get("/bank/entries?error_cause=strategy_stuck").json()["total"] == 1
+    assert client.get("/bank/entries?error_cause=calculation_slip").json()["total"] == 0
+    assert client.get("/bank/entries?error_cause=typo").status_code == 422
+    assert client.patch(
+        f"/bank/entries/{entry_id}", json={"error_causes": ["formula_misuse"]}
+    ).is_success
+    assert client.get("/bank/entries?error_cause=formula_misuse").json()["items"][0][
+        "error_causes"
+    ] == ["formula_misuse"]
+    with repo.connect() as conn:
+        conn.execute("ALTER TABLE notebook_entries DROP COLUMN error_causes_json")
+    migrated = SQLiteSessionStore(store.db_path)
+    assert asyncio.run(migrated.get_notebook_entry(entry_id))["error_causes"] == []
 
 
 def test_invalid_row_blocks_entire_import_and_reports_line(bank):

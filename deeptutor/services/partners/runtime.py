@@ -708,6 +708,24 @@ class PartnerRunner:
             else store.conversation_history(session_key)
         )
         attachments, attachment_records = self._attachments_from_media(msg.media)
+        if not any(att.type == "image" for att in attachments) and options.conversation_history is None:
+            previous_user = next(
+                (row for row in reversed(store.messages(session_key, limit=2)) if row.get("role") == "user"),
+                {},
+            )
+            image_paths = [
+                row["path"]
+                for row in previous_user.get("attachments") or []
+                if previous_user.get("sender_id") == msg.sender_id
+                and row.get("type") == "image"
+                and row.get("path")
+            ]
+            if image_paths:
+                prior_images, _ = self._attachments_from_media(image_paths)
+                for image in prior_images:
+                    if image.type == "image":
+                        image.historical = image.previous_user_turn = True
+                        attachments.append(image)
         source_manifest, source_index = self._source_manifest_from_records(
             session_key,
             store=store,

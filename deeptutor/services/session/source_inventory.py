@@ -739,6 +739,7 @@ async def collect_prior_image_attachments(
     collected: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
     lineage = await _load_lineage(store, session_id, leaf_message_id)
+    previous_user_turn = True
     for msg in reversed(lineage):
         if msg.get("role") != "user":
             continue
@@ -759,11 +760,13 @@ async def collect_prior_image_attachments(
                     "filename": str(att.get("filename", "") or ""),
                     "mime_type": str(att.get("mime_type", "") or ""),
                     "historical": True,
+                    "previous_user_turn": previous_user_turn,
                     "source_message_id": str(msg.get("id", "") or ""),
                 }
             )
             if len(collected) >= limit:
                 return collected
+        previous_user_turn = False
     return collected
 
 

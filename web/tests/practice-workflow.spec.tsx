@@ -89,6 +89,32 @@ it("hides reference answers, waits for the server, and only counts saved reviews
   );
 });
 
+it("reveals the original photo, handwriting and diagnosis only after the learner answers", async () => {
+  const question = await api.getPracticeQuestion(8);
+  const id = "a".repeat(32);
+  vi.mocked(api.getPracticeQuestion).mockResolvedValueOnce({
+    ...question, entry: { ...question.entry,
+      question: `Identify this figure\n\n![Question figure](/api/question-notebook/practice/pdf-imports/${id}/crop/1/10/20/100/200)`,
+      user_answer: "Previous calculation", ai_judgment: "Missed a condition",
+      user_answer_images: [{ id: "hand", url: "/files/attachments/doc/hand/work.png", filename: "work.png", mime_type: "image/png" }],
+      pdf_sources: [{ document_id: id, source_kind: "photo", page: 1, filename: "graded.png", number: "1" }],
+    },
+  });
+  render(<PracticeSession questions={[{ id: 8, content_workspace_id: "math" }]} onClose={vi.fn()} />);
+  expect(await screen.findByRole("img", { name: "Question figure" })).toHaveAttribute("src", expect.stringContaining("dt_workspace=math"));
+  expect(screen.queryByRole("link", { name: /Open original photo/ })).toBeNull();
+  expect(screen.queryByText("Previous calculation")).toBeNull();
+  expect(screen.queryByText("Missed a condition")).toBeNull();
+  expect(screen.queryByRole("img", { name: "Original handwritten work" })).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: "B Atlantic" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check and reveal answer" }));
+  expect(await screen.findByRole("heading", { name: "This attempt" })).toBeVisible();
+  expect(screen.getByText("Previous calculation")).toBeVisible();
+  expect(screen.getByText("Missed a condition")).toBeVisible();
+  expect(screen.getByRole("img", { name: "Original handwritten work" })).toBeVisible();
+  expect(screen.getByRole("link", { name: /Open original photo/ })).toHaveAttribute("href", expect.stringContaining("/photo/1?dt_workspace=math"));
+});
+
 it("keeps a failed save retryable with the same submission ID", async () => {
   vi.mocked(api.savePracticeReview).mockRejectedValueOnce(new Error("Network interrupted"));
   render(<PracticeSession ids={[8]} onClose={vi.fn()} />);

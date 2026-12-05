@@ -35,10 +35,15 @@ the model can act on rather than raising.
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 import hashlib
 import logging
+from pathlib import Path
 from typing import Any
+
+from deeptutor.core.context import Attachment
 
 logger = logging.getLogger(__name__)
 
@@ -124,18 +129,18 @@ def _render_categories(categories: list[dict[str, Any]]) -> str:
 async def _resolve_store(store: Any) -> Any:
     if store is not None:
         return store
-    target_paths = _partner_bank_paths()
-    if target_paths is not None:
+    partner = _partner_turn()
+    if partner is not None:
         from deeptutor.services.session import get_sqlite_session_store_for
 
-        return get_sqlite_session_store_for(target_paths)
+        return get_sqlite_session_store_for(partner.shared_memory)
     from deeptutor.services.session import get_sqlite_session_store
 
     return get_sqlite_session_store()
 
 
-def _partner_bank_paths() -> Any | None:
-    """Path service of the bank a partner turn should read and record into.
+def _partner_turn() -> Any | None:
+    """The active Partner determines the learner-facing store and photo scope.
 
     Partner turns execute inside the partner's synthetic user scope, where the
     default store would be the partner's own — a bank nobody can see in the
@@ -147,12 +152,9 @@ def _partner_bank_paths() -> Any | None:
     try:
         from deeptutor.services.partners.interaction import get_partner_turn_context
 
-        context = get_partner_turn_context()
+        return get_partner_turn_context()
     except Exception:
         return None
-    if context is None:
-        return None
-    return context.shared_memory
 
 
 async def _overview(store: Any) -> QuestionBankOutcome:
@@ -364,15 +366,19 @@ MAX_RECORD_QUESTION = 4000
 MAX_RECORD_FIELD = 2000
 
 
-def _record_question_id(question: str) -> str:
+def _record_question_id(question: str, options: dict[str, str]) -> str:
     """Stable content hash so re-recording the same mistake updates the row
     (the store dedups on origin + turn + question id) instead of
     piling up duplicates each time the learner revisits it."""
     normalized = " ".join(question.split()).casefold()
+    if options:
+        from deeptutor.services.practice.storage import mistake_content_hash
+
+        return "pq_" + mistake_content_hash(question, options)[:16]
     return "pq_" + hashlib.sha1(normalized.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
-def _partner_record_origin() -> tuple[str, str]:
+def _partner_record_origin(context: Any | None) -> tuple[str, str]:
     """Stable ``(origin_ref, title)`` naming one partner pairing's mistakes.
 
     Deterministic per partner + partner-of pairing so every recorded mistake
@@ -381,12 +387,6 @@ def _partner_record_origin() -> tuple[str, str]:
     partner_id = ""
     actor_id = ""
     name = ""
-    try:
-        from deeptutor.services.partners.interaction import get_partner_turn_context
-
-        context = get_partner_turn_context()
-    except Exception:
-        context = None
     if context is not None:
         partner_id = str(getattr(context, "partner_id", "") or "")
         actor_id = str(getattr(context, "actor_id", "") or "")
@@ -411,60 +411,121 @@ async def _record(
     question_type: str,
     is_correct: bool,
     category: str,
+    session_id: str,
+    turn_id: str,
+    mistake_request_id: str,
+    options: dict[str, str],
+    ai_judgment: str,
+    error_causes: list[str] | None,
+    difficulty: str,
+    images: list[Attachment],
 ) -> QuestionBankOutcome:
-    text = " ".join(str(question or "").split())
+    text = str(question or "").strip()[:MAX_RECORD_QUESTION]
     if not text:
         return QuestionBankOutcome(
             ok=False,
             action="record",
             error="`question` is required — the problem as the learner wrote or photographed it.",
         )
-    origin_ref, origin_title = _partner_record_origin()
+    from deeptutor.core.assessment import normalize_error_causes
+
+    partner = _partner_turn()
+    if partner is not None or not session_id:
+        session_id = ""
+        origin_type, source = "external_import", "partner_chat"
+        origin_ref, origin_title = _partner_record_origin(partner)
+    else:
+        origin_type, source = "conversation", "chat"
+        origin_ref, origin_title = session_id, "Chat"
+    question_id = _record_question_id(text, options)
     item = {
-        "origin_type": "external_import",
+        "origin_type": origin_type,
         "origin_ref": origin_ref,
-        "question_id": _record_question_id(text),
-        "question": text[:MAX_RECORD_QUESTION],
+        "turn_id": turn_id,
+        "mistake_request_id": mistake_request_id,
+        "question_id": question_id,
+        "question": text,
         "question_type": str(question_type or "").strip()[:100],
-        "correct_answer": _truncate(correct_answer, MAX_RECORD_FIELD),
-        "explanation": _truncate(explanation, MAX_RECORD_FIELD),
-        "user_answer": _truncate(user_answer, MAX_RECORD_FIELD),
-        "source": "partner_chat",
+        "options": options,
+        "correct_answer": correct_answer.strip()[:MAX_RECORD_FIELD],
+        "explanation": explanation.strip()[:MAX_RECORD_FIELD],
+        "user_answer": user_answer.strip()[:MAX_RECORD_FIELD],
+        "ai_judgment": ai_judgment.strip()[:MAX_RECORD_FIELD],
+        "error_causes": normalize_error_causes(error_causes),
+        "difficulty": difficulty,
+        "source": source,
         "material_title": origin_title,
         "is_correct": bool(is_correct),
     }
-    upserted = await store.upsert_notebook_entries(None, [item])
-    if not upserted:
-        return QuestionBankOutcome(
-            ok=False,
-            action="record",
-            error="The bank rejected the entry; nothing was recorded.",
+    if images:
+        item["user_answer_images"] = await _save_turn_images(
+            images, (origin_type, origin_ref, mistake_request_id or turn_id, question_id), partner
         )
-    parts = [f"Recorded 1 wrong question into the bank ({origin_title})."]
+    if is_correct:
+        await store.upsert_notebook_entries(session_id or None, [item])
+        entry = await store.find_notebook_entry_by_origin(
+            origin_type, origin_ref, question_id, turn_id=turn_id
+        )
+        entry_id = int(entry["id"])
+    else:
+        entry_id, _ = await store.record_mistake(session_id or None, item)
+    parts = [f"Recorded 1 question into the bank ({origin_title})."]
     summary: dict[str, Any] = {
-        "session_id": "",
-        "origin_type": "external_import",
+        "action": "record",
+        "is_correct": is_correct,
+        "entry_id": entry_id,
+        "session_id": session_id,
+        "origin_type": origin_type,
         "origin_ref": origin_ref,
-        "question_id": item["question_id"],
-        "source": "partner_chat",
+        "question_id": question_id,
+        "source": source,
     }
     name = (category or "").strip()[:MAX_CATEGORY_NAME]
     if name:
-        entry = await store.find_notebook_entry_by_origin(
-            "external_import", origin_ref, item["question_id"]
-        )
-        entry_id = int(entry["id"]) if entry and entry.get("id") is not None else None
-        if entry_id is None:
-            parts.append("Could not file it into a category (entry not found after recording).")
-        else:
-            category_row, created = await _resolve_or_create_category(store, name)
-            await store.link_entries_to_category([entry_id], int(category_row["id"]), link=True)
-            parts.append(f"Filed under '{category_row['name']}'.")
-            if created:
-                parts.append("The category did not exist and was created.")
-            summary["category"] = category_row["name"]
+        category_row, created = await _resolve_or_create_category(store, name)
+        await store.link_entries_to_category([entry_id], int(category_row["id"]), link=True)
+        parts.append(f"Filed under '{category_row['name']}'.")
+        if created:
+            parts.append("The category did not exist and was created.")
+        summary["category"] = category_row["name"]
     parts.append("The learner sees it immediately under Learning Space → Question Bank.")
     return QuestionBankOutcome(ok=True, action="record", text=" ".join(parts), summary=summary)
+
+
+async def _save_turn_images(
+    images: list[Attachment], attempt: tuple[str, str, str, str], partner: Any | None
+) -> list[dict[str, str]]:
+    from deeptutor.multi_user.paths import local_admin_user, user_context
+    from deeptutor.services.practice.answer_images import store_answer_image
+    from deeptutor.services.subagent.images import attachment_image_bytes
+    from deeptutor.services.workspace.context import workspace_context
+
+    records = []
+    for index, image in enumerate(images):
+        # Read the original in the turn's scope, then put an independent copy
+        # in the learner's scope (a Partner runs under a synthetic identity).
+        data = await asyncio.to_thread(attachment_image_bytes, image)
+        if not data:
+            raise ValueError(
+                "The original image is unavailable. Reattach it or disable attach_turn_images."
+            )
+        mime = (image.mime_type or "image/png").lower()
+        extension = {"image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}.get(
+            mime, ".png"
+        )
+        filename = (Path(image.filename).stem or "answer") + extension
+        # Retrying the same tool call reuses the owned file. Include the
+        # question identity because one sheet may contain several mistakes.
+        digest = hashlib.sha256("\0".join((*attempt, str(index))).encode())
+        digest.update(data)
+        with (
+            user_context(partner.actor or local_admin_user()) if partner else nullcontext(),
+            workspace_context("") if partner else nullcontext(),
+        ):
+            records.append(await store_answer_image(
+                data, filename=filename, mime_type=mime, attachment_id=digest.hexdigest()[:32]
+            ))
+    return records
 
 
 async def run_question_bank(
@@ -482,6 +543,15 @@ async def run_question_bank(
     explanation: str = "",
     question_type: str = "",
     is_correct: bool = False,
+    options: dict[str, str] | None = None,
+    ai_judgment: str = "",
+    error_causes: list[str] | None = None,
+    difficulty: str = "",
+    attach_turn_images: bool = True,
+    turn_images: list[Attachment] | None = None,
+    session_id: str = "",
+    turn_id: str = "",
+    mistake_request_id: str = "",
     store: Any = None,
 ) -> QuestionBankOutcome:
     """Run one question-bank action. Never raises — errors come back typed."""
@@ -521,6 +591,14 @@ async def run_question_bank(
                 question_type=question_type,
                 is_correct=is_correct,
                 category=category,
+                session_id=session_id,
+                turn_id=turn_id,
+                mistake_request_id=mistake_request_id,
+                options=options or {},
+                ai_judgment=ai_judgment,
+                error_causes=error_causes,
+                difficulty=difficulty,
+                images=(turn_images or []) if attach_turn_images else [],
             )
         return await _bookmark(resolved, entry_ids=entry_ids, bookmarked=bookmarked)
     except Exception as exc:

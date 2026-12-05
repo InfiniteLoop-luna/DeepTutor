@@ -9,6 +9,26 @@ import { initI18n } from '@/i18n/init'
 initI18n('en')
 
 describe('chat message feature', () => {
+  it('sends a photo and its paired explanation for archiving only until recorded', async () => {
+    const archive = vi.fn()
+    const photo = { type: 'image', filename: 'paper.png', url: '/files/attachments/s1/a/paper.png' }
+    const user = { id: 1, role: 'user' as const, content: 'What went wrong?', attachments: [photo] }
+    const tutor = { id: 2, parentMessageId: 1, role: 'assistant' as const, content: 'Change the sign.' }
+    const props = { isStreaming: false, onArchiveMistake: archive, onCopyAssistantMessage: vi.fn(), onRegenerateMessage: vi.fn() }
+    const { rerender } = render(<ChatMessageList {...props} messages={[user, tutor]} />)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save to mistake notebook' }))
+    expect(archive).toHaveBeenCalledWith(user.content, tutor.content, [photo], 'm2')
+    const success = { type: 'tool_result', metadata: { tool_metadata: { question_bank: { action: 'record', question_id: 'q1' } } } } as unknown as StreamEvent
+    rerender(<ChatMessageList {...props} messages={[user, { ...tutor, events: [success] }]} />)
+    expect(screen.queryByRole('button', { name: 'Save to mistake notebook' })).toBeNull()
+    const request = { ...user, id: 3, parentMessageId: 2, content: 'Save this.',
+      attachments: [photo, { type: 'quote', filename: 'quote.md' }],
+      requestSnapshot: { content: 'Save this.', enabledTools: [], knowledgeBases: [], language: 'en', config: { archive_photo_reply: 'm2' } } }
+    rerender(<ChatMessageList {...props} messages={[user, tutor, request, { ...tutor, id: 4, parentMessageId: 3, events: [success] }]} />)
+    expect(screen.queryByRole('button', { name: 'Save to mistake notebook' })).toBeNull()
+    rerender(<ChatMessageList {...props} messages={[user, tutor, request, { ...tutor, id: 4, parentMessageId: 3, content: 'Could not save' }]} />)
+    expect(screen.getAllByRole('button', { name: 'Save to mistake notebook' })).toHaveLength(1)
+  })
   it('shows a persisted worker loss beside the saved mastery answer with Retry', async () => {
     const retry = vi.fn()
     render(

@@ -8,6 +8,7 @@ import logging
 import math
 from typing import Any
 
+from deeptutor.core.assessment import ERROR_CAUSE_ORDER
 from deeptutor.core.tool_protocol import (
     TOOL_EVENT_PROJECTION,
     BaseTool,
@@ -1633,7 +1634,7 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
     question the learner has answered. It is a different store from the
     notebooks ``write_note`` writes to; without this tool the agent had
     no writable handle on it, so "file my wrong answers into my mistakes
-    set" silently became a note. Auto-mounted iff the bank has entries.
+    set" silently became a note. Learning and image turns can start an empty bank.
 
     Actions are name-addressed, never id-addressed, for the one write
     that matters: ``organize`` takes a category *name* and creates it
@@ -1701,6 +1702,45 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
                         "For action='record'. Why the correct answer is right — "
                         "the coaching the learner just received, condensed."
                     ),
+                    required=False,
+                ),
+                ToolParameter(
+                    name="options",
+                    type="object",
+                    description="For record: answer choices keyed by letter (e.g. A and B).",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="question_type",
+                    type="string",
+                    description="For record: the question format, e.g. single_choice or written.",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="ai_judgment",
+                    type="string",
+                    description="For record: identify the learner's specific error and how to correct it.",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="error_causes",
+                    type="array",
+                    description="For record: select up to two causes supported by the student's work.",
+                    items={"type": "string", "enum": list(ERROR_CAUSE_ORDER)},
+                    max_items=2,
+                    required=False,
+                ),
+                ToolParameter(
+                    name="difficulty",
+                    type="string",
+                    enum=["easy", "medium", "hard"],
+                    description="For record: estimated difficulty.",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="attach_turn_images",
+                    type="boolean",
+                    description="For record: save the uploaded question photos. Defaults to true.",
                     required=False,
                 ),
                 ToolParameter(
@@ -1781,6 +1821,16 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
             user_answer=str(kwargs.get("user_answer") or ""),
             correct_answer=str(kwargs.get("correct_answer") or ""),
             explanation=str(kwargs.get("explanation") or ""),
+            question_type=str(kwargs.get("question_type") or ""),
+            options=kwargs.get("options"),
+            ai_judgment=str(kwargs.get("ai_judgment") or ""),
+            error_causes=kwargs.get("error_causes"),
+            difficulty=str(kwargs.get("difficulty") or ""),
+            attach_turn_images=kwargs.get("attach_turn_images", True) is not False,
+            turn_images=kwargs.get("_turn_images"),
+            session_id=str(kwargs.get("_session_id") or ""),
+            turn_id=str(kwargs.get("_turn_id") or ""),
+            mistake_request_id=str(kwargs.get("_mistake_request_id") or ""),
             is_correct=bool(kwargs.get("is_correct", False)),
             bookmarked=bool(kwargs.get("bookmarked", True)),
             limit=int(kwargs.get("limit") or 20),

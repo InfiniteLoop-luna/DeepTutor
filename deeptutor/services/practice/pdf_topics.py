@@ -15,7 +15,13 @@ from .curriculum import get_curriculum, get_question_bank_catalog, iter_textbook
 
 _logger = logging.getLogger(__name__)
 _MODEL_BATCH_SIZE = 24
-_MODEL_TOTAL_TIMEOUT = 45
+# A batch answers with section ids only, but a reasoning model needs thinking
+# room first; the retry raises the ceiling instead of shipping no suggestions.
+_MODEL_TOTAL_TIMEOUT = 120
+# Section ids alone need a few hundred tokens; 4096 leaves a reasoning model
+# room to think without asking every provider for its largest output ceiling.
+_TOPIC_MAX_TOKENS = 4096
+_TOPIC_RETRY_MAX_TOKENS = 16384
 _EXCERPT_IMAGE = re.compile(r"!\[[^\]\n]*\]\([^\)\n]*\)")
 _TEXT_TOKEN = re.compile(r"[\u4e00-\u9fffA-Za-z0-9]")
 _FILE_SUBJECTS = {
@@ -257,6 +263,21 @@ async def _classify_unassigned(questions: list[dict], candidates: dict[str, str]
     config = get_llm_config()
     system_prompt = _SYSTEM_PROMPT + "\n\n" + "\n".join(candidates.values())
     deadline = time.monotonic() + _MODEL_TOTAL_TIMEOUT
+
+    async def classify(payload: dict[str, dict], timeout: float, max_tokens: int) -> dict | None:
+        response = await asyncio.wait_for(
+            complete_with_config(
+                config,
+                json.dumps(payload, ensure_ascii=False),
+                system_prompt=system_prompt,
+                max_retries=0,
+                max_tokens=max_tokens,
+            ),
+            timeout=timeout,
+        )
+        matches = parse_json_response(response, logger_instance=_logger, fallback=None)
+        return matches if isinstance(matches, dict) else None
+
     for start in range(0, len(questions), _MODEL_BATCH_SIZE):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -273,17 +294,14 @@ async def _classify_unassigned(questions: list[dict], candidates: dict[str, str]
             }
             for key, row in batch.items()
         }
-        response = await asyncio.wait_for(
-            complete_with_config(
-                config,
-                json.dumps(payload, ensure_ascii=False),
-                system_prompt=system_prompt,
-                max_retries=0,
-                max_tokens=1200,
-            ),
-            timeout=remaining,
-        )
-        matches = parse_json_response(response, logger_instance=_logger, fallback=None)
+        matches = await classify(payload, remaining, _TOPIC_MAX_TOKENS)
+        if matches is None:
+            # A reasoning model spends the small answer budget on thinking and
+            # returns an empty completion; retry with room before giving up.
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            matches = await classify(payload, remaining, _TOPIC_RETRY_MAX_TOKENS)
         if isinstance(matches, dict):
             for key, row in batch.items():
                 section = matches.get(key)

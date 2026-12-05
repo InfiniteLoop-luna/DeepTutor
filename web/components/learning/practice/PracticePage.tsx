@@ -5,14 +5,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { ArrowRight, CalendarCheck, Check, ClipboardList, FileUp, Loader2 } from "lucide-react";
 import { QuestionBankSection } from "@/components/space/question-bank";
-import QuestionBankPdfImport from "@/components/space/question-bank/QuestionBankPdfImport";
+import { QuestionBankImportWorkspace } from "./QuestionBankImportWorkspace";
 import { PracticeSets } from "@/components/space/question-bank/PracticeSets";
 import SpaceSectionHeader from "@/components/space/SpaceSectionHeader";
 import { practiceRoute, questionBankRoute } from "@/lib/learning-routes";
 import { getPracticeQueue, getPracticeSummary, type PracticeSummary } from "@/lib/practice-api";
 import { LearningErrorState, LearningShell } from "../LearningShell";
 import { ReviewHome } from "./ReviewHome";
-import { PracticeImport } from "./PracticeImport";
 import { PracticeSession } from "./PracticeSession";
 import { PracticeInsights } from "./PracticeInsights";
 import { LocalExerciseBank, LocalExerciseWorkspace } from "./LocalExerciseBank";
@@ -147,7 +146,7 @@ function PracticeCollectionPage({
             className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-medium hover:bg-muted"
           >
             <FileUp size={16} />
-            {t("Import questions")}
+            {t(tab === "mistakes" ? "Import mistakes" : "Import questions")}
           </button>
         )
       }
@@ -170,12 +169,12 @@ function PracticeCollectionPage({
             </div>
           )}
           {importOpen && tab !== "documents" && (
-            <PracticeImport
+            <QuestionBankImportWorkspace
               key={tab}
               initialTarget={tab === "mistakes" ? "mistakes" : "bank"}
               onClose={() => setImportOpen(false)}
               onImported={message => {
-                setImportOpen(false);
+                if (message) setImportOpen(false);
                 imported(message);
               }}
             />
@@ -306,43 +305,6 @@ function PracticeCollectionPage({
         </>
       )}
     </PracticePageShell>
-  );
-}
-
-function QuestionBankImportWorkspace({
-  onImported,
-  onBrowseSource,
-}: {
-  onImported: (message?: string) => void;
-  onBrowseSource: (id: string) => void;
-}) {
-  const { t } = useTranslation();
-  const [structured, setStructured] = useState(false);
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        {([false, true] as const).map(value => (
-          <button
-            type="button"
-            key={String(value)}
-            aria-pressed={value === structured}
-            onClick={() => setStructured(value)}
-            className={`rounded-lg border px-3 py-1.5 text-sm ${value === structured ? "border-primary/30 bg-primary/10 font-medium text-primary" : "border-border hover:bg-muted"}`}
-          >
-            {t(value ? "Spreadsheet or JSON" : "PDF sources")}
-          </button>
-        ))}
-      </div>
-      {structured ? (
-        <PracticeImport
-          initialTarget="bank"
-          onClose={() => setStructured(false)}
-          onImported={onImported}
-        />
-      ) : (
-        <QuestionBankPdfImport onImported={() => onImported()} onBrowseSource={onBrowseSource} />
-      )}
-    </div>
   );
 }
 

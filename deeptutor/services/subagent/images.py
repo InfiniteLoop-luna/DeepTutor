@@ -39,7 +39,7 @@ def materialize_images(attachments: list[Any], dest_dir: Path) -> list[str]:
     for idx, att in enumerate(attachments or []):
         if getattr(att, "type", "") != "image":
             continue
-        data = _image_bytes(att)
+        data = attachment_image_bytes(att)
         if not data:
             continue
         target = dest_dir / f"{idx:02d}{_image_ext(att)}"
@@ -52,7 +52,7 @@ def materialize_images(attachments: list[Any], dest_dir: Path) -> list[str]:
     return paths
 
 
-def _image_bytes(att: Any) -> bytes | None:
+def attachment_image_bytes(att: Any) -> bytes | None:
     b64 = (getattr(att, "base64", "") or "").strip()
     if b64:
         if b64.startswith("data:") and "," in b64:
@@ -98,4 +98,4 @@ def _image_ext(att: Any) -> str:
     return match.group(1) if match else ".png"
 
 
-__all__ = ["materialize_images"]
+__all__ = ["attachment_image_bytes", "materialize_images"]

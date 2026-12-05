@@ -21,7 +21,9 @@ from deeptutor.core.assessment import (
     ASSESSMENT_RESULTS,
     ASSESSMENT_SOURCES,
     ASSESSMENT_TYPES,
+    ERROR_CAUSES,
     QUESTION_ORIGIN_TYPES,
+    normalize_error_causes,
 )
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.practice.curriculum import (
@@ -211,6 +213,7 @@ class QuestionBankQuery:
     knowledge_point_id: str = ""
     resolved: bool | None = None
     score_trend: str = ""
+    error_cause: str = ""
     search: str = ""
     session_id: str | None = None
     session_ids: Sequence[str] | None = None
@@ -247,6 +250,9 @@ class QuestionBankQuery:
             resolved=self.resolved,
             score_trend=(self.score_trend or "").strip()
             if (self.score_trend or "").strip() in SCORE_TRENDS
+            else "",
+            error_cause=(self.error_cause or "").strip()
+            if (self.error_cause or "").strip() in ERROR_CAUSES
             else "",
             search=(self.search or "").strip()[:200],
             session_id=self.session_id,
@@ -413,6 +419,7 @@ class SQLiteSessionStore:
                     bookmarked INTEGER DEFAULT 0,
                     followup_session_id TEXT DEFAULT '',
                     ai_judgment TEXT DEFAULT '',
+                    error_causes_json TEXT NOT NULL DEFAULT '[]',
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL,
                     UNIQUE(origin_type, origin_ref, turn_id, question_id)
@@ -549,6 +556,7 @@ class SQLiteSessionStore:
             self._migrate_notebook_entries_add_assessment_v2(conn)
             self._migrate_notebook_entry_origins(conn)
             self._migrate_notebook_textbook_sections(conn)
+            self._migrate_notebook_entries_add_error_causes(conn)
             self._migrate_assessment_attempt_origins(conn)
             self._migrate_assessment_attempt_link_state(conn)
             self._migrate_turn_runtime_columns(conn)
@@ -588,6 +596,17 @@ class SQLiteSessionStore:
             "CREATE INDEX idx_notebook_entries_textbook ON notebook_entries(textbook_section_id)"
         )
         conn.execute("RELEASE textbook_sections")
+
+    @staticmethod
+    def _migrate_notebook_entries_add_error_causes(conn: sqlite3.Connection) -> None:
+        if any(
+            row[1] == "error_causes_json"
+            for row in conn.execute("PRAGMA table_info(notebook_entries)")
+        ):
+            return
+        conn.execute(
+            "ALTER TABLE notebook_entries ADD COLUMN error_causes_json TEXT NOT NULL DEFAULT '[]'"
+        )
 
     @staticmethod
     def _migrate_workspace_preferences(conn: sqlite3.Connection) -> int:
@@ -959,6 +978,7 @@ class SQLiteSessionStore:
             if "origin_ref" in info
             else "COALESCE(NULLIF(session_id, ''), 'legacy:' || id)"
         )
+        error_causes = "COALESCE(error_causes_json, '[]')" if "error_causes_json" in info else "'[]'"
 
         conn.commit()
         conn.execute("PRAGMA foreign_keys = OFF")
@@ -1002,6 +1022,7 @@ class SQLiteSessionStore:
                     bookmarked INTEGER DEFAULT 0,
                     followup_session_id TEXT DEFAULT '',
                     ai_judgment TEXT DEFAULT '',
+                    error_causes_json TEXT NOT NULL DEFAULT '[]',
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL,
                     UNIQUE(origin_type, origin_ref, turn_id, question_id)
@@ -1018,7 +1039,7 @@ class SQLiteSessionStore:
                     score_trend, assessment_type, result, mastery_path_id,
                     knowledge_point_id, attempt_count, hints_used, confidence,
                     response_time, quality, is_correct, resolved, bookmarked,
-                    followup_session_id, ai_judgment, created_at, updated_at
+                    followup_session_id, ai_judgment, error_causes_json, created_at, updated_at
                 )
                 SELECT
                     id, NULLIF(session_id, ''), {origin_type}, {origin_ref},
@@ -1029,7 +1050,7 @@ class SQLiteSessionStore:
                     assessment_type, result, mastery_path_id, knowledge_point_id,
                     attempt_count, hints_used, confidence, response_time, quality,
                     is_correct, resolved, bookmarked, followup_session_id,
-                    ai_judgment, created_at, updated_at
+                    ai_judgment, {error_causes}, created_at, updated_at
                 FROM notebook_entries
                 """  # nosec B608 - expressions depend only on inspected schema columns
             )
@@ -3493,6 +3514,8 @@ class SQLiteSessionStore:
             # upsert that only changes ``is_correct``).
             images_value = item.get("user_answer_images")
             images_json = _json_dumps(images_value) if isinstance(images_value, list) else None
+            causes = item.get("error_causes")
+            causes_json = _json_dumps(normalize_error_causes(causes)) if causes is not None else None
             source = str(item.get("source") or "deep_question")
             if source not in ASSESSMENT_SOURCES:
                 source = "deep_question"
@@ -3537,8 +3560,8 @@ class SQLiteSessionStore:
                     assessment_type, result, mastery_path_id, knowledge_point_id,
                     attempt_count, hints_used, confidence, response_time, quality,
                     is_correct, resolved, bookmarked, followup_session_id,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?)
+                    created_at, updated_at, error_causes_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?)
                 ON CONFLICT(origin_type, origin_ref, turn_id, question_id) DO UPDATE SET
                     session_id = excluded.session_id,
                     question = excluded.question,
@@ -3552,6 +3575,7 @@ class SQLiteSessionStore:
                         WHEN ? THEN notebook_entries.user_answer_images_json
                         ELSE excluded.user_answer_images_json
                     END,
+                    error_causes_json = COALESCE(?, notebook_entries.error_causes_json),
                     source = excluded.source,
                     material_id = excluded.material_id,
                     material_title = excluded.material_title,
@@ -3597,7 +3621,9 @@ class SQLiteSessionStore:
                     resolved_on_insert,
                     now,
                     now,
+                    causes_json or "[]",
                     images_json is None,
+                    causes_json,
                 ),
             )
             upserted += 1
@@ -3617,6 +3643,58 @@ class SQLiteSessionStore:
         items: list[dict[str, Any]],
     ) -> int:
         return await self._run(self._upsert_notebook_entries_sync, session_id, items)
+
+    async def record_mistake(self, session_id: str | None, item: dict[str, Any]) -> tuple[int, bool]:
+        """Count a chat mistake once per distinct turn, preserving its source."""
+        from deeptutor.services.practice.storage import record_mistake_in_conn
+
+        session_id, origin_type, origin_ref = self._notebook_origin(session_id, item)
+        turn_id = str(item.get("turn_id") or "").strip()
+        # Re-sending the shortcut for one photographed problem may create a
+        # fresh chat turn. Its host-provided request ID still names that reply.
+        receipt_id = str(item.get("mistake_request_id") or turn_id).strip()
+        key = (origin_type, origin_ref, receipt_id, item["question_id"])
+
+        def record() -> tuple[int, bool]:
+            with self._connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if (
+                    session_id is not None
+                    and conn.execute(
+                        "SELECT 1 FROM sessions WHERE id=? AND deleted_at IS NULL", (session_id,)
+                    ).fetchone()
+                    is None
+                ):
+                    raise ValueError(f"Session not found: {session_id}")
+                if receipt_id:
+                    receipt = conn.execute(
+                        """SELECT entry_id, created FROM practice_mistake_recordings
+                           WHERE origin_type=? AND origin_ref=? AND turn_id=? AND question_id=?""",
+                        key,
+                    ).fetchone()
+                    if receipt:
+                        return receipt["entry_id"], bool(receipt["created"])
+                outcome = record_mistake_in_conn(
+                    conn,
+                    {
+                        **item,
+                        "session_id": session_id,
+                        "origin_type": origin_type,
+                        "origin_ref": origin_ref,
+                        "turn_id": turn_id,
+                    },
+                    time.time(),
+                )
+                if receipt_id:
+                    conn.execute(
+                        """INSERT INTO practice_mistake_recordings
+                           (origin_type, origin_ref, turn_id, question_id, entry_id, created)
+                           VALUES(?, ?, ?, ?, ?, ?)""",
+                        (*key, *outcome),
+                    )
+                return outcome
+
+        return await self._run(record)
 
     def _append_assessment_attempt_sync(
         self,
@@ -4184,6 +4262,7 @@ class SQLiteSessionStore:
             "difficulty": row["difficulty"] or "",
             "user_answer": row["user_answer"] or "",
             "user_answer_images": images,
+            "error_causes": normalize_error_causes(_json_loads(row["error_causes_json"], [])),
             "is_correct": is_correct,
             "source": (row["source"] or "deep_question") if "source" in keys else "deep_question",
             "material_id": (row["material_id"] or "") if "material_id" in keys else "",
@@ -4235,6 +4314,9 @@ class SQLiteSessionStore:
         params: list[Any] = []
 
         conditions.append(_NOT_RECYCLED_ENTRY_SQL.format(entries="n"))
+        if query.error_cause:
+            conditions.append("EXISTS (SELECT 1 FROM json_each(n.error_causes_json) WHERE value=?)")
+            params.append(query.error_cause)
         if query.mistakes_only:
             conditions.append(
                 "EXISTS (SELECT 1 FROM practice_review_state r WHERE r.entry_id = n.id AND r.is_mistake = 1)"
@@ -4390,7 +4472,7 @@ class SQLiteSessionStore:
                 n.correct_answer, n.explanation, n.difficulty,
                 n.user_answer, n.user_answer_images_json, n.source, n.material_id,
                 n.material_title, n.section_id, n.section_title, n.score_trend,
-                n.textbook_section_id,
+                n.textbook_section_id, n.error_causes_json,
                 n.assessment_type, n.result, n.mastery_path_id, n.knowledge_point_id,
                 n.attempt_count, n.hints_used, n.confidence, n.response_time, n.quality,
                 n.is_correct, n.resolved, n.bookmarked,
@@ -4480,6 +4562,7 @@ class SQLiteSessionStore:
         search: str = "",
         uncategorized: bool = False,
         mistakes_only: bool = False,
+        error_cause: str = "",
         sort: str = "recent",
     ) -> dict[str, Any]:
         """List question-bank entries. Every row carries its categories."""
@@ -4488,6 +4571,7 @@ class SQLiteSessionStore:
             QuestionBankQuery(
                 category_id=category_id,
                 mistakes_only=mistakes_only,
+                error_cause=error_cause,
                 uncategorized=uncategorized,
                 bookmarked=bookmarked,
                 is_correct=is_correct,
@@ -4738,6 +4822,7 @@ class SQLiteSessionStore:
             "user_answer",
             "is_correct",
             "ai_judgment",
+            "error_causes",
             "resolved",
             "textbook_section_id",
         }
@@ -4752,6 +4837,8 @@ class SQLiteSessionStore:
             fields["is_correct"] = 1 if fields["is_correct"] else 0
         if "resolved" in fields:
             fields["resolved"] = 1 if fields["resolved"] else 0
+        if "error_causes" in fields:
+            fields["error_causes_json"] = _json_dumps(normalize_error_causes(fields.pop("error_causes")))
         set_clause = ", ".join(f"{k} = ?" for k in fields)
         values = list(fields.values()) + [entry_id]
         with self._connect() as conn:

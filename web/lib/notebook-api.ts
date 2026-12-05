@@ -201,6 +201,16 @@ export interface NotebookAnswerImage {
   mime_type: string;
 }
 
+export const ERROR_CAUSE_LABELS = {
+  careless_reading: "Misread Question",
+  concept_confusion: "Concept Confusion",
+  strategy_stuck: "Strategy Blocked",
+  formula_misuse: "Formula Misuse",
+  calculation_slip: "Calculation Slip",
+  incomplete_cases: "Incomplete Cases",
+} as const;
+export type ErrorCause = keyof typeof ERROR_CAUSE_LABELS;
+
 export interface NotebookEntry {
   id: number;
   session_id: string;
@@ -218,6 +228,7 @@ export interface NotebookEntry {
   difficulty: string;
   user_answer: string;
   user_answer_images?: NotebookAnswerImage[];
+  error_causes?: ErrorCause[];
   source: AssessmentSource;
   material_id: string;
   material_title: string;
@@ -265,6 +276,7 @@ export type AssessmentSource =
   | "mastery_path"
   | "immersive_reading"
   | "book"
+  | "chat"
   | "partner_chat"
   | "import";
 
@@ -291,6 +303,7 @@ export interface QuestionPdfSource {
   page: number;
   end_page?: number;
   number: string;
+  source_kind?: "pdf" | "photo";
 }
 
 export interface TextbookSection {
@@ -353,6 +366,7 @@ async function expectJson<T>(response: Response): Promise<T> {
 // ── Entries ──────────────────────────────────────────────────────
 
 export interface NotebookEntryFilter {
+  error_cause?: ErrorCause;
   mistakes_only?: boolean;
   category_id?: number;
   /** Only entries in no category at all — the triage inbox. */
@@ -384,6 +398,7 @@ export async function listNotebookEntries(
 ): Promise<NotebookEntryListResponse> {
   const params = new URLSearchParams();
   if (filter.mistakes_only) params.set("mistakes_only", "true");
+  if (filter.error_cause) params.set("error_cause", filter.error_cause);
   if (filter.category_id !== undefined)
     params.set("category_id", String(filter.category_id));
   if (filter.uncategorized) params.set("uncategorized", "true");
@@ -480,6 +495,7 @@ export async function updateNotebookEntry(
     bookmarked?: boolean;
     followup_session_id?: string;
     ai_judgment?: string;
+    error_causes?: ErrorCause[];
     resolved?: boolean;
     textbook_section_id?: string;
   },
@@ -523,6 +539,8 @@ export async function upsertNotebookEntry(data: {
    * leave any stored images untouched; pass an empty array to clear them.
    */
   user_answer_images?: NotebookAnswerImageUpload[];
+  error_causes?: ErrorCause[];
+  ai_judgment?: string;
   is_correct?: boolean;
   source?: AssessmentSource;
   material_id?: string;

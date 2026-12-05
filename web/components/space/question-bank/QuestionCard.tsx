@@ -17,12 +17,14 @@ import {
   X,
 } from "lucide-react";
 import type { NotebookCategory, NotebookEntry, TextbookCatalog } from "@/lib/notebook-api";
-import { pdfImportSourceUrl } from "@/lib/question-bank-pdf-api";
+import { questionImportSourceUrl } from "@/lib/question-bank-pdf-api";
 import { optionIsAnswer, questionResult, questionResultBadge } from "@/lib/question-bank-answers";
 import { bookRoute, masterySessionRoute } from "@/lib/learning-routes";
 import { setPendingPrompt } from "@/lib/pending-prompt";
 import { scopedUrl } from "@/lib/workspace-scope";
 import CategoryMenu from "./CategoryMenu";
+import { ERROR_CAUSE_LABELS } from "@/lib/notebook-api";
+import { NotebookAnswerImages } from "./NotebookAnswerImages";
 import { hasOriginalPdfQuestion, practiceMarkdown } from "@/lib/practice-content";
 import Tooltip from "@/shared/ui/Tooltip";
 import { findTextbookSection, TextbookSectionPicker } from "./BankCurriculum";
@@ -40,6 +42,7 @@ const SOURCE_LABELS: Record<NotebookEntry["source"], string> = {
   immersive_reading: "Immersive Reading",
   book: "Book",
   partner_chat: "Partner Chat",
+  chat: "Chat",
   import: "Imported",
 };
 
@@ -233,6 +236,11 @@ export default function QuestionCard({
             >
               {t(badge.label)}
             </span>
+            {entry.error_causes?.map(cause => (
+              <span key={cause} className="rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-800 dark:text-amber-300">
+                {t(ERROR_CAUSE_LABELS[cause])}
+              </span>
+            ))}
             {entry.difficulty && (
               <span
                 className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium uppercase ${
@@ -442,6 +450,11 @@ export default function QuestionCard({
             </div>
           )}
 
+          {hasOptions && !originalPdf && showReviewState && entry.user_answer && (
+            <AnswerBlock label={t("Your Answer")} body={entry.user_answer} tone="neutral" isCode={isCode} />
+          )}
+          <NotebookAnswerImages images={entry.user_answer_images} />
+          {entry.ai_judgment && <AnswerBlock label={t("Mistake diagnosis")} body={entry.ai_judgment} tone="neutral" isCode={false} />}
           {entry.explanation && (!originalPdf || answersVisible) && (
             <div className="rounded-lg border border-blue-200/60 bg-blue-50/30 px-3 py-2 dark:border-blue-900/40 dark:bg-blue-950/15">
               <div className="mb-1 text-[10.5px] font-medium uppercase tracking-wide text-blue-600 dark:text-blue-400">
@@ -551,14 +564,14 @@ export default function QuestionCard({
             {entry.pdf_sources?.map(source => (
               <a
                 key={`${source.document_id}:${source.page}:${source.number}`}
-                href={`${pdfImportSourceUrl(source.document_id)}#page=${source.page}`}
+                href={questionImportSourceUrl(source)}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border px-2 py-0.5 text-primary hover:bg-muted"
               >
                 <ExternalLink size={10} className="shrink-0" />
                 <span className="max-w-[15rem] truncate">{source.filename}</span>
-                {t("PDF p. {{page}}", { page: source.page })}
+                {t(source.source_kind === "photo" ? "Photo {{page}}" : "PDF p. {{page}}", { page: source.page })}
                 {source.number && ` · ${t("No. {{number}}", { number: source.number })}`}
               </a>
             ))}

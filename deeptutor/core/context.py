@@ -37,6 +37,8 @@ class Attachment:
     # Id of the message the attachment originally arrived with; empty for
     # current-turn uploads.
     source_message_id: str = ""
+    # Only the immediately preceding user upload is eligible for notebook archiving.
+    previous_user_turn: bool = False
 
 
 @dataclass(frozen=True, slots=True)

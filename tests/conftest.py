@@ -309,3 +309,9 @@ def _isolate_usage_ledger(monkeypatch, tmp_path):
     from deeptutor.services.llm import usage_ledger
 
     monkeypatch.setattr(usage_ledger, "ledger_path", lambda: tmp_path / "usage.sqlite3")
+
+
+@pytest.fixture(autouse=True)
+def _use_bundled_local_ocr(monkeypatch):
+    """Never depend on a developer's running Ollama OCR model during tests."""
+    monkeypatch.setenv("DEEPTUTOR_LOCAL_OCR_ENGINE", "rapidocr")

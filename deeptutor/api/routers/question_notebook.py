@@ -14,7 +14,13 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
-from deeptutor.core.assessment import AssessmentResult, AssessmentSource, QuestionOriginType
+from deeptutor.core.assessment import (
+    AssessmentResult,
+    AssessmentSource,
+    ErrorCause,
+    QuestionOriginType,
+)
+from deeptutor.services.practice.answer_images import image_storage_owner
 from deeptutor.services.practice.curriculum import (
     QuestionBankCatalog,
     get_question_bank_catalog,
@@ -58,6 +64,7 @@ class PdfSourceItem(BaseModel):
     page: int
     end_page: int
     number: str
+    source_kind: Literal["pdf", "photo"] = "pdf"
 
 
 class NotebookEntryItem(BaseModel):
@@ -76,6 +83,7 @@ class NotebookEntryItem(BaseModel):
     difficulty: str = ""
     user_answer: str = ""
     user_answer_images: list[AnswerImageItem] = []
+    error_causes: list[ErrorCause] = Field(default_factory=list)
     source: AssessmentSource = "deep_question"
     material_id: str = ""
     material_title: str = ""
@@ -113,6 +121,7 @@ class EntryUpdateRequest(BaseModel):
     bookmarked: bool | None = None
     followup_session_id: str | None = None
     ai_judgment: str | None = None
+    error_causes: list[ErrorCause] | None = None
     resolved: bool | None = None
     textbook_section_id: str | None = Field(default=None, max_length=80)
 
@@ -190,6 +199,7 @@ class UpsertEntryRequest(BaseModel):
     # ``None`` means "don't touch any previously-stored images on update";
     # an empty list explicitly clears them.
     user_answer_images: list[AnswerImageUpload] | None = None
+    error_causes: list[ErrorCause] | None = None
     source: AssessmentSource = "deep_question"
     material_id: str = ""
     material_title: str = ""
@@ -335,7 +345,7 @@ async def upsert_single_entry(payload: UpsertEntryRequest):
         for image in existing.get("user_answer_images") or []:
             image_id = str(image.get("id") or "")
             if image_id and image_id not in retained:
-                await attachment_store.delete_attachment(old_owner, image_id)
+                await attachment_store.delete_attachment(image_storage_owner(image, old_owner), image_id)
     return entry
 
 
@@ -348,6 +358,7 @@ def list_curriculum() -> QuestionBankCatalog:
 async def list_entries(
     category_id: int | None = Query(default=None),
     mistakes_only: bool = Query(default=False),
+    error_cause: ErrorCause | Literal[""] = Query(default=""),
     uncategorized: bool = Query(
         default=False,
         description="Only entries filed under no category — the triage inbox. "
@@ -383,6 +394,7 @@ async def list_entries(
     listing = await store.list_notebook_entries(
         category_id=category_id,
         mistakes_only=mistakes_only,
+        error_cause=error_cause,
         uncategorized=uncategorized,
         bookmarked=bookmarked,
         is_correct=is_correct,
@@ -491,7 +503,7 @@ async def delete_entry(entry_id: int):
     for image in entry.get("user_answer_images") or []:
         image_id = str(image.get("id") or "")
         if image_id:
-            await attachment_store.delete_attachment(owner_id, image_id)
+            await attachment_store.delete_attachment(image_storage_owner(image, owner_id), image_id)
     return {"deleted": True, "id": entry_id}
 
 

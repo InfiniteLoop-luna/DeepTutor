@@ -296,3 +296,99 @@ async def test_partner_turns_mount_the_bank_even_when_it_is_empty(
 async def test_ensure_notebook_session_is_idempotent(store: SQLiteSessionStore) -> None:
     assert await store.ensure_notebook_session("partner-notebook:p1:admin", "T (Partner)") is True
     assert await store.ensure_notebook_session("partner-notebook:p1:admin", "T (Partner)") is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("capability", ["chat", "deep_solve"])
+async def test_first_chat_photo_records_under_its_session_and_enrolls_review(
+    store, tmp_path, monkeypatch, capability
+):
+    import base64
+
+    from deeptutor.agents.chat.agentic_pipeline import AgenticChatPipeline
+    from deeptutor.core.context import Attachment, TurnRuntimeContext, UnifiedContext, WorkspaceRuntimeContext
+    from deeptutor.runtime.registry.tool_registry import ToolRegistry
+    from deeptutor.services.storage import LocalDiskAttachmentStore
+    from deeptutor.tools.builtin import QuestionBankTool
+
+    photo_store = LocalDiskAttachmentStore(tmp_path / "photos")
+    monkeypatch.setattr("deeptutor.services.practice.answer_images.get_attachment_store", lambda: photo_store)
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: store)
+    session = await store.create_session(title="Algebra")
+    pipeline = AgenticChatPipeline.__new__(AgenticChatPipeline)
+    pipeline.registry = ToolRegistry()
+    pipeline.registry.register(QuestionBankTool())
+    image = Attachment(type="image", filename="work.png", base64=base64.b64encode(b"work").decode())
+    old = Attachment(type="image", filename="previous.png", historical=True, previous_user_turn=True)
+    context = UnifiedContext(
+        session_id=session["id"], active_capability=capability, attachments=[old, image],
+        runtime=TurnRuntimeContext(turn_id="t1", workspace=WorkspaceRuntimeContext()),
+        metadata={"solve_mode": capability == "deep_solve"},
+    )
+    assert not store.has_question_bank_entries()
+    assert "question_bank" in pipeline._compose_enabled_tools(context)
+    context.allowed_builtin_tools = []
+    assert "question_bank" not in pipeline._compose_enabled_tools(context)
+    context.allowed_builtin_tools = None
+    kwargs = pipeline._augment_tool_kwargs(
+        "question_bank",
+        {"action": "record", "question": "2+2?", "options": {"A": "3", "B": "4"},
+         "user_answer": "A", "correct_answer": "B", "ai_judgment": "Added only once.",
+         "difficulty": "easy", "error_causes": ["calculation_slip"]},
+        context,
+    )
+    assert kwargs["_turn_images"] == [image]
+    result = await QuestionBankTool().execute(**kwargs)
+    assert result.success, result.content
+    summary = result.metadata["question_bank"]
+    entry = await store.get_notebook_entry(summary["entry_id"])
+    assert entry["origin_type"] == "conversation" and entry["origin_ref"] == session["id"]
+    assert entry["source"] == "chat" and entry["turn_id"] == "t1"
+    assert entry["error_causes"] == ["calculation_slip"]
+    assert entry["difficulty"] == "easy" and entry["ai_judgment"] == "Added only once."
+    assert entry["options"] == {"A": "3", "B": "4"}
+    assert len(entry["user_answer_images"]) == 1
+    saved = entry["user_answer_images"][0]
+    assert photo_store.resolve_path(
+        session_id="question-notebook-images", attachment_id=saved["id"], filename=saved["filename"]
+    ).read_bytes() == b"work"
+    with store._connect() as conn:
+        review = conn.execute("SELECT * FROM practice_review_state WHERE entry_id=?", (entry["id"],)).fetchone()
+    assert review["is_mistake"] == 1 and review["due_at"] == pytest.approx(entry["created_at"] + 86400, abs=1, rel=0)
+    context.attachments = [old, Attachment(type="image", historical=True)]
+    assert pipeline._augment_tool_kwargs("question_bank", {}, context)["_turn_images"] == [old]
+    other = await QuestionBankTool().execute(**{**kwargs, "question": "3+3?", "attach_turn_images": False})
+    assert other.success
+    assert not (await store.get_notebook_entry(other.metadata["question_bank"]["entry_id"]))["user_answer_images"]
+
+
+@pytest.mark.asyncio
+async def test_photo_shortcut_replay_counts_one_mistake_and_keeps_the_recording_turn(store, monkeypatch):
+    from deeptutor.agents.chat.agentic_pipeline import AgenticChatPipeline
+    from deeptutor.core.context import TurnRuntimeContext, UnifiedContext, WorkspaceRuntimeContext
+    from deeptutor.runtime.registry.tool_registry import ToolRegistry
+    from deeptutor.tools.builtin import QuestionBankTool
+
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: store)
+    session_id = (await store.create_session(title="Photo session"))["id"]
+    pipeline = AgenticChatPipeline.__new__(AgenticChatPipeline)
+    pipeline.registry = ToolRegistry()
+    pipeline.registry.register(QuestionBankTool())
+    context = UnifiedContext(
+        session_id=session_id,
+        config_overrides={"archive_photo_reply": "original-explanation"},
+        runtime=TurnRuntimeContext(turn_id="first-save", workspace=WorkspaceRuntimeContext()),
+    )
+    parameters = pipeline._build_llm_tool_schemas(["question_bank"], context)[0]["function"]["parameters"]
+    assert parameters["properties"]["action"]["enum"] == ["record"]
+    assert "question" in parameters["required"]
+    for turn_id in ["first-save", "retry-save"]:
+        context.runtime.turn_id = turn_id
+        kwargs = pipeline._augment_tool_kwargs(
+            "question_bank", {"action": "overview", "question": "2+2?", "is_correct": True}, context
+        )
+        result = await QuestionBankTool().execute(**kwargs)
+        assert result.success, result.content
+    entry = await store.get_notebook_entry(result.metadata["question_bank"]["entry_id"])
+    assert entry["origin_ref"] == session_id and entry["turn_id"] == "first-save"
+    assert entry["attempt_count"] == 1 and not entry["is_correct"]

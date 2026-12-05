@@ -2384,6 +2384,20 @@ export default function ChatWorkspace() {
     regenerateLastMessage();
   }, [regenerateLastMessage]);
 
+  const archiveMistake = useCallback((
+    question: string, explanation: string, images: MessageAttachment[], replyId: string,
+  ) => {
+    if (state.isStreaming) return;
+    const quote = quoteAttachment(`${question}\n\n${explanation}`);
+    if (!quote) return;
+    sendMessage(
+      t("Save this photographed problem to my mistake notebook with my original answer, the correct solution and the cause of my mistake."),
+      [...images, { type: quote.type, filename: quote.filename, mime_type: quote.mimeType, base64: quote.base64 }],
+      { archive_photo_reply: replyId }, undefined, undefined, { capability: "chat" },
+    );
+    shouldAutoScrollRef.current = true;
+  }, [sendMessage, state.isStreaming, t]);
+
   const handleResendMessage = useCallback(() => {
     resendLastMessage();
   }, [resendLastMessage]);
@@ -2836,6 +2850,7 @@ export default function ChatWorkspace() {
                         language={state.language}
                         onCopyAssistantMessage={copyAssistantMessage}
                         onRegenerateMessage={handleRegenerateMessage}
+                        onArchiveMistake={capabilities.some(cap => cap.value === "deep_question") ? archiveMistake : undefined}
                         canResendLastTurn={state.lastTurnFailed}
                         onResendLastTurn={handleResendMessage}
                         onRetryTurn={handleRetryTurn}

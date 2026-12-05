@@ -21,6 +21,7 @@ import {
   type QuestionBankStats,
   type QuestionBankMaterial,
   type AssessmentSource,
+  type ErrorCause,
   type ScoreTrend,
   type TextbookCatalog,
 } from "@/lib/notebook-api";
@@ -52,6 +53,7 @@ export interface ReviewFilters {
   textbookNode?: string;
   questionType?: string;
   difficulty?: string;
+  errorCause?: ErrorCause | "";
   pdfSourceId?: string;
   reviewStatus?: "wrong" | "unresolved" | "bookmarked" | "";
 }
@@ -84,6 +86,7 @@ export function buildQuestionBankFilter(
     textbook_unassigned: filters.textbookNode === "unassigned" || undefined,
     question_type: filters.questionType || undefined,
     difficulty: filters.difficulty || undefined,
+    error_cause: filters.errorCause || undefined,
     pdf_source_id: filters.pdfSourceId || undefined,
     search: search || undefined,
     sort,

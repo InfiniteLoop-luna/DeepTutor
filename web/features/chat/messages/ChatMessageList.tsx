@@ -192,6 +192,15 @@ interface NotebookReferenceGroup {
   count: number;
 }
 
+function recordedMistake(message: ChatMessageItem): boolean {
+  return Boolean(message.events?.some((event) => {
+    const tool = event.metadata?.tool_metadata as
+      { question_bank?: { question_id?: string; is_correct?: boolean } } | undefined;
+    const record = tool?.question_bank;
+    return event.type === "tool_result" && Boolean(record?.question_id) && !record?.is_correct;
+  }));
+}
+
 const MODE_BADGE_LABELS: Record<string, string> = {
   chat: "Chat",
   ask_questions: "Ask Questions",
@@ -1955,6 +1964,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   language,
   onCopyAssistantMessage,
   onRegenerateMessage,
+  onArchiveMistake,
   canResendLastTurn = false,
   onResendLastTurn,
   onRetryTurn,
@@ -1989,6 +1999,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   language?: string;
   onCopyAssistantMessage: CopyHandler;
   onRegenerateMessage: () => void;
+  onArchiveMistake?: (question: string, explanation: string, images: MessageAttachment[], replyId: string) => void;
   /** True when the last turn failed (not cancelled) and streaming has
    *  stopped. Drives the Resend affordance on the trailing assistant. */
   canResendLastTurn?: boolean;
@@ -2238,6 +2249,15 @@ export const ChatMessageList = memo(function ChatMessageList({
       });
   }, [visibleMessages, deepResearchMergeMap]);
 
+  const archivedReplies = useMemo(() => {
+    const completed = new Set<string>();
+    for (const { msg, pairedUserMessage } of messageRows) {
+      const replyId = pairedUserMessage?.requestSnapshot?.config?.archive_photo_reply;
+      if (typeof replyId === "string" && recordedMistake(msg)) completed.add(replyId);
+    }
+    return completed;
+  }, [messageRows]);
+
   const usageByRow = useMemo(() => {
     const totals = cumulativeMessageUsage(messageRows.map(row => row.msg));
     return new Map(messageRows.map((row, index) => [row.originalIndex, totals[index]]));
@@ -2404,6 +2424,17 @@ export const ChatMessageList = memo(function ChatMessageList({
             : null;
         const showDelete = deletableTurnUserId != null;
 
+        const photoQuestion = pairedUserMessage;
+        const questionImages = photoQuestion?.attachments?.filter(
+          (attachment) => attachment.type === "image" && (attachment.url || attachment.base64),
+        ) ?? [];
+        const replyId = msg.trace?.turn_id || turnAnchorKey(msg, i);
+        const showArchive = onArchiveMistake && showActions && photoQuestion &&
+          (!photoQuestion.capability || ["chat", "deep_solve"].includes(photoQuestion.capability)) &&
+          questionImages.length > 0 && !terminalError && !stopped &&
+          !photoQuestion.requestSnapshot?.config?.archive_photo_reply &&
+          !recordedMistake(msg) && !archivedReplies.has(replyId);
+
         const costSummary = msgDone ? messageUsage(msg.events) : null;
 
         return (
@@ -2518,6 +2549,14 @@ export const ChatMessageList = memo(function ChatMessageList({
                           </select>
                         )}
                       </>
+                    )}
+                    {showArchive && (
+                      <RoughActionButton
+                        icon={BookMarked}
+                        label={t("Save to mistake notebook")}
+                        disabled={isStreaming}
+                        onClick={() => onArchiveMistake(photoQuestion.content, msg.content, questionImages, replyId)}
+                      />
                     )}
                     {/* One way to try a turn again. Where the surface can
                         take the turn back into its composer, Retry does that

@@ -7321,6 +7321,23 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/question-notebook/practice/pdf-imports/{source_id}/crop/{page}/{x0}/{y0}/{x1}/{y1}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Read Pdf Crop */
+    readonly get: operations["read_pdf_crop_api_question_notebook_practice_pdf_imports__source_id__crop__page___x0___y0___x1___y1__get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/question-notebook/practice/pdf-imports/{source_id}/excerpt/{page}/{top}/{bottom}": {
     readonly parameters: {
       readonly query?: never;
@@ -7332,6 +7349,40 @@ export interface paths {
     readonly get: operations["read_pdf_excerpt_api_question_notebook_practice_pdf_imports__source_id__excerpt__page___top___bottom__get"];
     readonly put?: never;
     readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/pdf-imports/{source_id}/photo/{page}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Read Photo Source */
+    readonly get: operations["read_photo_source_api_question_notebook_practice_pdf_imports__source_id__photo__page__get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/pdf-imports/{source_id}/questions/{question_id}/solve": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Solve Review Question */
+    readonly post: operations["solve_review_question_api_question_notebook_practice_pdf_imports__source_id__questions__question_id__solve_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -7383,6 +7434,23 @@ export interface paths {
     readonly get: operations["read_pdf_source_api_question_notebook_practice_pdf_imports__source_id__source_get"];
     readonly put?: never;
     readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/pdf-imports/photos": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Upload Photos */
+    readonly post: operations["upload_photos_api_question_notebook_practice_pdf_imports_photos_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -13243,8 +13311,47 @@ export interface components {
     };
     /** Body_upload_pdf_api_question_notebook_practice_pdf_imports_post */
     readonly Body_upload_pdf_api_question_notebook_practice_pdf_imports_post: {
+      /**
+       * Auto Solve
+       * @default true
+       */
+      readonly auto_solve: boolean;
       /** File */
       readonly file: string;
+      /**
+       * Filter Mode
+       * @default by_marks
+       * @enum {string}
+       */
+      readonly filter_mode: "by_marks" | "all_as_mistakes";
+      /**
+       * Target
+       * @default bank
+       * @enum {string}
+       */
+      readonly target: "bank" | "mistakes";
+    };
+    /** Body_upload_photos_api_question_notebook_practice_pdf_imports_photos_post */
+    readonly Body_upload_photos_api_question_notebook_practice_pdf_imports_photos_post: {
+      /**
+       * Auto Solve
+       * @default true
+       */
+      readonly auto_solve: boolean;
+      /** Files */
+      readonly files: readonly string[];
+      /**
+       * Filter Mode
+       * @default by_marks
+       * @enum {string}
+       */
+      readonly filter_mode: "by_marks" | "all_as_mistakes";
+      /**
+       * Target
+       * @default bank
+       * @enum {string}
+       */
+      readonly target: "bank" | "mistakes";
     };
     /** BookEdit */
     readonly BookEdit: {
@@ -14804,6 +14911,19 @@ export interface components {
     /** DraftQuestion */
     readonly DraftQuestion: {
       /**
+       * Ai Judgment
+       * @default
+       */
+      readonly ai_judgment: string;
+      /** Answer Crop */
+      readonly answer_crop?: readonly [number, number, number, number] | null;
+      /**
+       * Answer Source
+       * @default
+       * @enum {string}
+       */
+      readonly answer_source: "photo" | "ai" | "";
+      /**
        * Approved
        * @default false
        */
@@ -14820,13 +14940,36 @@ export interface components {
       readonly difficulty: string;
       /** End Page */
       readonly end_page: number;
+      /** Error Causes */
+      readonly error_causes?: readonly (
+        | "careless_reading"
+        | "concept_confusion"
+        | "strategy_stuck"
+        | "formula_misuse"
+        | "calculation_slip"
+        | "incomplete_cases"
+      )[];
       /**
        * Explanation
        * @default
        */
       readonly explanation: string;
+      /**
+       * Explanation Source
+       * @default
+       * @enum {string}
+       */
+      readonly explanation_source: "photo" | "ai" | "";
+      /** Figure Crop */
+      readonly figure_crop?: readonly [number, number, number, number] | null;
       /** Id */
       readonly id: string;
+      /**
+       * Mark Status
+       * @default unmarked
+       * @enum {string}
+       */
+      readonly mark_status: "wrong" | "partial" | "correct" | "unmarked";
       /**
        * Number
        * @default
@@ -14861,6 +15004,11 @@ export interface components {
        * @default
        */
       readonly textbook_section_id: string;
+      /**
+       * User Answer
+       * @default
+       */
+      readonly user_answer: string;
     };
     /** DuplicateCheckRequest */
     readonly DuplicateCheckRequest: {
@@ -14948,6 +15096,17 @@ export interface components {
       readonly ai_judgment?: string | null;
       /** Bookmarked */
       readonly bookmarked?: boolean | null;
+      /** Error Causes */
+      readonly error_causes?:
+        | readonly (
+            | "careless_reading"
+            | "concept_confusion"
+            | "strategy_stuck"
+            | "formula_misuse"
+            | "calculation_slip"
+            | "incomplete_cases"
+          )[]
+        | null;
       /** Followup Session Id */
       readonly followup_session_id?: string | null;
       /** Resolved */
@@ -16440,6 +16599,17 @@ export interface components {
        */
       readonly model_version: "pipeline" | "vlm";
     };
+    /** MistakeImportResult */
+    readonly MistakeImportResult: {
+      /** Duplicates */
+      readonly duplicates: number;
+      /** Imported */
+      readonly imported: number;
+      /** Total */
+      readonly total: number;
+      /** Updated Mistakes */
+      readonly updated_mistakes: number;
+    };
     /** ModelCapabilitiesQuery */
     readonly ModelCapabilitiesQuery: {
       /**
@@ -16669,6 +16839,15 @@ export interface components {
        * @default
        */
       readonly difficulty: string;
+      /** Error Causes */
+      readonly error_causes?: readonly (
+        | "careless_reading"
+        | "concept_confusion"
+        | "strategy_stuck"
+        | "formula_misuse"
+        | "calculation_slip"
+        | "incomplete_cases"
+      )[];
       /**
        * Explanation
        * @default
@@ -16799,6 +16978,7 @@ export interface components {
         | "mastery_path"
         | "immersive_reading"
         | "book"
+        | "chat"
         | "partner_chat"
         | "import";
       /**
@@ -17070,6 +17250,16 @@ export interface components {
     };
     /** PdfImportDetail */
     readonly PdfImportDetail: {
+      /**
+       * Analysis Pending
+       * @default false
+       */
+      readonly analysis_pending: boolean;
+      /**
+       * Auto Solve
+       * @default true
+       */
+      readonly auto_solve: boolean;
       /** Category */
       readonly category: string | null;
       /** Created At */
@@ -17078,6 +17268,12 @@ export interface components {
       readonly deleted_at?: number | null;
       /** Filename */
       readonly filename: string;
+      /**
+       * Filter Mode
+       * @default by_marks
+       * @enum {string}
+       */
+      readonly filter_mode: "by_marks" | "all_as_mistakes";
       /** Id */
       readonly id: string;
       /** Page Count */
@@ -17087,26 +17283,63 @@ export interface components {
        * @default 0
        */
       readonly pending_count: number;
+      /** Photo Filenames */
+      readonly photo_filenames?: readonly string[];
       /** Questions */
       readonly questions: readonly components["schemas"]["ReviewedQuestion"][];
-      readonly result: components["schemas"]["ImportResult"] | null;
+      /** Result */
+      readonly result:
+        | components["schemas"]["MistakeImportResult"]
+        | components["schemas"]["ImportResult"]
+        | null;
       /** Revision */
       readonly revision: number;
+      /**
+       * Source Kind
+       * @default pdf
+       * @enum {string}
+       */
+      readonly source_kind: "pdf" | "photo";
       /**
        * Status
        * @enum {string}
        */
-      readonly status: "processing" | "draft" | "imported";
+      readonly status: "processing" | "needs_vision" | "draft" | "imported";
+      /**
+       * Target
+       * @default bank
+       * @enum {string}
+       */
+      readonly target: "bank" | "mistakes";
       /** Warnings */
       readonly warnings: readonly string[];
     };
     /** PdfImportRetry */
     readonly PdfImportRetry: {
+      /** Auto Solve */
+      readonly auto_solve?: boolean | null;
+      /** Filter Mode */
+      readonly filter_mode?: ("by_marks" | "all_as_mistakes") | null;
       /** Revision */
       readonly revision: number;
+      /**
+       * Use Ocr Fallback
+       * @default false
+       */
+      readonly use_ocr_fallback: boolean;
     };
     /** PdfImportSummary */
     readonly PdfImportSummary: {
+      /**
+       * Analysis Pending
+       * @default false
+       */
+      readonly analysis_pending: boolean;
+      /**
+       * Auto Solve
+       * @default true
+       */
+      readonly auto_solve: boolean;
       /** Category */
       readonly category: string | null;
       /** Created At */
@@ -17115,6 +17348,12 @@ export interface components {
       readonly deleted_at?: number | null;
       /** Filename */
       readonly filename: string;
+      /**
+       * Filter Mode
+       * @default by_marks
+       * @enum {string}
+       */
+      readonly filter_mode: "by_marks" | "all_as_mistakes";
       /** Id */
       readonly id: string;
       /** Page Count */
@@ -17124,14 +17363,32 @@ export interface components {
        * @default 0
        */
       readonly pending_count: number;
-      readonly result: components["schemas"]["ImportResult"] | null;
+      /** Photo Filenames */
+      readonly photo_filenames?: readonly string[];
+      /** Result */
+      readonly result:
+        | components["schemas"]["MistakeImportResult"]
+        | components["schemas"]["ImportResult"]
+        | null;
       /** Revision */
       readonly revision: number;
+      /**
+       * Source Kind
+       * @default pdf
+       * @enum {string}
+       */
+      readonly source_kind: "pdf" | "photo";
       /**
        * Status
        * @enum {string}
        */
-      readonly status: "processing" | "draft" | "imported";
+      readonly status: "processing" | "needs_vision" | "draft" | "imported";
+      /**
+       * Target
+       * @default bank
+       * @enum {string}
+       */
+      readonly target: "bank" | "mistakes";
       /** Warnings */
       readonly warnings: readonly string[];
     };
@@ -17154,6 +17411,12 @@ export interface components {
       readonly number: string;
       /** Page */
       readonly page: number;
+      /**
+       * Source Kind
+       * @default pdf
+       * @enum {string}
+       */
+      readonly source_kind: "pdf" | "photo";
     };
     /** PositionInfo */
     readonly PositionInfo: {
@@ -17899,6 +18162,19 @@ export interface components {
     /** ReviewedQuestion */
     readonly ReviewedQuestion: {
       /**
+       * Ai Judgment
+       * @default
+       */
+      readonly ai_judgment: string;
+      /** Answer Crop */
+      readonly answer_crop?: readonly [number, number, number, number] | null;
+      /**
+       * Answer Source
+       * @default
+       * @enum {string}
+       */
+      readonly answer_source: "photo" | "ai" | "";
+      /**
        * Approved
        * @default false
        */
@@ -17917,13 +18193,36 @@ export interface components {
       readonly end_page: number;
       /** Entry Id */
       readonly entry_id: number | null;
+      /** Error Causes */
+      readonly error_causes?: readonly (
+        | "careless_reading"
+        | "concept_confusion"
+        | "strategy_stuck"
+        | "formula_misuse"
+        | "calculation_slip"
+        | "incomplete_cases"
+      )[];
       /**
        * Explanation
        * @default
        */
       readonly explanation: string;
+      /**
+       * Explanation Source
+       * @default
+       * @enum {string}
+       */
+      readonly explanation_source: "photo" | "ai" | "";
+      /** Figure Crop */
+      readonly figure_crop?: readonly [number, number, number, number] | null;
       /** Id */
       readonly id: string;
+      /**
+       * Mark Status
+       * @default unmarked
+       * @enum {string}
+       */
+      readonly mark_status: "wrong" | "partial" | "correct" | "unmarked";
       /**
        * Number
        * @default
@@ -17955,7 +18254,7 @@ export interface components {
        * Status
        * @enum {string}
        */
-      readonly status: "pending" | "imported" | "duplicate";
+      readonly status: "pending" | "imported" | "updated_mistake" | "duplicate";
       /** Tags */
       readonly tags?: readonly string[];
       /**
@@ -17963,6 +18262,11 @@ export interface components {
        * @default
        */
       readonly textbook_section_id: string;
+      /**
+       * User Answer
+       * @default
+       */
+      readonly user_answer: string;
     };
     /** ReviewPathCount */
     readonly ReviewPathCount: {
@@ -19624,6 +19928,17 @@ export interface components {
        * @default
        */
       readonly difficulty: string;
+      /** Error Causes */
+      readonly error_causes?:
+        | readonly (
+            | "careless_reading"
+            | "concept_confusion"
+            | "strategy_stuck"
+            | "formula_misuse"
+            | "calculation_slip"
+            | "incomplete_cases"
+          )[]
+        | null;
       /**
        * Explanation
        * @default
@@ -19718,6 +20033,7 @@ export interface components {
         | "mastery_path"
         | "immersive_reading"
         | "book"
+        | "chat"
         | "partner_chat"
         | "import";
       /**
@@ -20236,6 +20552,8 @@ export type SchemaBodyUploadNoteAssetApiDocumentsDocIdAssetsPost =
   components["schemas"]["Body_upload_note_asset_api_documents__doc_id__assets_post"];
 export type SchemaBodyUploadPdfApiQuestionNotebookPracticePdfImportsPost =
   components["schemas"]["Body_upload_pdf_api_question_notebook_practice_pdf_imports_post"];
+export type SchemaBodyUploadPhotosApiQuestionNotebookPracticePdfImportsPhotosPost =
+  components["schemas"]["Body_upload_photos_api_question_notebook_practice_pdf_imports_photos_post"];
 export type SchemaBookEdit = components["schemas"]["BookEdit"];
 export type SchemaBookmarkInfo = components["schemas"]["BookmarkInfo"];
 export type SchemaBookmarkList = components["schemas"]["BookmarkList"];
@@ -20541,6 +20859,8 @@ export type SchemaMinerUModelDownloadPayload =
   components["schemas"]["MinerUModelDownloadPayload"];
 export type SchemaMinerUSettingsUpdate =
   components["schemas"]["MinerUSettingsUpdate"];
+export type SchemaMistakeImportResult =
+  components["schemas"]["MistakeImportResult"];
 export type SchemaModelCapabilitiesQuery =
   components["schemas"]["ModelCapabilitiesQuery"];
 export type SchemaModelUsage = components["schemas"]["ModelUsage"];
@@ -36309,6 +36629,16 @@ export interface operations {
         readonly bookmarked?: boolean | null;
         readonly category_id?: number | null;
         readonly difficulty?: string;
+        readonly error_cause?:
+          | (
+              | "careless_reading"
+              | "concept_confusion"
+              | "strategy_stuck"
+              | "formula_misuse"
+              | "calculation_slip"
+              | "incomplete_cases"
+            )
+          | "";
         readonly is_correct?: boolean | null;
         readonly knowledge_point_id?: string;
         readonly limit?: number;
@@ -36330,6 +36660,7 @@ export interface operations {
               | "mastery_path"
               | "immersive_reading"
               | "book"
+              | "chat"
               | "partner_chat"
               | "import"
             )
@@ -37146,6 +37477,46 @@ export interface operations {
       };
     };
   };
+  readonly read_pdf_crop_api_question_notebook_practice_pdf_imports__source_id__crop__page___x0___y0___x1___y1__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly page: number;
+        readonly source_id: string;
+        readonly x0: number;
+        readonly x1: number;
+        readonly y0: number;
+        readonly y1: number;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "image/png": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly read_pdf_excerpt_api_question_notebook_practice_pdf_imports__source_id__excerpt__page___top___bottom__get: {
     readonly parameters: {
       readonly query?: never;
@@ -37171,6 +37542,82 @@ export interface operations {
         };
         content: {
           readonly "image/png": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly read_photo_source_api_question_notebook_practice_pdf_imports__source_id__photo__page__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly page: number;
+        readonly source_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "image/jpeg": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly solve_review_question_api_question_notebook_practice_pdf_imports__source_id__questions__question_id__solve_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly question_id: string;
+        readonly source_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["DraftQuestion"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["DraftQuestion"];
         };
       };
       /** @description Validation Error */
@@ -37281,6 +37728,43 @@ export interface operations {
           readonly [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly upload_photos_api_question_notebook_practice_pdf_imports_photos_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "multipart/form-data": components["schemas"]["Body_upload_photos_api_question_notebook_practice_pdf_imports_photos_post"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 202: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PdfImportDetail"];
+        };
       };
       /** @description Validation Error */
       readonly 422: {

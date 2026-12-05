@@ -2,10 +2,12 @@
 
 import Markdown from '@/components/common/MarkdownRenderer'
 import { hasOriginalPdfQuestion, practiceMarkdown } from '@/lib/practice-content'
+import { questionImportSourceUrl } from '@/lib/question-bank-pdf-api'
+import { NotebookAnswerImages } from '@/components/space/question-bank/NotebookAnswerImages'
 import { randomUuid } from '@/lib/random-uuid'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft, CheckCircle2, Loader2 } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, ExternalLink, Loader2 } from 'lucide-react'
 import {
   checkPracticeAnswer,
   getPracticeQuestion,
@@ -225,6 +227,7 @@ function PracticeTurn({
     entry?.question_type === 'multi_choice' || entry?.question_type === 'multiple_select'
   const choices = Object.entries(entry?.options || {})
   const originalPdf = hasOriginalPdfQuestion(entry?.question ?? '')
+  const sources = entry?.pdf_sources ?? []
   return (
     <div className="rounded-2xl border border-border bg-card p-5 sm:p-8">
       {error && (
@@ -244,7 +247,7 @@ function PracticeTurn({
       ) : (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span>{entry.material_title || t('Practice')}</span>
+            {!sources.length && <span>{entry.material_title || t('Practice')}</span>}
             {entry.categories?.map(tag => (
               <span key={tag.id} className="rounded-full bg-muted px-2 py-1">
                 {tag.name}
@@ -254,7 +257,7 @@ function PracticeTurn({
           <div className="text-base leading-relaxed">
             <Markdown
               learningTextSize={16}
-              content={practiceMarkdown(entry.question)}
+              content={practiceMarkdown(entry.question, workspaceId)}
               allowHtml={false}
               className="[overflow-wrap:anywhere] [&_pre]:max-w-full [&_pre]:overflow-x-auto"
             />
@@ -352,22 +355,48 @@ function PracticeTurn({
                       ? t('Correct')
                       : t('Needs another try')}
                 </p>
-                <div className="text-sm">
-                  <Markdown
-                    learningTextSize={16}
-                    content={
-                      (entry.correct_answer && practiceMarkdown(entry.correct_answer)) ||
-                      t(
-                        'No reference answer was saved. Use the original source to check your work.'
-                      )
-                    }
-                  />
-                  {entry.explanation && (
-                    <div className="mt-3 border-t border-border pt-3">
-                      <Markdown learningTextSize={16} content={practiceMarkdown(entry.explanation)} />
-                    </div>
-                  )}
+                <div className="grid gap-4 text-sm md:grid-cols-3">
+                  <div>
+                    <h3 className="mb-1 font-medium">{t('This attempt')}</h3>
+                    <Markdown learningTextSize={16} content={answer || '—'} allowHtml={false} />
+                  </div>
+                  <div>
+                    <h3 className="mb-1 font-medium">{t('Previous answer')}</h3>
+                    <Markdown learningTextSize={16} content={entry.user_answer || '—'} allowHtml={false} />
+                    <NotebookAnswerImages images={entry.user_answer_images} workspaceId={workspaceId} />
+                  </div>
+                  <div>
+                    <h3 className="mb-1 font-medium">{t('Reference Answer')}</h3>
+                    <Markdown
+                      learningTextSize={16}
+                      content={
+                        (entry.correct_answer && practiceMarkdown(entry.correct_answer, workspaceId)) ||
+                        t(
+                          'No reference answer was saved. Use the original source to check your work.'
+                        )
+                      }
+                    />
+                    {entry.explanation && (
+                      <div className="mt-3 border-t border-border pt-3">
+                        <Markdown learningTextSize={16} content={practiceMarkdown(entry.explanation, workspaceId)} />
+                      </div>
+                    )}
+                    {entry.ai_judgment && (
+                      <div className="mt-3 border-t border-border pt-3">
+                        <h3 className="mb-1 font-medium">{t('Mistake diagnosis')}</h3>
+                        <Markdown learningTextSize={16} content={entry.ai_judgment} allowHtml={false} />
+                      </div>
+                    )}
+                  </div>
                 </div>
+                {sources.map(source => (
+                  <a key={`${source.document_id}:${source.page}:${source.number}`}
+                    href={questionImportSourceUrl(source, workspaceId)} target="_blank" rel="noreferrer"
+                    className="mr-3 mt-3 inline-flex items-center gap-1 text-xs text-primary hover:underline">
+                    {t(source.source_kind === 'photo' ? 'Open original photo' : 'Open original PDF')} · {source.filename} · {source.page}
+                    <ExternalLink size={12} aria-hidden="true" />
+                  </a>
+                ))}
               </div>
               {correct !== null ? (
                 <div className="flex flex-wrap items-center justify-between gap-4">

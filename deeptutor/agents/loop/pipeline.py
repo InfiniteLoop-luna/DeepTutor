@@ -32,7 +32,7 @@ from deeptutor.agents._shared.tool_composition import (
     ToolMountFlags,
     compose_enabled_tools,
     default_optional_tools,
-    partner_can_record_questions,
+    turn_can_record_questions,
     user_has_mastery_topics,
     user_has_memory,
     user_has_notebooks,
@@ -434,6 +434,12 @@ class AgenticLoopPipeline:
         tool_schemas = (
             self._build_llm_tool_schemas(enabled_tools, context) if use_native_tools else None
         )
+        if context.config_overrides.get("archive_photo_reply"):
+            if not any(s["function"]["name"] == "question_bank" for s in tool_schemas or []):
+                raise ValueError(
+                    "Photo archiving needs a model with access to the question bank tool."
+                )
+            self.initial_tool_choice = "question_bank"
         if tool_schemas is not None and self._tool_view is not None:
             self._tool_view.attach(tool_schemas)
         if tool_schemas:
@@ -826,11 +832,7 @@ class AgenticLoopPipeline:
                 has_book_authoring=has_book_authoring(),
                 has_memory=user_has_memory(),
                 has_notebooks=user_has_notebooks(),
-                # A partner turn mounts the bank even when it is still empty:
-                # the tool's record action must be available to file the FIRST
-                # wrong question the learner owns up to (#1244). Product chat
-                # keeps the entries-exist gate.
-                has_question_bank=user_has_question_bank() or partner_can_record_questions(),
+                has_question_bank=turn_can_record_questions(context) or user_has_question_bank(),
                 has_skills=bool(context.skills_manifest),
                 has_deferred_tools=getattr(self, "_deferred_loader", None) is not None,
                 has_exec=getattr(self, "_exec_enabled", False),
@@ -1163,6 +1165,13 @@ class AgenticLoopPipeline:
                 required = parameters.get("required")
                 if isinstance(required, list):
                     parameters["required"] = [n for n in required if n != "image_base64"]
+            if function.get("name") == "question_bank" and context.config_overrides.get(
+                "archive_photo_reply"
+            ):
+                properties["action"] = {"type": "string", "enum": ["record"]}
+                parameters["required"] = list(
+                    dict.fromkeys([*parameters.get("required", []), "question"])
+                )
             parameters["additionalProperties"] = False
         return schemas
 
@@ -1574,6 +1583,20 @@ class AgenticLoopPipeline:
         elif tool_name == "save_favorite":
             kwargs["conversation_history"] = list(context.conversation_history or [])
             kwargs["current_user_message"] = context.user_message or ""
+        elif tool_name == "question_bank":
+            kwargs["_session_id"] = context.session_id
+            kwargs["_turn_id"] = context.runtime.turn_id or str(context.metadata.get("turn_id") or "")
+            archive_reply = context.config_overrides.get("archive_photo_reply")
+            kwargs["_mistake_request_id"] = f"archive:{archive_reply}" if archive_reply else ""
+            if archive_reply:
+                kwargs["action"] = "record"
+                kwargs["is_correct"] = False
+            current_images = [
+                a for a in context.attachments if a.type == "image" and not a.historical
+            ]
+            kwargs["_turn_images"] = current_images or [
+                a for a in context.attachments if a.type == "image" and a.previous_user_turn
+            ]
         elif tool_name == "geogebra_analysis":
             first_image = next(
                 (

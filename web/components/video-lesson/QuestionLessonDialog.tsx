@@ -14,7 +14,7 @@ import {
   solveQuestionLesson,
   startQuestionLessonNarration,
 } from "@/lib/question-lesson-api";
-import { pdfImportSourceUrl } from "@/lib/question-bank-pdf-api";
+import { questionImportSourceUrl } from "@/lib/question-bank-pdf-api";
 import QuestionLessonReader from "./QuestionLessonReader";
 
 const QuestionLessonPlayer = dynamic(() => import("./QuestionLessonPlayer"), { ssr: false });
@@ -259,7 +259,7 @@ export default function QuestionLessonDialog({
                     disabled={!!busy || !!figure}
                     onChange={event => setUseOriginal(event.target.checked)}
                   />
-                  {t("Use the original PDF page as the figure")}
+                  {t(source.source_kind === "photo" ? "Use the original photo as the figure" : "Use the original PDF page as the figure")}
                 </label>
               )}
               <label className="block text-sm text-muted-foreground">
@@ -312,12 +312,12 @@ export default function QuestionLessonDialog({
         {view?.pdf_sources.map(original => (
           <a
             key={`${original.document_id}:${original.page}:${original.number}`}
-            href={`${pdfImportSourceUrl(original.document_id)}#page=${original.page}`}
+            href={questionImportSourceUrl(original)}
             target="_blank"
             rel="noreferrer"
             className="block w-fit break-words text-xs text-primary hover:underline"
           >
-            {t("PDF p. {{page}}", { page: original.page })} · {original.filename}
+            {t(original.source_kind === "photo" ? "Photo {{page}}" : "PDF p. {{page}}", { page: original.page })} · {original.filename}
           </a>
         ))}
       </div>

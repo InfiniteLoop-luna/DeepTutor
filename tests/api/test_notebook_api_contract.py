@@ -29,6 +29,7 @@ PINNED_SOURCES = {
     "mastery_path",
     "immersive_reading",
     "book",
+    "chat",
     "partner_chat",
     "import",
 }

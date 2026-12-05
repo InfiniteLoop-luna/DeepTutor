@@ -77,8 +77,10 @@ it("keeps Learning Space in its own collection route with imports and no daily r
   expect(api.getPracticeAnalytics).not.toHaveBeenCalled();
   expect(api.getPracticeSummary).toHaveBeenCalledWith();
 
-  fireEvent.click(screen.getByRole("button", { name: "Import questions" }));
+  fireEvent.click(screen.getByRole("button", { name: "Import mistakes" }));
   expect(screen.getByRole("combobox", { name: "Import into" })).toHaveValue("mistakes");
+  expect(screen.getByRole("button", { name: "Upload photos" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Spreadsheet or JSON" }));
   expect(screen.getByLabelText(/Choose a question file/)).toBeVisible();
   fireEvent.click(screen.getByRole("tab", { name: "Question Bank67" }));
   expect(replace).toHaveBeenLastCalledWith(

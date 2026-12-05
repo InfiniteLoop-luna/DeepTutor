@@ -4,10 +4,10 @@ import { useState } from "react";
 import { ChevronDown, Eye, Pencil, Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import MarkdownRenderer from "@/components/common/MarkdownRenderer";
-import type { TextbookCatalog } from "@/lib/notebook-api";
+import { ERROR_CAUSE_LABELS, type ErrorCause, type TextbookCatalog } from "@/lib/notebook-api";
 import { editedPdfMarkdown, hasOriginalPdfQuestion, practiceMarkdown } from "@/lib/practice-content";
 import { optionIsAnswer } from "@/lib/question-bank-answers";
-import type { PdfImportQuestion, PdfQuestionType } from "@/lib/question-bank-pdf-api";
+import { pdfCropUrl, type PdfImportQuestion, type PdfQuestionType } from "@/lib/question-bank-pdf-api";
 import { TextbookSectionPicker } from "./BankCurriculum";
 
 const OPTION_KEYS = "ABCDEFGHIJ".split("");
@@ -46,15 +46,30 @@ export function pdfQuestionCanBeApproved(question: PdfImportQuestion, pageCount:
   );
 }
 
+function SourceBadge({ source }: { source: PdfImportQuestion["answer_source"] }) {
+  const { t } = useTranslation();
+  return source ? <span className="ml-2 rounded-full border border-current px-1.5 py-0.5 text-[10px]">
+    {t(source === "photo" ? "From original image" : "AI estimate · Please verify")}
+  </span> : null;
+}
+
 export default function PdfQuestionEditor({
   question,
   pageCount,
+  isPhoto = false,
+  mistakeSourceId,
+  onSolve,
+  solving,
   catalog,
   disabled,
   onChange,
 }: {
   question: PdfImportQuestion;
   pageCount: number;
+  isPhoto?: boolean;
+  mistakeSourceId?: string;
+  onSolve?: () => void;
+  solving?: boolean;
   catalog: TextbookCatalog | null;
   disabled: boolean;
   onChange: (changes: Partial<PdfImportQuestion>) => void;
@@ -92,7 +107,7 @@ export default function PdfQuestionEditor({
               {t(QUESTION_TYPE_LABELS[question.question_type])}
             </span>
             <span className="rounded bg-muted px-1.5 py-0.5">
-              {t("PDF p. {{page}}", { page: question.page || 1 })}
+              {t(isPhoto ? "Photo {{page}}" : "PDF p. {{page}}", { page: question.page || 1 })}
             </span>
           </div>
         </div>
@@ -122,6 +137,10 @@ export default function PdfQuestionEditor({
           )}
         </div>
 
+        {mistakeSourceId && question.figure_crop && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={pdfCropUrl(mistakeSourceId, question.page, question.figure_crop)} alt={t("Question figure")} className="max-h-48 max-w-full object-contain" />
+        )}
         {previewOptions.length > 0 && (
           <div className="space-y-1.5">
             {previewOptions.map(([key, text]) => {
@@ -171,6 +190,7 @@ export default function PdfQuestionEditor({
           <div className="rounded-lg border border-green-200/70 bg-green-50/40 px-2.5 py-2 text-[13px] dark:border-green-900/50 dark:bg-green-950/20">
             <div className="mb-1 text-[11px] font-medium text-green-700 dark:text-green-400">
               {t("Reference Answer")}
+              <SourceBadge source={question.answer_source} />
             </div>
             <MarkdownRenderer
               learningTextSize={16}
@@ -187,6 +207,7 @@ export default function PdfQuestionEditor({
           <div className="rounded-lg border border-blue-200/60 bg-blue-50/30 px-2.5 py-2 text-[13px] dark:border-blue-900/40 dark:bg-blue-950/15">
             <div className="mb-1 text-[11px] font-medium text-blue-600 dark:text-blue-400">
               {t("Explanation")}
+              <SourceBadge source={question.explanation_source} />
             </div>
             <MarkdownRenderer
               learningTextSize={16}
@@ -200,6 +221,38 @@ export default function PdfQuestionEditor({
         )}
       </div>
 
+      {mistakeSourceId && (
+        <fieldset disabled={disabled || solving} className="space-y-3 rounded-xl border border-border p-3">
+          <label className={label}>
+            <span>{t("Original incorrect answer")}</span>
+            <textarea className={field} rows={3} maxLength={20000} value={question.user_answer ?? ""}
+              onChange={event => onChange({ user_answer: event.target.value })} />
+          </label>
+          {question.answer_crop && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={pdfCropUrl(mistakeSourceId, question.page, question.answer_crop)} alt={t("Original handwritten work")} className="max-h-36 max-w-full rounded-md border object-contain" />
+          )}
+          <label className={label}>
+            <span>{t("Mistake diagnosis")}</span>
+            <textarea className={field} rows={2} maxLength={20000} value={question.ai_judgment ?? ""}
+              onChange={event => onChange({ ai_judgment: event.target.value })} />
+          </label>
+          <div role="group" aria-label={t("Error cause")} className="flex flex-wrap gap-1.5">
+            {Object.entries(ERROR_CAUSE_LABELS).map(([key, text]) => {
+              const cause = key as ErrorCause;
+              const causes = question.error_causes ?? [];
+              const selected = causes.includes(cause);
+              return <button key={cause} type="button" aria-pressed={selected}
+                className={`rounded-full border px-2 py-1 text-xs ${selected ? "border-amber-600 bg-amber-500/10" : "border-border"}`}
+                onClick={() => onChange({ error_causes: selected ? causes.filter(value => value !== cause) : [...causes, cause] })}>{t(text)}</button>;
+            })}
+          </div>
+          <button type="button" disabled={!question.question.trim() || !onSolve} onClick={onSolve}
+            className="rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-muted disabled:opacity-40">
+            {t(solving ? "Solving…" : "Recalculate answer and diagnosis")}
+          </button>
+        </fieldset>
+      )}
       <details open={startOpen} className="group rounded-xl border border-border bg-background/60">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground">
           <span className="inline-flex items-center gap-1.5">
@@ -215,7 +268,7 @@ export default function PdfQuestionEditor({
           <input maxLength={80} value={question.number} onChange={event => onChange({ number: event.target.value })} className={field} />
         </label>
         <label className={label}>
-          <span>{t("Start page")}</span>
+          <span>{t(isPhoto ? "Start photo" : "Start page")}</span>
           <input
             type="number"
             min={1}
@@ -223,13 +276,13 @@ export default function PdfQuestionEditor({
             value={question.page || ""}
             onChange={event => {
               const page = event.target.valueAsNumber || 0;
-              onChange({ page, end_page: Math.max(page, question.end_page) });
+              onChange({ page, end_page: Math.max(page, question.end_page), ...(mistakeSourceId && page !== question.page ? { figure_crop: null, answer_crop: null } : {}) });
             }}
             className={field}
           />
         </label>
         <label className={label}>
-          <span>{t("End page")}</span>
+          <span>{t(isPhoto ? "End photo" : "End page")}</span>
           <input
             type="number"
             min={question.page || 1}
@@ -318,7 +371,7 @@ export default function PdfQuestionEditor({
           rows={2}
           maxLength={20000}
           value={question.correct_answer}
-          onChange={event => onChange({ correct_answer: event.target.value })}
+          onChange={event => onChange({ correct_answer: event.target.value, ...(mistakeSourceId ? { answer_source: "" } : {}) })}
           placeholder={
             isChoice(question.question_type)
               ? t("Optional. Enter option letters, for example A or A,C.")
@@ -333,7 +386,7 @@ export default function PdfQuestionEditor({
           rows={3}
           maxLength={20000}
           value={question.explanation}
-          onChange={event => onChange({ explanation: editedPdfMarkdown(event.target.value) })}
+          onChange={event => onChange({ explanation: editedPdfMarkdown(event.target.value), ...(mistakeSourceId ? { explanation_source: "" } : {}) })}
           className={field}
         />
       </label>

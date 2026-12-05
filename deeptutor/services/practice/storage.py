@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import hashlib
 import json
 from pathlib import Path
+import re
 import sqlite3
 import time
+import unicodedata
 import uuid
+
+from deeptutor.core.assessment import normalize_error_causes
 
 from .curriculum import textbook_section_from_legacy_tags
 from .scheduler import DAY, Rating, day_bounds, schedule
@@ -27,10 +32,23 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
     from .pdf_import import initialize_pdf_imports
 
     initialize_pdf_imports(conn)
+    if "mistake_content_hash" not in {
+        row[1] for row in conn.execute("PRAGMA table_info(notebook_entries)")
+    }:
+        conn.execute("ALTER TABLE notebook_entries ADD COLUMN mistake_content_hash TEXT")
     existing = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE name='practice_review_state'"
     ).fetchone()
     conn.executescript("""
+        CREATE INDEX IF NOT EXISTS idx_notebook_mistake_hash
+            ON notebook_entries(mistake_content_hash);
+        CREATE TRIGGER IF NOT EXISTS practice_invalidate_content_hash
+        AFTER UPDATE OF question, options_json, question_id ON notebook_entries
+        WHEN OLD.question IS NOT NEW.question OR OLD.options_json IS NOT NEW.options_json
+            OR OLD.question_id IS NOT NEW.question_id
+        BEGIN
+            UPDATE notebook_entries SET mistake_content_hash=NULL WHERE id=NEW.id;
+        END;
         CREATE TABLE IF NOT EXISTS practice_review_state (
             entry_id INTEGER PRIMARY KEY REFERENCES notebook_entries(id) ON DELETE CASCADE,
             is_mistake INTEGER NOT NULL DEFAULT 1,
@@ -61,6 +79,15 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
             payload_json TEXT NOT NULL,
             created_at REAL NOT NULL,
             result_json TEXT
+        );
+        CREATE TABLE IF NOT EXISTS practice_mistake_recordings (
+            origin_type TEXT NOT NULL,
+            origin_ref TEXT NOT NULL,
+            turn_id TEXT NOT NULL,
+            question_id TEXT NOT NULL,
+            entry_id INTEGER NOT NULL REFERENCES notebook_entries(id) ON DELETE CASCADE,
+            created INTEGER NOT NULL,
+            PRIMARY KEY (origin_type, origin_ref, turn_id, question_id)
         );
         CREATE TRIGGER IF NOT EXISTS practice_capture_insert
         AFTER INSERT ON notebook_entries
@@ -99,6 +126,163 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
             SELECT id, created_at, created_at + 86400 FROM notebook_entries
             WHERE is_correct = 0 AND COALESCE(result, '') != 'ungraded'
         """)
+
+
+_PDF_IMPORT_PATH = r"/api/question-notebook/practice/pdf-imports/[\w-]+"
+_PDF_EXCERPT_IMAGE = re.compile(r"!\[[^\]\n]*\]\(" + _PDF_IMPORT_PATH + r"/excerpt/[\d/]+(?:\?[^)]*)?\)")
+_FIGURE_IMAGE = re.compile(r"!\[Question figure\]\(" + _PDF_IMPORT_PATH + r"/crop/[\d/]+(?:\?[^)]*)?\)")
+
+
+def mistake_content_hash(question: str, options: dict, question_id: str = "") -> str:
+    """Identify a problem independently of the answer, grading and import URL."""
+
+    def normalized(text: str) -> str:
+        return " ".join(unicodedata.normalize("NFC", str(text)).split())
+
+    stem = normalized(_FIGURE_IMAGE.sub("", _PDF_EXCERPT_IMAGE.sub("", question)))
+    # For an image-only PDF excerpt the importer supplies a digest-based ID.
+    identity = (
+        stem or question_id or question,
+        {normalized(key).upper(): normalized(value) for key, value in options.items()},
+    )
+    return hashlib.sha256(
+        json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()
+    ).hexdigest()
+
+
+def _stored_content_hash(question: str, options_json: str | None, question_id: str) -> str:
+    try:
+        options = json.loads(options_json or "{}")
+    except ValueError:
+        options = {}
+    return mistake_content_hash(question, options if isinstance(options, dict) else {}, question_id)
+
+
+def record_mistake_in_conn(conn: sqlite3.Connection, item: dict, now: float) -> tuple[int, bool]:
+    """Record one new mistaken attempt inside the caller's write transaction."""
+    # A legacy question can include an entire printed exercise, annotations
+    # and all. Only the transcription and reviewed 2D figures belong in redo.
+    question = _PDF_EXCERPT_IMAGE.sub("", item["question"]).strip()
+    if not question:
+        raise ValueError("Add a transcribed question or a clean figure before saving a mistake.")
+    options = item.get("options") or {}
+    digest = mistake_content_hash(question, options, item["question_id"])
+    # Legacy rows and edits by other producers are indexed lazily, once per edit.
+    conn.create_function("practice_stem_hash", 3, _stored_content_hash, deterministic=True)
+    conn.execute("""
+        UPDATE notebook_entries
+        SET mistake_content_hash=practice_stem_hash(question, options_json, question_id)
+        WHERE mistake_content_hash IS NULL
+    """)
+    existing = conn.execute(
+        """SELECT n.id, n.question, n.error_causes_json, r.is_mistake, r.version, r.lapses,
+                  (n.origin_type=:origin AND n.origin_ref=:ref
+                   AND n.turn_id=:turn AND n.question_id=:qid) AS same_origin
+           FROM notebook_entries n LEFT JOIN sessions s ON s.id=n.session_id
+           LEFT JOIN practice_review_state r ON r.entry_id=n.id
+           WHERE (n.mistake_content_hash=:digest OR (n.origin_type=:origin AND n.origin_ref=:ref
+                   AND n.turn_id=:turn AND n.question_id=:qid)) AND s.deleted_at IS NULL
+           ORDER BY same_origin DESC, n.updated_at DESC, n.id DESC LIMIT 1""",
+        {
+            "digest": digest,
+            "origin": item["origin_type"],
+            "ref": item["origin_ref"],
+            "turn": item.get("turn_id") or "",
+            "qid": item["question_id"],
+        },
+    ).fetchone()
+    result = "partial" if item.get("mark_status") == "partial" else "incorrect"
+    causes = normalize_error_causes(item.get("error_causes"))
+    images = item.get("user_answer_images") or []
+    fields = {
+        "user_answer": item.get("user_answer") or "",
+        "images": json.dumps(images, ensure_ascii=False),
+        "judgment": item.get("ai_judgment") or "",
+        "causes": json.dumps(causes),
+        "answer": item.get("correct_answer") or "",
+        "explanation": item.get("explanation") or "",
+        "section": item.get("textbook_section_id") or None,
+        "result": result,
+        "now": now,
+    }
+    if existing is None:
+        cursor = conn.execute(
+            """
+            INSERT INTO notebook_entries(
+                session_id, origin_type, origin_ref, turn_id, question_id, question,
+                question_type, options_json, correct_answer, explanation, difficulty,
+                user_answer, user_answer_images_json, ai_judgment, error_causes_json,
+                source, material_id, material_title, textbook_section_id, result,
+                assessment_type, mistake_content_hash, created_at, updated_at)
+            VALUES(:session, :origin_type, :origin_ref, :turn, :qid, :question,
+                :kind, :options, :answer, :explanation, :difficulty,
+                :user_answer, :images, :judgment, :causes,
+                :source, :material, :title, :section, :result, 'quiz', :digest, :now, :now)
+            """,
+            {
+                **fields,
+                "session": item.get("session_id"),
+                "origin_type": item["origin_type"],
+                "origin_ref": item["origin_ref"],
+                "turn": item.get("turn_id") or "",
+                "qid": item["question_id"],
+                "question": question,
+                "kind": item.get("question_type") or "",
+                "options": json.dumps(options, ensure_ascii=False),
+                "difficulty": item.get("difficulty") or "",
+                "source": item["source"],
+                "material": item.get("material_id") or "",
+                "title": item.get("material_title") or "",
+                "digest": digest,
+            },
+        )
+        # practice_capture_insert enrolls the first mistake for tomorrow.
+        return cursor.lastrowid, True
+
+    entry_id = existing["id"]
+    previous_causes = json.loads(existing["error_causes_json"])
+    fields["causes"] = json.dumps(normalize_error_causes([*previous_causes, *causes]))
+    figures = _FIGURE_IMAGE.findall(question)
+    fields["question"] = _PDF_EXCERPT_IMAGE.sub("", existing["question"]).strip() or question
+    if figures:
+        # Keep the learner's original wording and attach the newly reviewed
+        # diagram, including when the existing bank entry came from text alone.
+        stem = _FIGURE_IMAGE.sub("", fields["question"]).rstrip()
+        fields["question"] = "\n\n".join(filter(None, (stem, *figures)))
+    conn.execute(
+        """
+        UPDATE notebook_entries SET
+            score_trend=CASE WHEN is_correct=1 THEN 'declined' ELSE score_trend END,
+            attempt_count=CASE WHEN result='ungraded' THEN 1 ELSE attempt_count+1 END,
+            is_correct=0, result=:result, resolved=0, updated_at=:now, question=:question,
+            user_answer=COALESCE(NULLIF(:user_answer, ''), user_answer),
+            user_answer_images_json=CASE WHEN :images='[]' THEN user_answer_images_json ELSE :images END,
+            ai_judgment=COALESCE(NULLIF(:judgment, ''), ai_judgment),
+            error_causes_json=:causes,
+            correct_answer=COALESCE(NULLIF(correct_answer, ''), :answer),
+            explanation=COALESCE(NULLIF(explanation, ''), :explanation),
+            textbook_section_id=COALESCE(NULLIF(textbook_section_id, ''), :section)
+        WHERE id=:entry
+        """,
+        {**fields, "entry": entry_id},
+    )
+    # Capture triggers can initialize or invalidate this row. Use the state
+    # from before this attempt so it counts as exactly one new review version.
+    conn.execute(
+        """UPDATE practice_review_state SET is_mistake=1,
+               first_wrong_at=CASE WHEN ? THEN first_wrong_at ELSE ? END,
+               due_at=?, interval_days=1, streak=0, lapses=?, version=?
+           WHERE entry_id=?""",
+        (
+            existing["is_mistake"] or 0,
+            now,
+            now + DAY,
+            (existing["lapses"] or 0) + (existing["is_mistake"] or 0),
+            (existing["version"] or 0) + 1,
+            entry_id,
+        ),
+    )
+    return entry_id, False
 
 
 class PracticeStore:
@@ -352,6 +536,8 @@ class PracticeStore:
             created = sum(created for _, created in outcomes)
             skipped = len(outcomes) - created
             result = {"created": created, "duplicates": skipped, "total": created + skipped}
+            if staged["target"] == "mistakes":
+                result.update(imported=created, updated_mistakes=skipped, duplicates=0)
             conn.execute(
                 "UPDATE practice_imports SET result_json=?, payload_json='[]' WHERE token=?",
                 (json.dumps(result), token),
@@ -371,61 +557,28 @@ class PracticeStore:
         # ``question_id`` is a content hash, so re-importing the same
         # question remains idempotent without tying ownership to an
         # ephemeral preview receipt or a synthetic chat session.
-        origin_ref = "practice-import"
         outcomes = []
         for question in questions:
             section_id = question.get("textbook_section_id") or textbook_section_from_legacy_tags(
                 question["tags"]
             )
-            cursor = conn.execute(
-                """
-                INSERT OR IGNORE INTO notebook_entries(
-                    session_id, origin_type, origin_ref, question_id, question, question_type,
-                    options_json, correct_answer, explanation, difficulty, user_answer, source,
-                    result, assessment_type, created_at, updated_at, material_title,
-                    material_id, textbook_section_id)
-                VALUES(NULL, 'external_import', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'import', ?, 'quiz', ?, ?, ?, ?, ?)
-            """,
-                (
-                    origin_ref,
-                    question["question_id"],
-                    question["question"],
-                    question["question_type"],
-                    json.dumps(question["options"], ensure_ascii=False),
-                    question["correct_answer"],
-                    question["explanation"],
-                    question["difficulty"],
-                    question["user_answer"],
-                    "incorrect" if target == "mistakes" else "ungraded",
-                    now,
-                    now,
-                    filename,
-                    material_id,
-                    section_id,
-                ),
-            )
-            entry_id = conn.execute(
-                """SELECT id FROM notebook_entries
-                WHERE origin_type='external_import' AND origin_ref=?
-                  AND question_id=? AND turn_id=''""",
-                (origin_ref, question["question_id"]),
-            ).fetchone()[0]
-            if not cursor.rowcount and section_id:
-                conn.execute(
-                    "UPDATE notebook_entries SET textbook_section_id=? "
-                    "WHERE id=? AND textbook_section_id IS NULL",
-                    (section_id, entry_id),
-                )
             if target == "mistakes":
-                conn.execute(
-                    "INSERT OR IGNORE INTO practice_review_state(entry_id, first_wrong_at, due_at) VALUES(?, ?, ?)",
-                    (entry_id, now, now + DAY),
+                entry_id, created = record_mistake_in_conn(
+                    conn,
+                    {
+                        **question,
+                        "origin_type": "external_import",
+                        "origin_ref": "practice-import",
+                        "source": "import",
+                        "material_id": material_id,
+                        "material_title": filename,
+                        "textbook_section_id": section_id,
+                    },
+                    now,
                 )
-                conn.execute(
-                    """UPDATE practice_review_state SET is_mistake=1, first_wrong_at=?,
-                        due_at=?, interval_days=1, version=version+1
-                        WHERE entry_id=? AND is_mistake=0""",
-                    (now, now + DAY, entry_id),
+            else:
+                entry_id, created = PracticeStore._import_bank_question(
+                    conn, question, filename, material_id, section_id, now
                 )
             for tag in question["tags"]:
                 conn.execute(
@@ -436,5 +589,53 @@ class PracticeStore:
                     "INSERT OR IGNORE INTO notebook_entry_categories(entry_id, category_id) SELECT ?, id FROM notebook_categories WHERE name=?",
                     (entry_id, tag),
                 )
-            outcomes.append((entry_id, bool(cursor.rowcount)))
+            outcomes.append((entry_id, created))
         return outcomes
+
+    @staticmethod
+    def _import_bank_question(
+        conn: sqlite3.Connection,
+        question: dict,
+        filename: str,
+        material_id: str,
+        section_id: str | None,
+        now: float,
+    ) -> tuple[int, bool]:
+        cursor = conn.execute(
+            """
+                INSERT OR IGNORE INTO notebook_entries(
+                    session_id, origin_type, origin_ref, question_id, question, question_type,
+                    options_json, correct_answer, explanation, difficulty, user_answer, source,
+                    result, assessment_type, created_at, updated_at, material_title,
+                    material_id, textbook_section_id)
+                VALUES(NULL, 'external_import', 'practice-import', ?, ?, ?, ?, ?, ?, ?, ?, 'import', 'ungraded', 'quiz', ?, ?, ?, ?, ?)
+            """,
+            (
+                question["question_id"],
+                question["question"],
+                question["question_type"],
+                json.dumps(question["options"], ensure_ascii=False),
+                question["correct_answer"],
+                question["explanation"],
+                question["difficulty"],
+                question["user_answer"],
+                now,
+                now,
+                filename,
+                material_id,
+                section_id,
+            ),
+        )
+        entry_id = conn.execute(
+            """SELECT id FROM notebook_entries
+                WHERE origin_type='external_import' AND origin_ref='practice-import'
+                  AND question_id=? AND turn_id=''""",
+            (question["question_id"],),
+        ).fetchone()[0]
+        if not cursor.rowcount and section_id:
+            conn.execute(
+                "UPDATE notebook_entries SET textbook_section_id=? "
+                "WHERE id=? AND textbook_section_id IS NULL",
+                (section_id, entry_id),
+            )
+        return entry_id, bool(cursor.rowcount)

@@ -13,7 +13,7 @@ import {
 import { LearningShell, LearningErrorState } from '../LearningShell'
 import { useCreateRequest } from '../create-request'
 import { PracticeSession } from './PracticeSession'
-import { PracticeImport } from './PracticeImport'
+import { QuestionBankImportWorkspace } from './QuestionBankImportWorkspace'
 import { PracticeInsights } from './PracticeInsights'
 import { practiceRoute } from '@/lib/learning-routes'
 
@@ -89,7 +89,7 @@ export function ReviewHome() {
             className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm hover:bg-muted"
           >
             <FileUp size={15} />
-            {t('Import questions')}
+            {t('Import mistakes')}
           </button>
         )
       }
@@ -108,12 +108,14 @@ export function ReviewHome() {
             </p>
           )}
           {importing && (
-            <PracticeImport
-              initialTarget="bank"
+            <QuestionBankImportWorkspace
+              initialTarget="mistakes"
               onClose={() => setImporting(false)}
               onImported={message => {
-                setNotice(message)
-                setImporting(false)
+                if (message) {
+                  setNotice(message)
+                  setImporting(false)
+                }
                 setRevision(value => value + 1)
                 void refresh()
               }}

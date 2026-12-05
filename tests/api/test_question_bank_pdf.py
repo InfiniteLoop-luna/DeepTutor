@@ -1,11 +1,15 @@
 """PDF review writes canonical questions and private source evidence together."""
 
 import asyncio
+from io import BytesIO
 import json
 import sqlite3
+import sys
+from types import SimpleNamespace
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 import pymupdf
 
 from deeptutor.api.routers import question_bank_pdf, question_notebook
@@ -82,6 +86,7 @@ def test_pdf_review_reuses_existing_question_and_commits_only_approved_rows(tmp_
                     page=1,
                     end_page=1,
                     number="1",
+                    source_kind="pdf",
                 )
             ]
         second.update(approved=True, correct_answer="4")
@@ -118,6 +123,92 @@ def test_pdf_review_reuses_existing_question_and_commits_only_approved_rows(tmp_
         assert client.get("/pdf-imports").json() == []
         assert client.get(import_path + "/source").status_code == 404
         assert client.patch(import_path, json={"category": "Math"}).status_code == 404
+
+
+def test_photo_import_reviews_rotated_and_unnumbered_questions(tmp_path, monkeypatch):
+    from deeptutor.services.practice import pdf_import
+
+    store = SQLiteSessionStore(tmp_path / "photos.db")
+    other = SQLiteSessionStore(tmp_path / "other.db")
+    active = [store]
+    monkeypatch.setattr(question_bank_pdf, "get_sqlite_session_store", lambda: active[0])
+
+    class PhotoVision:
+        async def complete(self, prompt, *, image_filename, **kwargs):
+            assert "[QUESTION]" in prompt
+            assert kwargs["image_mime_type"] == "image/png"
+            if image_filename == "page-1.png":
+                return "1. Compute $2^3$.\nAnswer: 8\n[QUESTION] What is a prime number?"
+            return ""
+
+    monkeypatch.setattr(pdf_import, "resolve_pdf_vision_client", PhotoVision)
+    monkeypatch.setitem(sys.modules, "rapidocr_onnxruntime", SimpleNamespace(RapidOCR=lambda **kwargs: object()))
+    monkeypatch.setattr(
+        pdf_import, "_ocr_rows",
+        lambda page, engine: "下列哪个是质数？\nA. 2\nB. 4",
+    )
+
+    first = BytesIO()
+    with Image.new("RGB", (80, 40), "white") as image:
+        exif = image.getexif()
+        exif[274] = 6
+        image.save(first, format="JPEG", exif=exif)
+    second = BytesIO()
+    with Image.new("RGBA", (60, 90)) as image:
+        image.save(second, format="PNG")
+
+    app = FastAPI()
+    app.include_router(question_bank_pdf.router, prefix="/pdf-imports")
+    with TestClient(app) as client:
+        bad = client.post("/pdf-imports/photos", files={"files": ("fake.jpg", b"not an image")})
+        assert bad.status_code == 422
+        assert client.get("/pdf-imports").json() == []
+        upload = client.post("/pdf-imports/photos", files=[
+            ("files", ("worksheet.jpg", first.getvalue(), "image/jpeg")),
+            ("files", ("exercise.png", second.getvalue(), "image/png")),
+        ])
+        assert upload.status_code == 202
+        assert upload.json()["status"] == "processing"
+        assert upload.json()["photo_filenames"] == ["worksheet.jpg", "exercise.png"]
+        source_id = upload.json()["id"]
+        path = f"/pdf-imports/{source_id}"
+        draft = client.get(path).json()
+        assert draft["source_kind"] == "photo" and draft["page_count"] == 2
+        assert draft["photo_filenames"] == ["worksheet.jpg", "exercise.png"]
+        assert client.get("/pdf-imports").json()[0]["photo_filenames"] == [
+            "worksheet.jpg",
+            "exercise.png",
+        ]
+        assert draft["status"] == "draft"
+        numbered, no_number, local = draft["questions"]
+        assert (numbered["page"], numbered["number"], numbered["correct_answer"]) == (1, "1", "8")
+        assert numbered["question"] == "Compute $2^3$."
+        assert no_number["question"] == "What is a prime number?"
+        assert local["question"] == "下列哪个是质数？"
+        assert (local["page"], local["number"], local["correct_answer"]) == (2, "", "")
+        assert local["question_type"] == "single_choice" and local["options"] == {"A": "2", "B": "4"}
+        assert all(not row["approved"] for row in draft["questions"])
+        assert client.post(path + "/commit", json=draft).status_code == 422
+        assert client.get(path + "/photo/3").status_code == 404
+        photo = client.get(path + "/photo/1")
+        assert photo.headers["content-type"] == "image/jpeg"
+        with Image.open(BytesIO(photo.content)) as image:
+            assert image.size == (40, 80)
+
+        local["approved"] = True
+        saved = client.post(path + "/commit", json=draft).json()
+        assert saved["result"] == {"imported": 1, "duplicates": 0, "total": 1}
+        entry_id = next(row["entry_id"] for row in saved["questions"] if row["approved"])
+        entry = asyncio.run(store.get_notebook_entry(entry_id))
+        assert entry["correct_answer"] == ""
+        assert entry["pdf_sources"][0] == {
+            "document_id": source_id, "filename": "exercise.png", "page": 2,
+            "end_page": 2, "number": "", "source_kind": "photo",
+        }
+
+        active[0] = other
+        assert client.get(path + "/photo/1").status_code == 404
+        assert client.get("/pdf-imports").json() == []
 
 
 def test_pdf_retry_reuses_old_source_and_keeps_draft_on_empty_recognition(tmp_path, monkeypatch):

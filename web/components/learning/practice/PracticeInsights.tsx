@@ -23,6 +23,7 @@ const SOURCES: Record<string, string> = {
   deep_question: "Deep Question",
   immersive_reading: "Immersive Reading",
   partner_chat: "Partner Chat",
+  chat: "Chat",
   import: "Imported",
 };
 const number = (value: number) => value.toLocaleString();

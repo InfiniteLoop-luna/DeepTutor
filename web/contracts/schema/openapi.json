@@ -1425,9 +1425,32 @@
       },
       "Body_upload_pdf_api_question_notebook_practice_pdf_imports_post": {
         "properties": {
+          "auto_solve": {
+            "default": true,
+            "title": "Auto Solve",
+            "type": "boolean"
+          },
           "file": {
             "contentMediaType": "application/octet-stream",
             "title": "File",
+            "type": "string"
+          },
+          "filter_mode": {
+            "default": "by_marks",
+            "enum": [
+              "by_marks",
+              "all_as_mistakes"
+            ],
+            "title": "Filter Mode",
+            "type": "string"
+          },
+          "target": {
+            "default": "bank",
+            "enum": [
+              "bank",
+              "mistakes"
+            ],
+            "title": "Target",
             "type": "string"
           }
         },
@@ -1435,6 +1458,46 @@
           "file"
         ],
         "title": "Body_upload_pdf_api_question_notebook_practice_pdf_imports_post",
+        "type": "object"
+      },
+      "Body_upload_photos_api_question_notebook_practice_pdf_imports_photos_post": {
+        "properties": {
+          "auto_solve": {
+            "default": true,
+            "title": "Auto Solve",
+            "type": "boolean"
+          },
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "filter_mode": {
+            "default": "by_marks",
+            "enum": [
+              "by_marks",
+              "all_as_mistakes"
+            ],
+            "title": "Filter Mode",
+            "type": "string"
+          },
+          "target": {
+            "default": "bank",
+            "enum": [
+              "bank",
+              "mistakes"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "Body_upload_photos_api_question_notebook_practice_pdf_imports_photos_post",
         "type": "object"
       },
       "BookEdit": {
@@ -4841,6 +4904,49 @@
       },
       "DraftQuestion": {
         "properties": {
+          "ai_judgment": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Ai Judgment",
+            "type": "string"
+          },
+          "answer_crop": {
+            "anyOf": [
+              {
+                "maxItems": 4,
+                "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Crop"
+          },
+          "answer_source": {
+            "default": "",
+            "enum": [
+              "photo",
+              "ai",
+              ""
+            ],
+            "title": "Answer Source",
+            "type": "string"
+          },
           "approved": {
             "default": false,
             "title": "Approved",
@@ -4863,17 +4969,81 @@
             "title": "End Page",
             "type": "integer"
           },
+          "error_causes": {
+            "items": {
+              "enum": [
+                "careless_reading",
+                "concept_confusion",
+                "strategy_stuck",
+                "formula_misuse",
+                "calculation_slip",
+                "incomplete_cases"
+              ],
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Error Causes",
+            "type": "array"
+          },
           "explanation": {
             "default": "",
             "maxLength": 20000,
             "title": "Explanation",
             "type": "string"
           },
+          "explanation_source": {
+            "default": "",
+            "enum": [
+              "photo",
+              "ai",
+              ""
+            ],
+            "title": "Explanation Source",
+            "type": "string"
+          },
+          "figure_crop": {
+            "anyOf": [
+              {
+                "maxItems": 4,
+                "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Figure Crop"
+          },
           "id": {
             "maxLength": 100,
             "minLength": 1,
             "pattern": "^[a-zA-Z0-9_-]+$",
             "title": "Id",
+            "type": "string"
+          },
+          "mark_status": {
+            "default": "unmarked",
+            "enum": [
+              "wrong",
+              "partial",
+              "correct",
+              "unmarked"
+            ],
+            "title": "Mark Status",
             "type": "string"
           },
           "number": {
@@ -4927,6 +5097,12 @@
             "default": "",
             "maxLength": 80,
             "title": "Textbook Section Id",
+            "type": "string"
+          },
+          "user_answer": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "User Answer",
             "type": "string"
           }
         },
@@ -5155,6 +5331,28 @@
               }
             ],
             "title": "Bookmarked"
+          },
+          "error_causes": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "careless_reading",
+                    "concept_confusion",
+                    "strategy_stuck",
+                    "formula_misuse",
+                    "calculation_slip",
+                    "incomplete_cases"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Causes"
           },
           "followup_session_id": {
             "anyOf": [
@@ -8513,6 +8711,34 @@
         "title": "MinerUSettingsUpdate",
         "type": "object"
       },
+      "MistakeImportResult": {
+        "properties": {
+          "duplicates": {
+            "title": "Duplicates",
+            "type": "integer"
+          },
+          "imported": {
+            "title": "Imported",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "updated_mistakes": {
+            "title": "Updated Mistakes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "imported",
+          "duplicates",
+          "total",
+          "updated_mistakes"
+        ],
+        "title": "MistakeImportResult",
+        "type": "object"
+      },
       "ModelCapabilitiesQuery": {
         "properties": {
           "binding": {
@@ -8979,6 +9205,21 @@
             "title": "Difficulty",
             "type": "string"
           },
+          "error_causes": {
+            "items": {
+              "enum": [
+                "careless_reading",
+                "concept_confusion",
+                "strategy_stuck",
+                "formula_misuse",
+                "calculation_slip",
+                "incomplete_cases"
+              ],
+              "type": "string"
+            },
+            "title": "Error Causes",
+            "type": "array"
+          },
           "explanation": {
             "default": "",
             "title": "Explanation",
@@ -9163,6 +9404,7 @@
               "mastery_path",
               "immersive_reading",
               "book",
+              "chat",
               "partner_chat",
               "import"
             ],
@@ -9790,6 +10032,16 @@
       },
       "PdfImportDetail": {
         "properties": {
+          "analysis_pending": {
+            "default": false,
+            "title": "Analysis Pending",
+            "type": "boolean"
+          },
+          "auto_solve": {
+            "default": true,
+            "title": "Auto Solve",
+            "type": "boolean"
+          },
           "category": {
             "anyOf": [
               {
@@ -9820,6 +10072,15 @@
             "title": "Filename",
             "type": "string"
           },
+          "filter_mode": {
+            "default": "by_marks",
+            "enum": [
+              "by_marks",
+              "all_as_mistakes"
+            ],
+            "title": "Filter Mode",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -9833,6 +10094,14 @@
             "title": "Pending Count",
             "type": "integer"
           },
+          "photo_filenames": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Photo Filenames",
+            "type": "array"
+          },
           "questions": {
             "items": {
               "$ref": "#/components/schemas/ReviewedQuestion"
@@ -9843,24 +10112,47 @@
           "result": {
             "anyOf": [
               {
+                "$ref": "#/components/schemas/MistakeImportResult"
+              },
+              {
                 "$ref": "#/components/schemas/ImportResult"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Result"
           },
           "revision": {
             "title": "Revision",
             "type": "integer"
           },
+          "source_kind": {
+            "default": "pdf",
+            "enum": [
+              "pdf",
+              "photo"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "processing",
+              "needs_vision",
               "draft",
               "imported"
             ],
             "title": "Status",
+            "type": "string"
+          },
+          "target": {
+            "default": "bank",
+            "enum": [
+              "bank",
+              "mistakes"
+            ],
+            "title": "Target",
             "type": "string"
           },
           "warnings": {
@@ -9888,10 +10180,41 @@
       },
       "PdfImportRetry": {
         "properties": {
+          "auto_solve": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Solve"
+          },
+          "filter_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "by_marks",
+                  "all_as_mistakes"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter Mode"
+          },
           "revision": {
             "minimum": 0.0,
             "title": "Revision",
             "type": "integer"
+          },
+          "use_ocr_fallback": {
+            "default": false,
+            "title": "Use Ocr Fallback",
+            "type": "boolean"
           }
         },
         "required": [
@@ -9902,6 +10225,16 @@
       },
       "PdfImportSummary": {
         "properties": {
+          "analysis_pending": {
+            "default": false,
+            "title": "Analysis Pending",
+            "type": "boolean"
+          },
+          "auto_solve": {
+            "default": true,
+            "title": "Auto Solve",
+            "type": "boolean"
+          },
           "category": {
             "anyOf": [
               {
@@ -9932,6 +10265,15 @@
             "title": "Filename",
             "type": "string"
           },
+          "filter_mode": {
+            "default": "by_marks",
+            "enum": [
+              "by_marks",
+              "all_as_mistakes"
+            ],
+            "title": "Filter Mode",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -9945,27 +10287,58 @@
             "title": "Pending Count",
             "type": "integer"
           },
+          "photo_filenames": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Photo Filenames",
+            "type": "array"
+          },
           "result": {
             "anyOf": [
+              {
+                "$ref": "#/components/schemas/MistakeImportResult"
+              },
               {
                 "$ref": "#/components/schemas/ImportResult"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Result"
           },
           "revision": {
             "title": "Revision",
             "type": "integer"
           },
+          "source_kind": {
+            "default": "pdf",
+            "enum": [
+              "pdf",
+              "photo"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "processing",
+              "needs_vision",
               "draft",
               "imported"
             ],
             "title": "Status",
+            "type": "string"
+          },
+          "target": {
+            "default": "bank",
+            "enum": [
+              "bank",
+              "mistakes"
+            ],
+            "title": "Target",
             "type": "string"
           },
           "warnings": {
@@ -10040,6 +10413,15 @@
           "page": {
             "title": "Page",
             "type": "integer"
+          },
+          "source_kind": {
+            "default": "pdf",
+            "enum": [
+              "pdf",
+              "photo"
+            ],
+            "title": "Source Kind",
+            "type": "string"
           }
         },
         "required": [
@@ -11828,6 +12210,49 @@
       },
       "ReviewedQuestion": {
         "properties": {
+          "ai_judgment": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Ai Judgment",
+            "type": "string"
+          },
+          "answer_crop": {
+            "anyOf": [
+              {
+                "maxItems": 4,
+                "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Crop"
+          },
+          "answer_source": {
+            "default": "",
+            "enum": [
+              "photo",
+              "ai",
+              ""
+            ],
+            "title": "Answer Source",
+            "type": "string"
+          },
           "approved": {
             "default": false,
             "title": "Approved",
@@ -11861,17 +12286,81 @@
             ],
             "title": "Entry Id"
           },
+          "error_causes": {
+            "items": {
+              "enum": [
+                "careless_reading",
+                "concept_confusion",
+                "strategy_stuck",
+                "formula_misuse",
+                "calculation_slip",
+                "incomplete_cases"
+              ],
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Error Causes",
+            "type": "array"
+          },
           "explanation": {
             "default": "",
             "maxLength": 20000,
             "title": "Explanation",
             "type": "string"
           },
+          "explanation_source": {
+            "default": "",
+            "enum": [
+              "photo",
+              "ai",
+              ""
+            ],
+            "title": "Explanation Source",
+            "type": "string"
+          },
+          "figure_crop": {
+            "anyOf": [
+              {
+                "maxItems": 4,
+                "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Figure Crop"
+          },
           "id": {
             "maxLength": 100,
             "minLength": 1,
             "pattern": "^[a-zA-Z0-9_-]+$",
             "title": "Id",
+            "type": "string"
+          },
+          "mark_status": {
+            "default": "unmarked",
+            "enum": [
+              "wrong",
+              "partial",
+              "correct",
+              "unmarked"
+            ],
+            "title": "Mark Status",
             "type": "string"
           },
           "number": {
@@ -11916,6 +12405,7 @@
             "enum": [
               "pending",
               "imported",
+              "updated_mistake",
               "duplicate"
             ],
             "title": "Status",
@@ -11934,6 +12424,12 @@
             "default": "",
             "maxLength": 80,
             "title": "Textbook Section Id",
+            "type": "string"
+          },
+          "user_answer": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "User Answer",
             "type": "string"
           }
         },
@@ -15996,6 +16492,28 @@
             "title": "Difficulty",
             "type": "string"
           },
+          "error_causes": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "careless_reading",
+                    "concept_confusion",
+                    "strategy_stuck",
+                    "formula_misuse",
+                    "calculation_slip",
+                    "incomplete_cases"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Causes"
+          },
           "explanation": {
             "default": "",
             "title": "Explanation",
@@ -16122,6 +16640,7 @@
               "mastery_path",
               "immersive_reading",
               "book",
+              "chat",
               "partner_chat",
               "import"
             ],
@@ -48722,6 +49241,32 @@
             }
           },
           {
+            "in": "query",
+            "name": "error_cause",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "careless_reading",
+                    "concept_confusion",
+                    "strategy_stuck",
+                    "formula_misuse",
+                    "calculation_slip",
+                    "incomplete_cases"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "",
+                  "type": "string"
+                }
+              ],
+              "default": "",
+              "title": "Error Cause"
+            }
+          },
+          {
             "description": "Only entries filed under no category — the triage inbox. Ignored when category_id is set.",
             "in": "query",
             "name": "uncategorized",
@@ -48777,6 +49322,7 @@
                     "mastery_path",
                     "immersive_reading",
                     "book",
+                    "chat",
                     "partner_chat",
                     "import"
                   ],
@@ -50357,6 +50903,81 @@
         ]
       }
     },
+    "/api/question-notebook/practice/pdf-imports/photos": {
+      "post": {
+        "operationId": "upload_photos_api_question_notebook_practice_pdf_imports_photos_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_photos_api_question_notebook_practice_pdf_imports_photos_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfImportDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Photos",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
     "/api/question-notebook/practice/pdf-imports/{source_id}": {
       "delete": {
         "operationId": "delete_pdf_import_api_question_notebook_practice_pdf_imports__source_id__delete",
@@ -50766,6 +51387,131 @@
         ]
       }
     },
+    "/api/question-notebook/practice/pdf-imports/{source_id}/crop/{page}/{x0}/{y0}/{x1}/{y1}": {
+      "get": {
+        "operationId": "read_pdf_crop_api_question_notebook_practice_pdf_imports__source_id__crop__page___x0___y0___x1___y1__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "x0",
+            "required": true,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 0,
+              "title": "X0",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "y0",
+            "required": true,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 0,
+              "title": "Y0",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "x1",
+            "required": true,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 0,
+              "title": "X1",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "y1",
+            "required": true,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 0,
+              "title": "Y1",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Pdf Crop",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
     "/api/question-notebook/practice/pdf-imports/{source_id}/excerpt/{page}/{top}/{bottom}": {
       "get": {
         "operationId": "read_pdf_excerpt_api_question_notebook_practice_pdf_imports__source_id__excerpt__page___top___bottom__get",
@@ -50862,6 +51608,181 @@
           }
         },
         "summary": "Read Pdf Excerpt",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/pdf-imports/{source_id}/photo/{page}": {
+      "get": {
+        "operationId": "read_photo_source_api_question_notebook_practice_pdf_imports__source_id__photo__page__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Photo Source",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/pdf-imports/{source_id}/questions/{question_id}/solve": {
+      "post": {
+        "operationId": "solve_review_question_api_question_notebook_practice_pdf_imports__source_id__questions__question_id__solve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "title": "Question Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftQuestion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftQuestion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Solve Review Question",
         "tags": [
           "practice"
         ]

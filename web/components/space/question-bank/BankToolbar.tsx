@@ -10,6 +10,7 @@ import type {
 } from "@/lib/notebook-api";
 import type { BankScope, BankSort, ReviewFilters } from "./useQuestionBank";
 import Tooltip from "@/shared/ui/Tooltip";
+import { ERROR_CAUSE_LABELS, type ErrorCause } from "@/lib/notebook-api";
 
 interface BankToolbarProps {
   search: string;
@@ -144,6 +145,17 @@ export default function BankToolbar({
             </option>
           ))}
         </select>
+        {mistakesOnly && (
+          <select
+            aria-label={t("Error cause")}
+            value={filters.errorCause ?? ""}
+            onChange={event => onFiltersChange({ ...filters, errorCause: event.target.value as ErrorCause | "" })}
+            className={SELECT}
+          >
+            <option value="">{t("All error causes")}</option>
+            {Object.entries(ERROR_CAUSE_LABELS).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+          </select>
+        )}
         <select
           value={filters.difficulty ?? ""}
           onChange={event => onFiltersChange({ ...filters, difficulty: event.target.value })}
@@ -179,7 +191,7 @@ export default function BankToolbar({
             onClick={onClearPdfSource ?? (() => onFiltersChange({ ...filters, pdfSourceId: "" }))}
             className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-primary"
           >
-            {t("Selected PDF source")} <X size={13} />
+            {t("Selected source")} <X size={13} />
           </button>
         )}
       </div>
@@ -224,6 +236,7 @@ export default function BankToolbar({
             <option value="immersive_reading">{t("Immersive Reading")}</option>
             <option value="book">{t("Book")}</option>
             <option value="partner_chat">{t("Partner Chat")}</option>
+            <option value="chat">{t("Chat")}</option>
             <option value="import">{t("Imported")}</option>
           </select>
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { FileText, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { FileText, Image as ImageIcon, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { canRetryPdfImport, type PdfImportSummary } from "@/lib/question-bank-pdf-api";
 import Tooltip from "@/shared/ui/Tooltip";
@@ -11,7 +11,8 @@ const statuses = {
   partial: { label: "Partially imported", color: "bg-amber-500/10 text-amber-800 dark:text-amber-300" },
   draft: { label: "Awaiting import", color: "bg-muted text-foreground" },
   empty: { label: "No questions recognized", color: "bg-amber-500/10 text-amber-800 dark:text-amber-300" },
-  processing: { label: "Recognizing PDF", color: "bg-primary/10 text-primary" },
+  processing: { label: "Recognizing questions", color: "bg-primary/10 text-primary" },
+  needs_vision: { label: "Vision model needed", color: "bg-amber-500/10 text-amber-800 dark:text-amber-300" },
   deleted: { label: "Deleted", color: "bg-muted text-muted-foreground" },
 } as const;
 const field = "min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm";
@@ -53,7 +54,7 @@ export default function PdfImportLibrary({
   const [statusFilter, setStatusFilter] = useState("");
   const [editing, setEditing] = useState<{ id: string; category: string } | null>(null);
   if (!documents.length) {
-    return <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">{t("No PDF documents yet.")}</p>;
+    return <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">{t("No saved imports yet.")}</p>;
   }
 
   const showDeleted = statusFilter === "deleted";
@@ -67,7 +68,8 @@ export default function PdfImportLibrary({
   const visible = filteredDocuments.filter(document =>
     (!activeCategory || categoryValue(document.category) === activeCategory) &&
     (!statusFilter || importStatus(document) === statusFilter) &&
-    document.filename.toLocaleLowerCase().includes(keyword),
+    (document.photo_filenames?.length ? document.photo_filenames : [document.filename])
+      .some(name => name.toLocaleLowerCase().includes(keyword)),
   );
   const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" });
 
@@ -84,16 +86,16 @@ export default function PdfImportLibrary({
           type="search"
           value={search}
           onChange={event => setSearch(event.target.value)}
-          aria-label={t("Search PDFs by filename")}
-          placeholder={t("Search PDFs by filename")}
+          aria-label={t("Search source filenames")}
+          placeholder={t("Search source filenames")}
           className={field}
         />
-        <select aria-label={t("Filter by PDF category")} value={activeCategory} onChange={event => setCategoryFilter(event.target.value)} className={field}>
+        <select aria-label={t("Filter by source category")} value={activeCategory} onChange={event => setCategoryFilter(event.target.value)} className={field}>
           <option value="">{t("All categories")}</option>
           <option value={uncategorized}>{t("Uncategorized")}</option>
           {categories.map(name => <option key={name} value={categoryValue(name)}>{name}</option>)}
         </select>
-        <select aria-label={t("PDF import status")} value={statusFilter} onChange={event => setStatusFilter(event.target.value)} className={field}>
+        <select aria-label={t("Import status")} value={statusFilter} onChange={event => setStatusFilter(event.target.value)} className={field}>
           <option value="">{t("All statuses")}</option>
           {Object.entries(statuses).map(([status, { label }]) => <option key={status} value={status}>{t(label)}</option>)}
         </select>
@@ -102,33 +104,43 @@ export default function PdfImportLibrary({
         {categories.map(name => <option key={name} value={name} />)}
       </datalist>
       {visible.length ? (
-        <ul aria-label={t("PDF documents")} className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+        <ul aria-label={t("Saved imports")} className="divide-y divide-border overflow-hidden rounded-lg border border-border">
           {visible.map(document => {
             const status = statuses[importStatus(document)];
             const uploaded = new Date(document.created_at * 1000);
             const categoryName = document.category ?? t("Uncategorized");
             const deleted = document.deleted_at != null;
             const isEditing = !deleted && editing?.id === document.id;
+            const isPhoto = document.source_kind === "photo";
+            const SourceIcon = isPhoto ? ImageIcon : FileText;
+            // A photo batch is one import with several pages; show every
+            // filename instead of only the first one.
+            const sourceNames = document.photo_filenames?.length
+              ? [...document.photo_filenames]
+              : [document.filename];
+            const sourceLabel = sourceNames.join(" · ");
             return (
               <li key={document.id} className="space-y-2 px-3 py-3 sm:px-4">
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                   <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                    <FileText size={17} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <SourceIcon size={17} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <div className="min-w-0 space-y-1">
                       {deleted ? (
-                        <p className="break-all text-sm font-medium">{document.filename}</p>
+                        <p className="break-all text-sm font-medium" title={sourceLabel}>{sourceLabel}</p>
                       ) : (
-                        <button type="button" disabled={busy} onClick={() => onOpen(document.id)} className="break-all text-left text-sm font-medium hover:text-primary hover:underline disabled:opacity-40">
-                          {document.filename}
+                        <button type="button" title={sourceLabel} disabled={busy} onClick={() => onOpen(document.id)} className="break-all text-left text-sm font-medium hover:text-primary hover:underline disabled:opacity-40">
+                          {sourceLabel}
                         </button>
                       )}
                       <p className="text-xs text-muted-foreground">
                         <time dateTime={uploaded.toISOString()}>{dateFormat.format(uploaded)}</time>
-                        {" · "}{t("{{count}} pages", { count: document.page_count })}
+                        {" · "}{t(isPhoto ? "{{count}} photos" : "{{count}} pages", { count: document.page_count })}
                       </p>
                       {document.result && (
                         <p className="text-xs text-muted-foreground">
-                          {t("{{created}} imported · {{duplicates}} skipped as duplicates", { created: document.result.imported, duplicates: document.result.duplicates })}
+                          {document.target === "mistakes"
+                            ? t("Added {{created}} mistakes and updated {{updated}} existing questions.", { created: document.result.imported, updated: document.result.updated_mistakes ?? 0 })
+                            : t("{{created}} imported · {{duplicates}} skipped as duplicates", { created: document.result.imported, duplicates: document.result.duplicates })}
                         </p>
                       )}
                       {document.status === "draft" && Boolean(document.pending_count) && (
@@ -157,13 +169,13 @@ export default function PdfImportLibrary({
                     {canRetryPdfImport(document) && (
                       <button type="button" disabled={busy} onClick={() => onRetry(document)} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40">
                         <RotateCcw size={12} aria-hidden="true" />
-                        {t("Recognize PDF again")}
+                        {t("Recognize again")}
                       </button>
                     )}
-                    <Tooltip label={t("Change PDF category")} className="min-w-0 max-w-full">
+                    <Tooltip label={t("Change source category")} className="min-w-0 max-w-full">
                       <button
                         type="button"
-                        aria-label={`${t("Change PDF category")} (${categoryName})`}
+                        aria-label={`${t("Change source category")} (${categoryName})`}
                         aria-expanded={isEditing}
                         disabled={busy}
                         onClick={() => setEditing(isEditing ? null : { id: document.id, category: document.category ?? "" })}
@@ -188,7 +200,7 @@ export default function PdfImportLibrary({
                 )}
                 {isEditing && (
                   <form onSubmit={event => { event.preventDefault(); void saveCategory(); }} className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 p-2 sm:ml-7">
-                    <label htmlFor={categoryInputId} className="sr-only">{t("PDF category")}</label>
+                    <label htmlFor={categoryInputId} className="sr-only">{t("Source category")}</label>
                     <input
                       id={categoryInputId}
                       list={suggestionsId}
@@ -209,7 +221,7 @@ export default function PdfImportLibrary({
           })}
         </ul>
       ) : (
-        <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground" role="status">{t("No PDF documents match your filters.")}</p>
+        <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground" role="status">{t("No imports match your filters.")}</p>
       )}
     </div>
   );

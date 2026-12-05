@@ -148,7 +148,7 @@ export function previewPracticeImport(file: File, target: 'bank' | 'mistakes') {
   return request<ImportPreview>('/import/preview', { method: 'POST', body: data })
 }
 export const commitPracticeImport = (token: string) =>
-  request<{ created: number; duplicates: number }>('/import/commit', json({ token }))
+  request<{ created: number; duplicates: number; updated_mistakes?: number }>('/import/commit', json({ token }))
 export async function downloadPracticeTemplate(format: 'csv' | 'xlsx') {
   const response = await apiFetch(apiUrl(`${ROOT}/import/template?format=${format}`))
   if (!response.ok) throw new Error(`Request failed: ${response.status}`)

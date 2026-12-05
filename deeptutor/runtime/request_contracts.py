@@ -13,7 +13,7 @@ from deeptutor.runtime.capability_catalog import EmptyConfig
 
 
 class ChatRequestConfig(EmptyConfig):
-    pass
+    archive_photo_reply: str | None = Field(default=None, min_length=1, max_length=160)
 
 
 class AskQuestionsRequestConfig(EmptyConfig):

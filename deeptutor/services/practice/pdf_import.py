@@ -1,10 +1,13 @@
-"""Reviewable PDF intake for the scoped practice question bank."""
+"""Reviewable PDF and photo intake for the scoped practice question bank."""
 
 from __future__ import annotations
 
+import asyncio
 from bisect import bisect_left
 from collections import Counter, defaultdict
+from copy import deepcopy
 import hashlib
+from io import BytesIO
 import json
 import logging
 from math import ceil, floor
@@ -12,16 +15,19 @@ from pathlib import Path, PureWindowsPath
 import re
 import sqlite3
 import time
+from typing import Literal
 import uuid
 
 from .curriculum import textbook_section_ids
 from .importing import MAX_CELL, MAX_ROWS, normalize_question
+from .mistake_analyzer import solve_mistake, solve_selected
 from .pdf_math import (
     MAX_VISION_PAGES,
     PdfTextLine,
     extract_page_math_layout,
     normalize_math_markdown,
     resolve_pdf_vision_client,
+    transcribe_mistake_page,
     transcribe_page_with_vision,
 )
 from .pdf_topics import pdf_subject, prefill_pdf_topics
@@ -29,9 +35,20 @@ from .storage import PracticeStore
 
 MAX_PDF_BYTES = 50 * 1024 * 1024
 MAX_PDF_PAGES = 250
+MAX_PHOTOS = 10
+MAX_PHOTO_BYTES = 10 * 1024 * 1024
+MAX_PHOTO_BATCH_BYTES = 40 * 1024 * 1024
+_MAX_PHOTO_PIXELS = 30_000_000
+_MAX_PHOTO_EDGE = 2800
 MAX_OCR_PAGES = 50
 _PROCESSING_TIMEOUT = 35 * 60
+# Background answer/diagnosis fills run after the draft is visible; a crashed
+# process must not leave the import claiming analysis forever.
+_ANALYSIS_TIMEOUT = 30 * 60
 _EXTRACTION_BUDGET = 30 * 60
+# Stage 2 runs after the draft is already on screen; it keeps its own budget so
+# a slow recognition pass cannot eat the analysis allowance.
+_ANALYSIS_BUDGET = 20 * 60
 _PAGE_TEXT_LIMIT = 40_000
 _HEADING = re.compile(
     r"^(?P<name>[【\[]?(?:例题|例|练习|变式|真题)\s*[1-9]\d{0,2}\s*[】\]]?)[.．、:：]?\s*"
@@ -129,11 +146,37 @@ _FILL_BLANK_STEM = re.compile(
 _MEANINGFUL_STEM = re.compile(r"[A-Za-z0-9\u4e00-\u9fff]")
 _INLINE_SOLUTION_MARKER = re.compile(r"【(?:参考答案|答案|解析|解答|分析|详解|点评)】")
 _FIGURE_OPTION = re.compile(r"^[（(]见原卷图[象像形][）)]$")
+_PHOTO_QUESTION = re.compile(r"^\[QUESTION\]\s*", re.IGNORECASE)
+_PHOTO_ANSWER = re.compile(
+    r"^(?:(?:参考)?答案|(?:reference\s+)?answer)(?:\s*[:：]\s*|\s*$)", re.IGNORECASE
+)
+_PHOTO_EXPLANATION = re.compile(
+    r"^(?:解析|解答|explanation|solution)(?:\s*[:：]\s*|\s*$)", re.IGNORECASE
+)
+ImportSourceKind = Literal["pdf", "photo"]
+ImportTarget = Literal["bank", "mistakes"]
+FilterMode = Literal["by_marks", "all_as_mistakes"]
+Crop = tuple[int, int, int, int]
 _logger = logging.getLogger(__name__)
 
 
 class PdfImportConflict(ValueError):
     """The draft revision or state no longer accepts this update."""
+
+
+class NeedsVision(ValueError):
+    """A marked worksheet needs image input or the user's explicit OCR choice."""
+
+
+class AnalysisUnavailable(RuntimeError):
+    """The reasoning model could not produce a reviewed solution."""
+
+
+def valid_crop(box: object) -> bool:
+    if not isinstance(box, (list, tuple)) or len(box) != 4 or any(type(v) is not int for v in box):
+        return False
+    left, top, right, bottom = box
+    return 0 <= left <= right - 10 and right <= 1000 and 0 <= top <= bottom - 10 and bottom <= 1000
 
 
 def pdf_filename(filename: str) -> str:
@@ -164,6 +207,35 @@ def pdf_page_count(data: bytes) -> int:
     return pages
 
 
+def _photo_pdf(photos: list[bytes]) -> bytes:
+    """Store review photos as one orientation-corrected image per source page."""
+    from PIL import Image, ImageOps
+    import pymupdf
+
+    with pymupdf.open() as document:
+        for data in photos:
+            try:
+                with Image.open(BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as image:
+                    if image.width * image.height > _MAX_PHOTO_PIXELS:
+                        raise ValueError("Choose photos up to 30 megapixels each.")
+                    if getattr(image, "is_animated", False):
+                        raise ValueError("Choose still photos in JPEG, PNG, or WebP format.")
+                    with ImageOps.exif_transpose(image) as corrected:
+                        corrected.thumbnail((_MAX_PHOTO_EDGE, _MAX_PHOTO_EDGE))
+                        with (
+                            corrected.convert("RGBA") as layer,
+                            Image.new("RGB", layer.size, "white") as paper,
+                        ):
+                            paper.paste(layer, mask=layer.getchannel("A"))
+                            encoded = BytesIO()
+                            paper.save(encoded, format="JPEG", quality=94)
+                        page = document.new_page(width=corrected.width, height=corrected.height)
+                        page.insert_image(page.rect, stream=encoded.getvalue())
+            except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
+                raise ValueError("Choose readable JPEG, PNG, or WebP photos.") from exc
+        return document.tobytes()
+
+
 def _ocr_rows(page, engine) -> str:
     import pymupdf
 
@@ -173,6 +245,48 @@ def _ocr_rows(page, engine) -> str:
     raster = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
     result, _ = engine(raster.tobytes("png"))
     return "\n".join(row[1] for row in (result or []))
+
+
+def _rapidocr_reader():
+    """Read one page through the bundled PP-OCR models."""
+    try:
+        from rapidocr_onnxruntime import RapidOCR
+
+        engine = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+    except (ImportError, OSError, RuntimeError) as exc:
+        raise NeedsVision(
+            "Local OCR could not start. Check the question module's RapidOCR installation "
+            "or configure an image-capable model."
+        ) from exc
+    return lambda page: _ocr_rows(page, engine)
+
+
+def _local_ocr_reader():
+    """Prefer a local vision OCR model; PP-OCR remains the offline fallback."""
+    try:
+        from .local_ocr import ollama_engine
+
+        model_reader = ollama_engine()
+    except RuntimeError:
+        _logger.warning("Local OCR model server unavailable; using PP-OCR", exc_info=True)
+        model_reader = None
+    if model_reader is None:
+        return _rapidocr_reader()
+    fallback = None
+
+    def read(page):
+        nonlocal fallback
+        try:
+            return model_reader.read(page)
+        except Exception:
+            _logger.warning(
+                "Local OCR model could not read a page; falling back to PP-OCR", exc_info=True
+            )
+            if fallback is None:
+                fallback = _rapidocr_reader()
+            return fallback(page)
+
+    return read
 
 
 def _strip_md_line(line: str) -> str:
@@ -434,6 +548,7 @@ def _extract_pages_into_blocks(
     allow_answer_section: bool,
     math_topic_hints: bool = True,
     doc_title: str = "",
+    photo: bool = False,
 ) -> tuple[list[dict], list[tuple[int, list[str]]]]:
     question_blocks: list[dict] = []
     answer_pages: list[tuple[int, list[str]]] = []
@@ -495,6 +610,7 @@ def _extract_pages_into_blocks(
                 continue
             heading = _HEADING.match(line)
             reference = _EXAM_REFERENCE.match(line)
+            unnumbered = _PHOTO_QUESTION.match(line) if photo else None
             if heading and not exercise_page and _THEORY_ITEM.match(line[heading.end() :]):
                 current = None
                 continue
@@ -509,17 +625,16 @@ def _extract_pages_into_blocks(
                 continue
             if heading and theory_page and not heading["name"]:
                 heading = None
-            if reference or heading:
+            if reference or heading or unnumbered:
                 if len(question_blocks) >= MAX_ROWS:
                     warnings.append("Only the first 500 numbered candidates were extracted.")
                     return question_blocks, answer_pages
-                number = (
-                    (reference["number"] or reference["exam_number"])
-                    if reference
-                    else (heading["name"] or heading["di_number"] or heading["number"]).strip(
-                        "【】[]"
-                    )
-                )
+                number = ""
+                if reference:
+                    number = reference["number"] or reference["exam_number"]
+                elif heading:
+                    number = (heading["name"] or heading["di_number"] or heading["number"]).strip("【】[]")
+                start = heading or unnumbered
                 prefix_type = (
                     _section_type_for(heading["prefix"])
                     if heading and heading["prefix"]
@@ -531,7 +646,7 @@ def _extract_pages_into_blocks(
                     "end_page": page_index,
                     "start_line": line_idx,
                     "end_line": line_idx,
-                    "lines": [] if reference else [line[heading.end() :].strip()],
+                    "lines": [line[start.end() :].strip()] if start and not reference else [],
                     "textbook_section_id": section_id,
                     "section_type": prefix_type or section_type,
                 }
@@ -769,6 +884,226 @@ def normalize_pdf_question(
     return normalized
 
 
+def _questions_from_pages(
+    pages: list[tuple[int, list[str]]],
+    warnings: list[str],
+    *,
+    doc_title: str = "",
+    math_topic_hints: bool = True,
+    photo: bool = False,
+) -> list[dict]:
+    blocks, answer_pages = _extract_pages_into_blocks(
+        pages, warnings, allow_answer_section=True, math_topic_hints=math_topic_hints,
+        doc_title=doc_title, photo=photo,
+    )
+    candidates = [
+        (question, block["section_type"])
+        for block in blocks
+        if (question := _candidate(block, photo=photo))
+    ]
+    questions = [question for question, _ in candidates]
+    if answer_pages and questions:
+        expected_numbers = {_normalize_number(q["number"]) for q in questions if q["number"]}
+        parsed_answers = _parse_answer_section(answer_pages, expected_numbers, doc_title)
+        sections = [section for _, section in candidates]
+        matched = _apply_trailing_answers(questions, sections, parsed_answers)
+        header = next((line for line in answer_pages[0][1] if line.strip()), "")
+        if not matched and _STANDALONE_ANSWER_TITLE.fullmatch(_strip_md_line(header)):
+            # A bare answer label can be the inline solution to one question.
+            blocks, _ = _extract_pages_into_blocks(
+                pages, [], allow_answer_section=False, math_topic_hints=math_topic_hints,
+                doc_title=doc_title, photo=photo,
+            )
+            questions = [question for block in blocks if (question := _candidate(block, photo=photo))]
+    return questions
+
+
+def _questions_from_photos(pages: list[tuple[int, list[str]]], warnings: list[str]) -> list[dict]:
+    # Each photo can be an unrelated exercise, so extract and match answers within each photo.
+    ignored_headers = (_FOOTER, _EXERCISE_LABEL, _SECTION_DIVIDER, _QUESTION_SECTION_HEADER)
+    answer_headers = (_ANSWER_SECTION_HEADER, _ANSWER, _EXPLANATION, _PHOTO_ANSWER, _PHOTO_EXPLANATION)
+    questions: list[dict] = []
+    for page, lines in pages:
+        for start, line in enumerate(lines):
+            first = _strip_md_line(line)
+            if first and not any(pattern.fullmatch(first) for pattern in ignored_headers):
+                break
+        else:
+            continue
+        if any(pattern.match(first) for pattern in answer_headers):
+            continue
+        found = _questions_from_pages([(page, lines)], warnings, math_topic_hints=False, photo=True)
+        if not found and not (_HEADING.match(first) or _PHOTO_QUESTION.match(first)):
+            # OCR can return an isolated question without a printed number.
+            candidate = _candidate(
+                {
+                    "number": "",
+                    "page": page,
+                    "end_page": page,
+                    "lines": lines[start:],
+                    "textbook_section_id": "",
+                    "section_type": _section_type_for(lines[start - 1]) if start else "",
+                },
+                photo=True,
+            )
+            if candidate and any(char.isalnum() for char in candidate["question"]):
+                found = [candidate]
+        remaining = MAX_ROWS - len(questions)
+        questions.extend(found[:remaining])
+        if len(found) > remaining:
+            warnings.append("Only the first 500 candidates were extracted.")
+            break
+    for question in questions:
+        question["approved"] = False
+    return questions
+
+
+def _mistake_question(raw: dict, page: int) -> dict | None:
+    def cell(key: str) -> str:
+        value = raw.get(key)
+        return str(value).strip()[:MAX_CELL] if isinstance(value, (str, int, float)) else ""
+
+    stem = cell("question")
+    if not stem:
+        return None
+    options = raw.get("options")
+    options = (
+        {
+            key.upper(): value.strip()[:MAX_CELL]
+            for key, value in options.items()
+            if isinstance(key, str)
+            and key.upper() in tuple("ABCDEFGHIJ")
+            and isinstance(value, str)
+        }
+        if isinstance(options, dict)
+        else {}
+    )
+    kind = cell("question_type")
+    if kind not in {"single_choice", "multi_choice", "true_false", "fill_blank", "short_answer"}:
+        kind = "single_choice" if options else "short_answer"
+    mark = cell("mark_status")
+    answer, explanation = cell("printed_or_corrected_answer"), cell("printed_explanation")
+    return _format_question_math(
+        {
+            "id": uuid.uuid4().hex,
+            "number": cell("number")[:80],
+            "page": page,
+            "end_page": page,
+            "question": stem,
+            "options": options,
+            "question_type": kind,
+            "correct_answer": answer,
+            "explanation": explanation,
+            "answer_source": "photo" if answer else "",
+            "explanation_source": "photo" if explanation else "",
+            "mark_status": mark if mark in {"wrong", "partial", "correct"} else "unmarked",
+            "user_answer": normalize_math_markdown(cell("user_answer"))[:MAX_CELL],
+            "figure_crop": raw.get("figure_bbox") if valid_crop(raw.get("figure_bbox")) else None,
+            "answer_crop": raw.get("answer_bbox") if valid_crop(raw.get("answer_bbox")) else None,
+            "ai_judgment": "",
+            "error_causes": [],
+            "difficulty": "",
+            "textbook_section_id": "",
+            "tags": [],
+            "approved": False,
+            "status": "pending",
+            "entry_id": None,
+        }
+    )
+
+
+def _select_mistakes(questions: list[dict], mode: FilterMode) -> None:
+    unmarked = len(questions) <= 2 and all(q["mark_status"] == "unmarked" for q in questions)
+    for q in questions:
+        q["approved"] = (
+            mode == "all_as_mistakes" or unmarked or q["mark_status"] in {"wrong", "partial"}
+        )
+
+
+def extract_mistakes(
+    path: Path, document: dict, use_ocr_fallback: bool, *, analyze: bool = True
+) -> tuple[list[dict], list[str]]:
+    import pymupdf
+
+    client = None if use_ocr_fallback else resolve_pdf_vision_client()
+    if not use_ocr_fallback and client is None:
+        raise NeedsVision(
+            "Configure an image-capable model or choose local OCR and review its transcription."
+        )
+    questions: list[dict] = []
+    warnings: list[str] = []
+    read_page = None
+    skipped = []
+    if use_ocr_fallback:
+        read_page = _local_ocr_reader()
+        warnings.append(
+            "Local OCR was used. Check the questions, handwriting and grading marks manually."
+        )
+    deadline = time.monotonic() + _EXTRACTION_BUDGET
+    with pymupdf.open(path) as pdf:
+        for index, page in enumerate(pdf, 1):
+            remaining = deadline - time.monotonic()
+            page_limit = MAX_OCR_PAGES if use_ocr_fallback else MAX_VISION_PAGES
+            if remaining <= 0 or index > page_limit or len(questions) >= MAX_ROWS:
+                warnings.append(
+                    f"Recognition stopped before page {index}. Review the remaining pages manually."
+                )
+                break
+            try:
+                if use_ocr_fallback:
+                    lines = read_page(page)[:_PAGE_TEXT_LIMIT].splitlines()
+                    found = _questions_from_photos([(index, lines)], warnings)
+                    for row in found:
+                        row.update(
+                            mark_status="unmarked",
+                            answer_source="photo" if row["correct_answer"] else "",
+                            explanation_source="photo" if row["explanation"] else "",
+                        )
+                        _format_question_math(row)
+                else:
+                    records = transcribe_mistake_page(page, client, min(180, remaining))
+                    found = [q for item in records if (q := _mistake_question(item, index))]
+            except Exception:
+                _logger.warning(
+                    "Could not recognize marked worksheet page %d", index, exc_info=True
+                )
+                skipped.append(index)
+                continue
+            _select_mistakes(found, document["filter_mode"])
+            limit = MAX_ROWS - len(questions)
+            questions.extend(found[:limit])
+            if len(found) > limit:
+                warnings.append(f"Only the first {MAX_ROWS} questions were extracted.")
+                break
+    if skipped:
+        if not questions and not use_ocr_fallback:
+            raise NeedsVision(
+                "The vision model could not read the worksheet. Check model settings or choose local OCR."
+            )
+        warnings.append("Recognition failed on pages " + ", ".join(map(str, skipped)) + ".")
+    if not questions:
+        warnings.append("No questions were recognized. Add questions from the source manually.")
+    if analyze:
+        analyze_mistakes(questions, warnings, path, document)
+    return questions, warnings
+
+
+def analyze_mistakes(
+    questions: list[dict], warnings: list[str], path: Path, document: dict
+) -> None:
+    """Fill answers, diagnoses and textbook sections for an already published draft."""
+    approved = [q for q in questions if q["approved"]]
+    if document["auto_solve"] and approved:
+        failed = asyncio.run(solve_selected(approved, path, _ANALYSIS_BUDGET))
+        if failed:
+            warnings.append(
+                f"AI analysis was unavailable for {failed} question(s). Review or retry them individually."
+            )
+    prefill_pdf_topics(
+        approved, pdf_subject(document["filename"]), use_model=document["auto_solve"]
+    )
+
+
 def extract_pdf_draft(
     path: Path,
     *,
@@ -776,10 +1111,12 @@ def extract_pdf_draft(
     source_id: str | None = None,
     filename: str = "",
     use_topic_model: bool = False,
+    source_kind: ImportSourceKind = "pdf",
 ) -> tuple[list[dict], list[str]]:
-    """Extract numbered candidates. The original page always remains the authority."""
+    """Extract review candidates from PDF pages or a batch of photo pages."""
     import pymupdf
 
+    photo = source_kind == "photo"
     pages: list[tuple[int, list[str]]] = []
     layouts: dict[int, tuple[float, list[PdfTextLine]]] = {}
     pages_without_text = 0
@@ -832,7 +1169,7 @@ def extract_pdf_draft(
                     try:
                         remaining = max(15.0, min(180.0, budget_end - time.monotonic()))
                         transcribed = transcribe_page_with_vision(
-                            page, client=vision_client, timeout=remaining
+                            page, client=vision_client, timeout=remaining, photo=photo,
                         )
                         if transcribed:
                             lines = transcribed
@@ -887,39 +1224,13 @@ def extract_pdf_draft(
             if bounded:
                 pages.append((page_index, bounded))
 
-    doc_title = _document_title(pages)
-    subject = pdf_subject(filename or path.name)
-    if not subject:
-        subject = pdf_subject(doc_title)
-    math_topic_hints = subject in {"", "math"}
-    question_blocks, answer_pages = _extract_pages_into_blocks(
-        pages, warnings, allow_answer_section=True, math_topic_hints=math_topic_hints,
-        doc_title=doc_title,
+    doc_title = "" if photo else _document_title(pages)
+    subject = pdf_subject(filename or path.name) or pdf_subject(doc_title)
+    questions = (
+        _questions_from_photos(pages, warnings) if photo else _questions_from_pages(
+            pages, warnings, doc_title=doc_title, math_topic_hints=subject in {"", "math"},
+        )
     )
-    candidates: list[tuple[dict, str]] = [
-        (candidate, block.get("section_type", ""))
-        for block in question_blocks
-        if (candidate := _candidate(block))
-    ]
-    questions = [item for item, _ in candidates]
-    question_sections = [sec for _, sec in candidates]
-
-    if answer_pages and questions:
-        expected_numbers = {_normalize_number(q["number"]) for q in questions}
-        parsed_answers = _parse_answer_section(answer_pages, expected_numbers, doc_title)
-        matched = _apply_trailing_answers(questions, question_sections, parsed_answers)
-        header = next((line for line in answer_pages[0][1] if line.strip()), "")
-        if not matched and _STANDALONE_ANSWER_TITLE.fullmatch(_strip_md_line(header)):
-            # A bare answer label can be the inline solution to one question.
-            fallback_warnings: list[str] = []
-            question_blocks, _ = _extract_pages_into_blocks(
-                pages, fallback_warnings, allow_answer_section=False,
-                math_topic_hints=math_topic_hints, doc_title=doc_title,
-            )
-            questions = [
-                candidate for block in question_blocks if (candidate := _candidate(block))
-            ]
-
     questions = [_format_question_math(question) for question in questions]
     if fallback_page_numbers:
         for question in questions:
@@ -934,7 +1245,8 @@ def extract_pdf_draft(
 
     if ocr_pages:
         warnings.append(
-            "Local OCR was used. Check symbols, diagrams, and page ranges against the PDF."
+            "Local OCR was used. Check text, formulas, and diagrams against the photos."
+            if photo else "Local OCR was used. Check symbols, diagrams, and page ranges against the PDF."
         )
     if formula_fallback_pages:
         warnings.append(
@@ -942,29 +1254,33 @@ def extract_pdf_draft(
         )
     if pages_without_text:
         warnings.append(
-            f"{pages_without_text} page(s) yielded no text. Add missing questions from the source."
+            "Some photos yielded no text. Add missing questions from the original photos."
+            if photo else f"{pages_without_text} page(s) yielded no text. Add missing questions from the source."
         )
-    if not questions:
+    if photo and not vision_pages and not ocr_pages and not ocr_enabled:
+        warnings.append("Photo recognition needs an image-capable model or local OCR.")
+    elif not photo and not questions:
         warnings.append(
             "No numbered questions were detected. Add questions from the source manually."
         )
-    prefill_pdf_topics(questions, subject, use_model=use_topic_model)
+    prefill_pdf_topics(questions, subject, use_model=use_topic_model and not photo)
     return questions, warnings
 
 
-def _candidate(block: dict) -> dict | None:
+def _candidate(block: dict, *, photo: bool = False) -> dict | None:
     fields: dict[str, list[str]] = {"question": [], "correct_answer": [], "explanation": []}
     field = "question"
     for line in block["lines"]:
-        field_match = _ANSWER.match(line)
+        plain = _strip_md_line(line) if photo else line
+        field_match = _ANSWER.match(plain) or (photo and _PHOTO_ANSWER.match(plain))
         if field_match:
             field = "correct_answer"
-            line = line[field_match.end() :]
+            line = plain[field_match.end() :]
         else:
-            field_match = _EXPLANATION.match(line)
+            field_match = _EXPLANATION.match(plain) or (photo and _PHOTO_EXPLANATION.match(plain))
             if field_match:
                 field = "explanation"
-                line = line[field_match.end() :]
+                line = plain[field_match.end() :]
         fields[field].append(line)
     stem, answer, explanation = ("\n".join(lines)[:MAX_CELL].strip() for lines in fields.values())
     if not stem:
@@ -1057,7 +1373,9 @@ def pdf_sources_for_entries(
         return {}
     placeholders = ",".join("?" for _ in entry_ids)
     rows = conn.execute(
-        f"""SELECT s.entry_id, s.document_id, d.filename, s.page, s.end_page, s.number
+        f"""SELECT s.entry_id, s.document_id,
+                   COALESCE(json_extract(d.photo_filenames_json, '$[' || (s.page - 1) || ']'), d.filename),
+                   s.page, s.end_page, s.number, d.source_kind
             FROM practice_pdf_sources s JOIN practice_pdf_imports d ON d.id=s.document_id
             WHERE s.entry_id IN ({placeholders})
             ORDER BY s.document_id, s.page, s.end_page, s.number""",  # nosec B608 - placeholders only
@@ -1065,7 +1383,7 @@ def pdf_sources_for_entries(
     )
     result: dict[int, list[dict]] = {}
     for row in rows:
-        entry_id, document_id, filename, page, end_page, number = row
+        entry_id, document_id, filename, page, end_page, number, source_kind = row
         result.setdefault(entry_id, []).append(
             dict(
                 document_id=document_id,
@@ -1073,6 +1391,7 @@ def pdf_sources_for_entries(
                 page=page,
                 end_page=end_page,
                 number=number,
+                source_kind=source_kind,
             )
         )
     return result
@@ -1083,6 +1402,8 @@ def initialize_pdf_imports(conn: sqlite3.Connection) -> None:
                 CREATE TABLE IF NOT EXISTS practice_pdf_imports (
                     id TEXT PRIMARY KEY,
                     filename TEXT NOT NULL,
+                    source_kind TEXT NOT NULL DEFAULT 'pdf',
+                    photo_filenames_json TEXT NOT NULL DEFAULT '[]',
                     page_count INTEGER NOT NULL,
                     created_at REAL NOT NULL,
                     status TEXT NOT NULL,
@@ -1112,6 +1433,61 @@ def initialize_pdf_imports(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE practice_pdf_imports ADD COLUMN extraction_started_at REAL")
     if "deleted_at" not in columns:
         conn.execute("ALTER TABLE practice_pdf_imports ADD COLUMN deleted_at REAL")
+    if "source_kind" not in columns:
+        conn.execute("ALTER TABLE practice_pdf_imports ADD COLUMN source_kind TEXT NOT NULL DEFAULT 'pdf'")
+    if "photo_filenames_json" not in columns:
+        conn.execute("ALTER TABLE practice_pdf_imports ADD COLUMN photo_filenames_json TEXT NOT NULL DEFAULT '[]'")
+    if "target" not in columns:
+        conn.execute("ALTER TABLE practice_pdf_imports ADD COLUMN target TEXT NOT NULL DEFAULT 'bank'")
+    if "filter_mode" not in columns:
+        conn.execute("ALTER TABLE practice_pdf_imports ADD COLUMN filter_mode TEXT NOT NULL DEFAULT 'by_marks'")
+    if "auto_solve" not in columns:
+        conn.execute("ALTER TABLE practice_pdf_imports ADD COLUMN auto_solve INTEGER NOT NULL DEFAULT 1")
+    if "analysis_pending" not in columns:
+        conn.execute(
+            "ALTER TABLE practice_pdf_imports ADD COLUMN analysis_pending INTEGER NOT NULL DEFAULT 0"
+        )
+    if "analysis_revision" not in columns:
+        conn.execute("ALTER TABLE practice_pdf_imports ADD COLUMN analysis_revision INTEGER")
+
+
+def _can_merge_analysis(current: dict, original: dict) -> bool:
+    if current.get("status") != "pending" or not current.get("approved"):
+        return False
+    # A different answer, stem or source region requires a new diagnosis. Normalize
+    # empty values since saving an OCR draft through the API fills missing fields.
+    inputs = (
+        "page",
+        "end_page",
+        "number",
+        "question_type",
+        "question",
+        "options",
+        "user_answer",
+        "mark_status",
+        "correct_answer",
+        "explanation",
+        "figure_crop",
+        "answer_crop",
+    )
+    return all((current.get(key) or None) == (original.get(key) or None) for key in inputs)
+
+
+def _merge_analysis_question(current: dict, fresh: dict) -> None:
+    """Fill a stored draft question with background analysis, never overwriting edits."""
+    for key, source in (("correct_answer", "answer_source"), ("explanation", "explanation_source")):
+        value = str(fresh.get(key) or "").strip()
+        if not value or str(current.get(key) or "").strip():
+            continue
+        current[key] = value
+        if fresh.get(source):
+            current[source] = fresh[source]
+    for key in ("ai_judgment", "difficulty", "textbook_section_id"):
+        value = str(fresh.get(key) or "").strip()
+        if value and not str(current.get(key) or "").strip():
+            current[key] = value
+    if fresh.get("error_causes") and not current.get("error_causes"):
+        current["error_causes"] = fresh["error_causes"]
 
 
 class PdfImportStore(PracticeStore):
@@ -1119,9 +1495,51 @@ class PdfImportStore(PracticeStore):
     def source_directory(self) -> Path:
         return self.db_path.with_name(self.db_path.name + "-pdf-imports")
 
-    def create(self, filename: str, data: bytes) -> dict:
-        filename = pdf_filename(filename)
-        page_count = pdf_page_count(data)
+    def create(
+        self,
+        filename: str,
+        data: bytes,
+        target: ImportTarget = "bank",
+        filter_mode: FilterMode = "by_marks",
+        auto_solve: bool = True,
+    ) -> dict:
+        return self._create(
+            pdf_filename(filename), data, pdf_page_count(data), target, filter_mode, auto_solve
+        )
+
+    def create_photos(
+        self,
+        photos: list[tuple[str, bytes]],
+        target: ImportTarget = "bank",
+        filter_mode: FilterMode = "by_marks",
+        auto_solve: bool = True,
+    ) -> dict:
+        filenames = []
+        for filename, _ in photos:
+            name = PureWindowsPath(filename).name
+            filenames.append("".join(char for char in name if ord(char) >= 32)[:240] or "photo")
+        data = _photo_pdf([content for _, content in photos])
+        return self._create(
+            filenames[0],
+            data,
+            len(photos),
+            target,
+            filter_mode,
+            auto_solve,
+            photo_filenames=filenames,
+        )
+
+    def _create(
+        self,
+        filename: str,
+        data: bytes,
+        page_count: int,
+        target: ImportTarget,
+        filter_mode: FilterMode,
+        auto_solve: bool,
+        *,
+        photo_filenames: list[str] | None = None,
+    ) -> dict:
         source_id = uuid.uuid4().hex
         self.source_directory.mkdir(parents=True, exist_ok=True)
         source = self.source_directory / (source_id + ".pdf")
@@ -1130,66 +1548,179 @@ class PdfImportStore(PracticeStore):
                 file.write(data)
             with self.connect() as conn:
                 conn.execute(
-                    """INSERT INTO practice_pdf_imports(id, filename, page_count, created_at, status)
-                    VALUES (?, ?, ?, ?, 'processing')""",
-                    (source_id, filename, page_count, time.time()),
+                    """INSERT INTO practice_pdf_imports(
+                        id, filename, source_kind, photo_filenames_json, page_count, created_at, status,
+                        target, filter_mode, auto_solve
+                    ) VALUES (?, ?, ?, ?, ?, ?, 'processing', ?, ?, ?)""",
+                    (
+                        source_id, filename, "photo" if photo_filenames else "pdf",
+                        json.dumps(photo_filenames or [], ensure_ascii=False), page_count, time.time(),
+                        target, filter_mode, auto_solve,
+                    ),
                 )
         except Exception:
             source.unlink(missing_ok=True)
             raise
         return self.get(source_id)
 
-    def retry_extraction(self, source_id: str, revision: int) -> dict:
+    def retry_extraction(
+        self, source_id: str, revision: int, filter_mode: FilterMode | None = None,
+        auto_solve: bool | None = None,
+    ) -> dict:
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             self._finish_interrupted(conn)
             document = self._get(conn, source_id)
-            if document["revision"] != revision or document["status"] != "draft":
-                raise PdfImportConflict("PDF review changed. Reload the draft and try again.")
+            if document["revision"] != revision or document["status"] not in {"draft", "needs_vision"}:
+                raise PdfImportConflict("The review draft changed. Reload it and try again.")
             if (document["result"] and document["result"]["total"]) or any(
                 question["status"] != "pending" for question in document["questions"]
             ):
-                raise PdfImportConflict("This PDF already has reviewed questions.")
+                raise PdfImportConflict("This import already has reviewed questions.")
             if not (self.source_directory / (source_id + ".pdf")).is_file():
-                raise LookupError("The original PDF is unavailable")
+                raise LookupError("The original source is unavailable.")
             conn.execute(
                 """UPDATE practice_pdf_imports SET status='processing', revision=revision+1,
-                       extraction_started_at=? WHERE id=?""",
-                (time.time(), source_id),
+                       analysis_pending=0, extraction_started_at=?,
+                       filter_mode=COALESCE(?, filter_mode),
+                       auto_solve=COALESCE(?, auto_solve) WHERE id=?""",
+                (time.time(), filter_mode, auto_solve, source_id),
             )
             return self._get(conn, source_id)
 
-    def extract(self, source_id: str, revision: int | None = None) -> None:
+    def extract(self, source_id: str, revision: int | None = None, use_ocr_fallback: bool = False) -> None:
         document = self.get(source_id)
         if document["status"] != "processing" or (
             revision is not None and document["revision"] != revision
         ):
             return
+        status = "draft"
+        pending = False
+        path = None
         try:
-            path, filename = self.source_path(source_id)
-            questions, warnings = extract_pdf_draft(
-                path, source_id=source_id, filename=filename, use_topic_model=True
-            )
+            path, _ = self.source_path(source_id)
+            if document["target"] == "mistakes":
+                questions, warnings = extract_mistakes(
+                    path, document, use_ocr_fallback, analyze=False
+                )
+                pending = bool(
+                    status == "draft"
+                    and document["auto_solve"]
+                    and any(question["approved"] for question in questions)
+                )
+            else:
+                questions, warnings = extract_pdf_draft(
+                    path, source_id=source_id, filename=document["filename"], use_topic_model=True,
+                    source_kind=document["source_kind"],
+                )
+        except NeedsVision as exc:
+            questions, warnings, status = [], [str(exc)], "needs_vision"
         except Exception:
-            _logger.warning("Practice PDF candidate extraction failed", exc_info=True)
-            questions, warnings = [], ["Extraction failed. Add questions from the original PDF."]
+            _logger.warning("Practice question extraction failed", exc_info=True)
+            questions, warnings = [], ["Extraction failed. Add questions from the original source."]
         if not questions and document["questions"]:
             questions = document["questions"]
-            warnings = [
-                "No new questions were recognized. Your previous review draft is still available."
-            ]
+            warnings.insert(0, "No new questions were recognized. Your previous review draft is still available.")
+        # Publish the transcription first: the review UI opens while the slower
+        # answer/diagnosis pass keeps running in this same background task.
+        published = self._publish_draft(
+            source_id,
+            document["revision"],
+            status,
+            warnings,
+            questions,
+            analysis_pending=pending,
+        )
+        if not published or not pending or path is None:
+            return
+        self._merge_analysis(source_id, questions, warnings, path, document)
+
+    def _publish_draft(
+        self,
+        source_id: str,
+        revision: int,
+        status: str,
+        warnings: list[str],
+        questions: list[dict],
+        *,
+        analysis_pending: bool,
+    ) -> bool:
         with self.connect() as conn:
-            conn.execute(
-                """UPDATE practice_pdf_imports SET status='draft', revision=revision+1,
-                       extraction_started_at=NULL, warnings_json=?, questions_json=?
+            published = conn.execute(
+                """UPDATE practice_pdf_imports SET status=?, revision=revision+1,
+                       extraction_started_at=?, warnings_json=?, questions_json=?,
+                       analysis_pending=?, analysis_revision=?
                    WHERE id=? AND status='processing' AND revision=?""",
                 (
+                    status,
+                    time.time() if analysis_pending else None,
                     json.dumps(warnings, ensure_ascii=False),
                     json.dumps(questions, ensure_ascii=False),
+                    analysis_pending,
+                    # Editing advances revision, while this publication still owns the analysis.
+                    revision + 1 if analysis_pending else None,
                     source_id,
-                    document["revision"],
+                    revision,
                 ),
             )
+            return published.rowcount == 1
+
+    def _merge_analysis(
+        self,
+        source_id: str,
+        questions: list[dict],
+        warnings: list[str],
+        path: Path,
+        document: dict,
+    ) -> None:
+        analyzed = deepcopy(questions)
+        try:
+            analyze_mistakes(analyzed, warnings, path, document)
+        except Exception:
+            _logger.warning("Mistake analysis failed", exc_info=True)
+            warnings.append(
+                "AI analysis was unavailable. Review or retry the questions individually."
+            )
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                """SELECT status, questions_json, warnings_json FROM practice_pdf_imports
+                   WHERE id=? AND analysis_pending=1 AND analysis_revision=?""",
+                (source_id, document["revision"] + 1),
+            ).fetchone()
+            if row is None:
+                return
+            stored = json.loads(row["questions_json"] or "[]")
+            by_id = {question.get("id"): question for question in stored}
+            originals = {question["id"]: question for question in questions}
+            for fresh in analyzed:
+                current = by_id.get(fresh.get("id"))
+                original = originals.get(fresh.get("id"))
+                if current is not None and original is not None and _can_merge_analysis(current, original):
+                    _merge_analysis_question(current, fresh)
+            merged_warnings = json.loads(row["warnings_json"] or "[]")
+            for warning in warnings:
+                if warning not in merged_warnings:
+                    merged_warnings.append(warning)
+            if row["status"] == "draft":
+                conn.execute(
+                    """UPDATE practice_pdf_imports SET revision=revision+1, analysis_pending=0,
+                           extraction_started_at=NULL, warnings_json=?, questions_json=?
+                       WHERE id=? AND status='draft'""",
+                    (
+                        json.dumps(merged_warnings, ensure_ascii=False),
+                        json.dumps(stored, ensure_ascii=False),
+                        source_id,
+                    ),
+                )
+            elif row["status"] != "processing":
+                # The learner committed or the source changed meanwhile; keep
+                # their copy and only stop advertising pending analysis. A
+                # newer recognition owns the row while it is processing.
+                conn.execute(
+                    "UPDATE practice_pdf_imports SET analysis_pending=0, extraction_started_at=NULL WHERE id=?",
+                    (source_id,),
+                )
 
     def _finish_interrupted(self, conn: sqlite3.Connection) -> None:
         conn.execute(
@@ -1197,15 +1728,25 @@ class PdfImportStore(PracticeStore):
                    extraction_started_at=NULL, warnings_json=?
                WHERE status='processing' AND COALESCE(extraction_started_at, created_at) < ?""",
             (
-                json.dumps(["Extraction was interrupted. Recognize the PDF again to retry."]),
+                json.dumps(["Extraction was interrupted. Run recognition again to retry."]),
                 time.time() - _PROCESSING_TIMEOUT,
             ),
+        )
+        conn.execute(
+            """UPDATE practice_pdf_imports SET analysis_pending=0, revision=revision+1,
+                   extraction_started_at=NULL
+               WHERE analysis_pending=1 AND COALESCE(extraction_started_at, created_at) < ?""",
+            (time.time() - _ANALYSIS_TIMEOUT,),
         )
 
     @staticmethod
     def _serialize(row: sqlite3.Row, *, include_questions: bool) -> dict:
         data = dict(row)
         data.pop("extraction_started_at", None)
+        data.pop("analysis_revision", None)
+        data["photo_filenames"] = json.loads(data.pop("photo_filenames_json", None) or "[]")
+        data["auto_solve"] = bool(data["auto_solve"])
+        data["analysis_pending"] = bool(data.get("analysis_pending") or 0)
         data["warnings"] = json.loads(data.pop("warnings_json"))
         data["result"] = json.loads(data.pop("result_json") or "null")
         if include_questions:
@@ -1219,8 +1760,9 @@ class PdfImportStore(PracticeStore):
         with self.connect() as conn:
             self._finish_interrupted(conn)
             rows = conn.execute(
-                """SELECT id, filename, page_count, created_at, status, category, deleted_at,
-                          revision, warnings_json, result_json,
+                """SELECT id, filename, source_kind, page_count, created_at, status, category, deleted_at,
+                          revision, warnings_json, result_json, target, filter_mode, auto_solve,
+                          analysis_pending, photo_filenames_json,
                           MAX(0, json_array_length(questions_json)
                               - COALESCE(json_extract(result_json, '$.total'), 0)) AS pending_count
                    FROM practice_pdf_imports
@@ -1238,9 +1780,9 @@ class PdfImportStore(PracticeStore):
             if (document["deleted_at"] is not None) == deleted:
                 return document
             if document["revision"] != revision:
-                raise PdfImportConflict("PDF import changed. Refresh the list and try again.")
+                raise PdfImportConflict("The import changed. Refresh the list and try again.")
             if document["status"] == "processing":
-                raise PdfImportConflict("PDF extraction is still running")
+                raise PdfImportConflict("Question recognition is still running.")
             conn.execute(
                 "UPDATE practice_pdf_imports SET deleted_at=?, revision=revision+1 WHERE id=?",
                 (time.time() if deleted else None, source_id),
@@ -1255,7 +1797,7 @@ class PdfImportStore(PracticeStore):
                 (category, source_id),
             )
             if not updated.rowcount:
-                raise LookupError("PDF import not found")
+                raise LookupError("Source import not found.")
         return category
 
     def _get(self, conn: sqlite3.Connection, source_id: str, *, include_deleted: bool = False) -> dict:
@@ -1264,7 +1806,7 @@ class PdfImportStore(PracticeStore):
             (source_id, include_deleted),
         ).fetchone()
         if not row:
-            raise LookupError("PDF import not found")
+            raise LookupError("Source import not found.")
         return self._serialize(row, include_questions=True)
 
     def get(self, source_id: str) -> dict:
@@ -1272,17 +1814,32 @@ class PdfImportStore(PracticeStore):
             self._finish_interrupted(conn)
             return self._get(conn, source_id)
 
-    def source_path(self, source_id: str) -> tuple[Path, str]:
+    def source_path(
+        self, source_id: str, *, source_kind: ImportSourceKind | None = None
+    ) -> tuple[Path, str]:
         with self.connect() as conn:
             row = conn.execute(
-                "SELECT filename FROM practice_pdf_imports WHERE id=?", (source_id,)
+                "SELECT filename, source_kind FROM practice_pdf_imports WHERE id=?", (source_id,)
             ).fetchone()
-        if not row:
-            raise LookupError("PDF import not found")
+        if not row or (source_kind is not None and row["source_kind"] != source_kind):
+            raise LookupError("Source import not found.")
         source = self.source_directory / (source_id + ".pdf")
         if not source.is_file():
-            raise LookupError("The original PDF is unavailable")
-        return source, row["filename"]
+            raise LookupError("The original source is unavailable.")
+        filename = row["filename"]
+        if row["source_kind"] == "photo":
+            filename = PureWindowsPath(filename).stem + ".pdf"
+        return source, filename
+
+    def read_photo(self, source_id: str, page: int) -> bytes:
+        import pymupdf
+
+        source, _ = self.source_path(source_id, source_kind="photo")
+        with pymupdf.open(source) as document:
+            if not 1 <= page <= len(document):
+                raise LookupError("Source photo not found.")
+            [(xref, *_)] = document[page - 1].get_images()
+            return document.extract_image(xref)["image"]
 
     def render_excerpt(self, source_id: str, page_number: int, top: int, bottom: int) -> bytes:
         import pymupdf
@@ -1300,6 +1857,50 @@ class PdfImportStore(PracticeStore):
             scale = min(2, 1600 / max(clip.width, clip.height))
             return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip).tobytes("png")
 
+    def render_crop(self, source_id: str, page_number: int, box: Crop) -> bytes:
+        import pymupdf
+
+        if not valid_crop(box):
+            raise ValueError(
+                "Crop coordinates must be within 0–1000 with width and height of at least 10."
+            )
+        source, _ = self.source_path(source_id)
+        with pymupdf.open(source) as pdf:
+            if not 1 <= page_number <= len(pdf):
+                raise ValueError("The crop page is outside this document.")
+            page = pdf[page_number - 1]
+            left, top, right, bottom = box
+            w, h = page.rect.width / 1000, page.rect.height / 1000
+            clip = pymupdf.Rect(left * w, top * h, right * w, bottom * h)
+            scale = min(3, 1800 / max(clip.width, clip.height))
+            return page.get_pixmap(
+                matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False
+            ).tobytes("png")
+
+    def solve_question(self, source_id: str, question_id: str, question: dict) -> dict:
+        document = self.get(source_id)
+        if document["target"] != "mistakes" or document["status"] in {"processing", "imported"}:
+            raise PdfImportConflict("This import is not open for mistake review.")
+        if question["id"] != question_id or not question["question"].strip():
+            raise ValueError("Provide the current question ID and a non-empty question.")
+        if any(q["id"] == question_id and q["status"] != "pending" for q in document["questions"]):
+            raise PdfImportConflict("This question was already imported.")
+        self._validate_pages([question], document["page_count"])
+        path, _ = self.source_path(source_id)
+        try:
+            # The edited stem may now test a different concept or level.
+            updated = asyncio.run(solve_mistake({**question, "difficulty": ""}, path))
+        except Exception as exc:
+            _logger.warning("Single-question mistake analysis failed", exc_info=True)
+            raise AnalysisUnavailable(
+                "AI analysis is unavailable. Check the reasoning model and try again."
+            ) from exc
+        updated["textbook_section_id"] = ""
+        prefill_pdf_topics([updated], pdf_subject(document["filename"]), use_model=True)
+        for key in ("textbook_section_id", "difficulty"):
+            updated[key] = updated.get(key) or question.get(key, "")
+        return updated
+
     def save(
         self, source_id: str, questions: list[dict], revision: int | None, *, commit: bool
     ) -> dict:
@@ -1308,35 +1909,38 @@ class PdfImportStore(PracticeStore):
             self._finish_interrupted(conn)
             document = self._get(conn, source_id)
             if document["status"] == "processing":
-                raise PdfImportConflict("PDF extraction is still running")
+                raise PdfImportConflict("Question recognition is still running.")
             recorded = {
                 row["id"]: row for row in document["questions"] if row["status"] != "pending"
             }
             pending = [row for row in questions if row["id"] not in recorded]
             if (
                 commit
-                and not pending
+                and not any(row["approved"] for row in pending)
                 and any(row["id"] in recorded and row["approved"] for row in questions)
             ):
                 # A repeat of a commit already processed does not re-import the same rows.
                 return document
             if revision is not None and revision != document["revision"]:
-                raise PdfImportConflict("PDF review changed. Reload the draft and try again.")
+                raise PdfImportConflict("The review draft changed. Reload it and try again.")
             if document["status"] == "imported":
-                raise PdfImportConflict("This PDF review is complete")
+                raise PdfImportConflict("This import is complete.")
             if len(pending) + len(recorded) > MAX_ROWS:
-                raise ValueError(f"Review at most {MAX_ROWS} questions per PDF")
+                raise ValueError(f"Review at most {MAX_ROWS} questions per import")
             self._validate_pages(pending, document["page_count"])
             if commit:
                 self._commit_pdf_rows(conn, document, pending)
             updated = [*recorded.values(), *pending]
             imported = sum(item["status"] == "imported" for item in updated)
             duplicates = sum(item["status"] == "duplicate" for item in updated)
+            upgraded = sum(item["status"] == "updated_mistake" for item in updated)
             result = {
                 "imported": imported,
                 "duplicates": duplicates,
-                "total": imported + duplicates,
+                "total": imported + duplicates + upgraded,
             }
+            if document["target"] == "mistakes":
+                result["updated_mistakes"] = upgraded
             status = (
                 "imported"
                 if result["total"] and all(item["status"] != "pending" for item in updated)
@@ -1364,6 +1968,9 @@ class PdfImportStore(PracticeStore):
                 raise ValueError(
                     f"Question {row['number'] or row['id']} has an invalid source page range"
                 )
+            for key in ("figure_crop", "answer_crop"):
+                if row.get(key) is not None and not valid_crop(row[key]):
+                    raise ValueError("Invalid crop. Use coordinates 0–1000 and at least 10 units per side.")
             row.update(status="pending", entry_id=None)
 
     def _commit_pdf_rows(
@@ -1381,7 +1988,7 @@ class PdfImportStore(PracticeStore):
                 with source_path.open("rb") as source:
                     source_digest = hashlib.file_digest(source, "sha256").hexdigest()
             except FileNotFoundError as exc:
-                raise LookupError("The original PDF is unavailable") from exc
+                raise LookupError("The original source is unavailable.") from exc
         normalized = []
         allowed_sections = textbook_section_ids(
             str(row.get("textbook_section_id") or "").strip() for row in approved
@@ -1389,17 +1996,47 @@ class PdfImportStore(PracticeStore):
         for row in approved:
             try:
                 normalized.append(
-                    normalize_pdf_question(row, source_id, source_digest, allowed_sections=allowed_sections)
+                    normalize_pdf_question(
+                        row, source_id, source_digest, allowed_sections=allowed_sections
+                    )
                 )
             except ValueError as exc:
                 raise ValueError(
                     f"Page {row['page']}, question {row['number'] or row['id']}: {exc}"
                 ) from exc
+        mistakes = document["target"] == "mistakes"
+        if mistakes:
+            for row, item in zip(approved, normalized, strict=True):
+                item.update(
+                    user_answer=row.get("user_answer", ""),
+                    mark_status=row.get("mark_status", "unmarked"),
+                    ai_judgment=row.get("ai_judgment", ""),
+                    error_causes=row.get("error_causes", []),
+                )
+                if box := row.get("figure_crop"):
+                    coordinates = "/".join(map(str, box))
+                    link = f"/api/question-notebook/practice/pdf-imports/{source_id}/crop/{row['page']}/{coordinates}"
+                    item["question"] += f"\n\n![Question figure]({link})"
+                if box := row.get("answer_crop"):
+                    from .answer_images import store_answer_image
+
+                    png = self.render_crop(source_id, row["page"], box)
+                    identity = f"{source_id}/{row['id']}/{row['page']}/" + "/".join(map(str, box))
+                    image_id = hashlib.sha256(identity.encode()).hexdigest()[:32]
+                    image = asyncio.run(
+                        store_answer_image(
+                            png,
+                            filename="handwritten-answer.png",
+                            mime_type="image/png",
+                            attachment_id=image_id,
+                        )
+                    )
+                    item["user_answer_images"] = [image]
         outcomes = self._apply_import(
             conn,
             normalized,
             document["filename"],
-            "bank",
+            document["target"],
             "pdf:" + document["id"],
             time.time(),
         )
@@ -1409,4 +2046,5 @@ class PdfImportStore(PracticeStore):
                    VALUES(?, ?, ?, ?, ?)""",
                 (entry_id, document["id"], row["page"], row["end_page"], row["number"]),
             )
-            row.update(status="imported" if created else "duplicate", entry_id=entry_id)
+            status = "imported" if created else ("updated_mistake" if mistakes else "duplicate")
+            row.update(status=status, entry_id=entry_id)

@@ -49,7 +49,9 @@ export function PracticeImport({
     setError("");
     try {
       const result = await commitPracticeImport(preview.token);
-      onImported(t("Imported {{created}} questions; skipped {{duplicates}} duplicates.", result));
+      onImported(result.updated_mistakes === undefined
+        ? t("Imported {{created}} questions; skipped {{duplicates}} duplicates.", result)
+        : t("Added {{created}} mistakes and updated {{updated}} existing questions.", { created: result.created, updated: result.updated_mistakes }));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

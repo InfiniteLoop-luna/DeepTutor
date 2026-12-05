@@ -1,5 +1,5 @@
 {
-  "fingerprint": "95387f9609dd8e69f4707e810d90492fde7f2560234b54a5ef1962d7c07690b0",
+  "fingerprint": "7a9baf2e9d70b7050ec3f07b7a57e4cfd5584d2461c3ae32632a498e1fdf40dd",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3658,6 +3658,14 @@
         ]
       },
       {
+        "path": "/photos",
+        "name": "upload_photos",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/{source_id}",
         "name": "read_pdf_import",
         "kind": "http",
@@ -3706,11 +3714,35 @@
         ]
       },
       {
+        "path": "/{source_id}/photo/{page}",
+        "name": "read_photo_source",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
         "path": "/{source_id}/excerpt/{page}/{top}/{bottom}",
         "name": "read_pdf_excerpt",
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/{source_id}/crop/{page}/{x0}/{y0}/{x1}/{y1}",
+        "name": "read_pdf_crop",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{source_id}/questions/{question_id}/solve",
+        "name": "solve_review_question",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {
