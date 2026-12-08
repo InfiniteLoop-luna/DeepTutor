@@ -4,6 +4,7 @@ Question Notebook API — persists quiz questions, bookmarks, and categories.
 
 from __future__ import annotations
 
+import asyncio
 import base64 as _b64
 from hashlib import sha256 as _sha256
 import logging
@@ -67,6 +68,14 @@ class PdfSourceItem(BaseModel):
     source_kind: Literal["pdf", "photo"] = "pdf"
 
 
+class VariantPlanSummary(BaseModel):
+    summary: str = ""
+    analysis: str = ""
+    method_table: str = ""
+    variant_count: int = 0
+    updated_at: float = 0.0
+
+
 class NotebookEntryItem(BaseModel):
     id: int
     session_id: str = ""
@@ -110,6 +119,7 @@ class NotebookEntryItem(BaseModel):
     updated_at: float
     categories: list[CategoryItem] | None = None
     practice: dict[str, Any] | None = None
+    variant_plan: VariantPlanSummary | None = None
 
 
 class NotebookEntryListResponse(BaseModel):
@@ -124,6 +134,51 @@ class EntryUpdateRequest(BaseModel):
     error_causes: list[ErrorCause] | None = None
     resolved: bool | None = None
     textbook_section_id: str | None = Field(default=None, max_length=80)
+    # The stem is the one piece of question content the learner may correct
+    # in place (OCR slips, a truncated transcription). The answer, grading
+    # and review history stay attached to the same row.
+    question: str | None = Field(default=None, max_length=20000)
+
+
+class QuestionVariantItem(BaseModel):
+    """One AI-generated practice variant, before or after saving."""
+
+    question: str = Field(..., min_length=1, max_length=20000)
+    question_type: str = ""
+    options: dict[str, str] = Field(default_factory=dict)
+    correct_answer: str = ""
+    explanation: str = ""
+    difficulty: str = ""
+    focus: str = ""
+    type_summary: str = ""
+    variation: str = ""
+
+
+class GenerateVariantsRequest(BaseModel):
+    count: int = Field(default=3, ge=1, le=5)
+    language: Literal["zh", "en"] = "zh"
+    reuse_analysis: bool = True
+
+
+class QuestionVariantList(BaseModel):
+    """The generated set plus the persisted mother-question analysis & SOP."""
+
+    summary: str = ""
+    analysis: str = ""
+    method_table: str = ""
+    variants: list[QuestionVariantItem] = Field(default_factory=list)
+    cached: bool = False
+    updated_at: float | None = None
+
+
+class SaveVariantsRequest(BaseModel):
+    variants: list[QuestionVariantItem] = Field(..., min_length=1, max_length=5)
+
+
+class SavedQuestionVariants(BaseModel):
+    ids: list[int]
+    created: int
+    existing: int
 
 
 class CategoryCreateRequest(BaseModel):
@@ -345,7 +400,9 @@ async def upsert_single_entry(payload: UpsertEntryRequest):
         for image in existing.get("user_answer_images") or []:
             image_id = str(image.get("id") or "")
             if image_id and image_id not in retained:
-                await attachment_store.delete_attachment(image_storage_owner(image, old_owner), image_id)
+                await attachment_store.delete_attachment(
+                    image_storage_owner(image, old_owner), image_id
+                )
     return entry
 
 
@@ -386,7 +443,9 @@ async def list_entries(
     offset: int = Query(default=0, ge=0),
 ) -> NotebookEntryListResponse:
     textbook_section_id = textbook_section_id.strip()
-    if textbook_section_id and not await run_in_threadpool(is_textbook_node_id, textbook_section_id):
+    if textbook_section_id and not await run_in_threadpool(
+        is_textbook_node_id, textbook_section_id
+    ):
         raise HTTPException(
             status_code=422, detail="Unknown textbook subject, volume, chapter or section ID"
         )
@@ -477,6 +536,13 @@ async def update_entry(entry_id: int, payload: EntryUpdateRequest):
         if section_id and not await run_in_threadpool(is_textbook_section_id, section_id):
             raise HTTPException(status_code=422, detail="Unknown textbook section ID")
         updates["textbook_section_id"] = section_id
+    if payload.question is not None:
+        # A stem of only whitespace renders as an empty card, so reject it
+        # here instead of storing a question nobody can read or search.
+        question = payload.question.strip()
+        if not question:
+            raise HTTPException(status_code=422, detail="Question stem cannot be empty")
+        updates["question"] = question
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
     updated = await store.update_notebook_entry(entry_id, updates)
@@ -505,6 +571,124 @@ async def delete_entry(entry_id: int):
         if image_id:
             await attachment_store.delete_attachment(image_storage_owner(image, owner_id), image_id)
     return {"deleted": True, "id": entry_id}
+
+
+# ── AI practice variants («举一反三») ─────────────────────────────
+#
+# Generating variants is a single-shot model call that takes tens of seconds;
+# saving them is a cheap write the learner confirms after reviewing. Two
+# workers keep a burst of clicks from opening a crowd of expensive requests.
+
+_VARIANT_WORKERS = asyncio.Semaphore(2)
+
+
+@router.get("/entries/{entry_id}/variants", response_model=QuestionVariantList)
+async def get_entry_variants(entry_id: int):
+    """Return any previously generated mother-question analysis, SOP, and variants."""
+    store = get_sqlite_session_store()
+    entry = await store.get_notebook_entry(entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Entry not found")
+
+    from deeptutor.services.practice.variants import QuestionVariantStore
+
+    saved = await asyncio.to_thread(QuestionVariantStore(store.db_path).get, entry)
+    if saved is None:
+        return QuestionVariantList(variants=[], cached=False)
+    return QuestionVariantList(
+        summary=saved["summary"],
+        analysis=saved["analysis"],
+        method_table=saved["method_table"],
+        variants=[
+            QuestionVariantItem(
+                **{key: value for key, value in variant.items() if key in QuestionVariantItem.model_fields}
+            )
+            for variant in saved["variants"]
+        ],
+        cached=True,
+        updated_at=saved["updated_at"],
+    )
+
+
+@router.post("/entries/{entry_id}/variants", response_model=QuestionVariantList)
+async def generate_entry_variants(entry_id: int, payload: GenerateVariantsRequest):
+    """Generate practice variants of one bank question and persist the mother analysis + plan."""
+    store = get_sqlite_session_store()
+    entry = await store.get_notebook_entry(entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Entry not found")
+
+    from deeptutor.services.llm import LLMConfigError, LLMError, LLMTimeoutError
+    from deeptutor.services.practice.variants import (
+        QuestionVariantStore,
+        VariantsInvalid,
+        VariantsNeedsText,
+        VariantsReasoningExhausted,
+        generate_variants,
+    )
+
+    plan_store = QuestionVariantStore(store.db_path)
+    cached_plan = (
+        await asyncio.to_thread(plan_store.get, entry) if payload.reuse_analysis else None
+    )
+
+    try:
+        async with asyncio.timeout(180), _VARIANT_WORKERS:
+            generated = await generate_variants(
+                entry,
+                payload.count,
+                payload.language,
+                cached_plan=cached_plan,
+            )
+    except VariantsNeedsText as exc:
+        raise HTTPException(status_code=422, detail="variants_need_text") from exc
+    except VariantsReasoningExhausted as exc:
+        raise HTTPException(status_code=502, detail="variants_reasoning_exhausted") from exc
+    except VariantsInvalid as exc:
+        raise HTTPException(status_code=502, detail="variants_invalid") from exc
+    except (TimeoutError, LLMTimeoutError) as exc:
+        raise HTTPException(status_code=504, detail="variants_timed_out") from exc
+    except LLMConfigError as exc:
+        raise HTTPException(status_code=503, detail="variants_model_unconfigured") from exc
+    except LLMError as exc:
+        logger.warning("Question variant model request failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="variants_model_failed") from exc
+
+    persisted = await asyncio.to_thread(plan_store.save, entry, generated)
+    return QuestionVariantList(
+        summary=persisted["summary"],
+        analysis=persisted["analysis"],
+        method_table=persisted["method_table"],
+        variants=[
+            QuestionVariantItem(
+                **{key: value for key, value in variant.items() if key in QuestionVariantItem.model_fields}
+            )
+            for variant in persisted["variants"]
+        ],
+        cached=False,
+        updated_at=persisted["updated_at"],
+    )
+
+
+@router.post("/entries/{entry_id}/variants/save", response_model=SavedQuestionVariants)
+async def save_entry_variants(entry_id: int, payload: SaveVariantsRequest):
+    """File the variants the learner kept under the source question."""
+    store = get_sqlite_session_store()
+    entry = await store.get_notebook_entry(entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Entry not found")
+
+    from deeptutor.services.practice.variants import VariantsInvalid, save_variants
+
+    try:
+        saved = await save_variants(
+            store,
+            entry,
+            [variant.model_dump() for variant in payload.variants],
+        )
+    except VariantsInvalid as exc:
+        raise HTTPException(status_code=422, detail="No valid variants to save") from exc
+    return SavedQuestionVariants(**saved)
 
 
 # ── Entry ↔ Category linking ────────────────────────────────────

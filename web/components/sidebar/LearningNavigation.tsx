@@ -11,7 +11,7 @@ import { allLearningActivity, fileLearningSessions, type LearningActivity } from
 import { isNavigationTargetActive } from '@/lib/navigation'
 import { useLearningIndex } from '@/hooks/useLearningIndex'
 import { useSidebarDrawer } from '@/components/layout/AppShell'
-import { browserStorage } from '@/shared/storage'
+import { browserStorage, subscribeToLocalStorageKey } from '@/shared/storage'
 import { displaySessionTitle } from '@/lib/session-title'
 import type { SessionSummary } from '@/lib/session-api'
 
@@ -64,6 +64,7 @@ export function LearningNavigation({
     // Restore which records were left open before paint, without a mismatch.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setOpen(readOpen())
+    return subscribeToLocalStorageKey(OPEN_KEY, () => setOpen(readOpen()))
   }, [])
   const { sort } = view
   const at = (session: SessionSummary) => (sort === 'createdAt' ? session.created_at : session.updated_at)

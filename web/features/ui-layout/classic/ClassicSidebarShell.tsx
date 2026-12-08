@@ -36,10 +36,12 @@ import { SidebarHome, SidebarNav } from "@/components/sidebar/SidebarNav";
 import { SECONDARY_NAV, isNavActive } from "@/components/sidebar/nav-entries";
 import Tooltip from "@/shared/ui/Tooltip";
 import {
+  SESSION_ORDER_STORAGE_KEY,
   mergeManualOrder,
   readSessionOrder,
   writeSessionOrder,
 } from "@/lib/sidebar-layout";
+import { subscribeToLocalStorageKey } from "@/shared/storage";
 
 // Session data arrives after mount; defer its organization UI with it so
 // every workspace route does not download it as part of the initial shell.
@@ -137,10 +139,13 @@ export function ClassicSidebarShell({
   const sessionOrderRef = useRef<string[]>([]);
 
   useEffect(() => {
-    const stored = readSessionOrder();
-    sessionOrderRef.current = stored;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSessionOrder(stored);
+    const syncOrder = () => {
+      const stored = readSessionOrder();
+      sessionOrderRef.current = stored;
+      setSessionOrder(stored);
+    };
+    syncOrder();
+    return subscribeToLocalStorageKey(SESSION_ORDER_STORAGE_KEY, syncOrder);
   }, []);
 
   // A drag only ever speaks for the entries on screen, so it is merged into

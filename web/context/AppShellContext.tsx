@@ -10,6 +10,7 @@ import {
 } from "react";
 import { apiFetch, apiUrl } from "@/lib/api";
 import {
+  THEME_STORAGE_KEY,
   getStoredTheme,
   getSystemTheme,
   initializeTheme,
@@ -280,6 +281,9 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
     if (typeof window === "undefined") return;
 
     const onStorage = (event: StorageEvent) => {
+      if (event.key === THEME_STORAGE_KEY) {
+        setThemeState(initializeTheme());
+      }
       if (event.key === LANGUAGE_STORAGE_KEY) {
         setLanguageState(normalizeLanguage(event.newValue));
       }

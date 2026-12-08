@@ -16,12 +16,13 @@ import logging
 import time
 from typing import Any, List, Literal, Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 logger = logging.getLogger(__name__)
 
+from deeptutor.api.routers.auth import TokenPayload, require_auth
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.multi_user.model_access import allowed_llm_options
 from deeptutor.services.codebuddy_auth import get_codebuddy_auth_service
@@ -66,6 +67,11 @@ from deeptutor.services.llm.config import clear_llm_config_cache
 from deeptutor.services.model_selection import list_llm_options
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.session.usage_statistics import UsageStatistics
+from deeptutor.services.settings.client_state import (
+    CLIENT_STATE_KEYS,
+    get_client_state,
+    patch_client_state,
+)
 from deeptutor.services.settings.interface_settings import (
     DEFAULT_UI_SETTINGS as INTERFACE_DEFAULTS,
 )
@@ -2366,6 +2372,51 @@ async def update_enabled_tools(update: EnabledToolsUpdate):
     sanitized = sanitize_enabled_tools(update.enabled_tools)
     patch_ui_settings(enabled_optional_tools=sanitized)
     return {"enabled_optional_tools": sanitized}
+
+
+class ClientWindowBounds(BaseModel):
+    width: int | None = Field(default=None, ge=900, le=7680, strict=True)
+    height: int | None = Field(default=None, ge=620, le=4320, strict=True)
+    maximized: bool | None = None
+
+
+class ClientDesktopPreferences(BaseModel):
+    zoom_level: float | None = Field(default=None, ge=-3, le=5, allow_inf_nan=False)
+    window_bounds: ClientWindowBounds | None = None
+
+
+class ClientStatePatchPayload(BaseModel):
+    principal: str = Field(min_length=1, max_length=256)
+    entries: dict[str, str | None] = Field(default_factory=dict, max_length=len(CLIENT_STATE_KEYS))
+    desktop: ClientDesktopPreferences | None = None
+
+
+def _client_state_principal(auth: TokenPayload | None) -> str:
+    return f"user:{get_current_user().id}" if auth is not None else "single-user"
+
+
+@router.get("/client-state")
+async def read_client_state(
+    response: Response, auth: TokenPayload | None = Depends(require_auth)
+) -> dict[str, Any]:
+    """Return the current account's synchronized preferences."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"principal": _client_state_principal(auth), **get_client_state()}
+
+
+@router.patch("/client-state")
+async def update_client_state(
+    payload: ClientStatePatchPayload,
+    response: Response,
+    auth: TokenPayload | None = Depends(require_auth),
+) -> dict[str, Any]:
+    """Merge preferences owned by the session that queued the edit."""
+    principal = _client_state_principal(auth)
+    if principal != payload.principal:
+        raise HTTPException(status_code=409, detail="The signed-in account has changed.")
+    response.headers["Cache-Control"] = "private, no-store"
+    desktop = payload.desktop.model_dump(exclude_none=True) if payload.desktop else {}
+    return {"principal": principal, **patch_client_state(payload.entries, desktop)}
 
 
 @router.post("/voice/voices")

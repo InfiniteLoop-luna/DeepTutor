@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from base64 import b64encode
 import json
-from typing import Annotated, Literal
+import logging
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -17,8 +18,16 @@ from pydantic import (
 
 from deeptutor.agents._shared.json_output import extract_json_object
 from deeptutor.services.llm import complete, get_llm_config, supports_vision
+from deeptutor.services.llm.structured_retry import payload_with_reasoning_retry
 
 from .question_storyboard import build_storyboard, textbook_label
+
+logger = logging.getLogger(__name__)
+
+#: A full solution with steps, diagrams and the final answer needs more room
+#: than the default 4 K output budget, especially on a reasoning model whose
+#: hidden tokens come out of the same allowance.
+_MAX_SOLUTION_TOKENS = 8192
 
 _PROMPT = r"""
 You are a high-school math tutor. Solve the given problem independently and check
@@ -158,6 +167,39 @@ def _read_visual(spec: object) -> dict | None:
         return None
 
 
+def _parse_solution(raw: str) -> dict[str, Any]:
+    """Read one answer, repairing the formatting slips providers without JSON mode make.
+
+    DeepSeek is not sent ``response_format`` (its capability table rejects it),
+    so an otherwise complete solution regularly arrives with an unescaped LaTeX
+    backslash, a literal newline or a trailing comma. Repair only the answer
+    region: a complete leading reasoning block has already been stripped, and
+    a draft inside the reasoning is still never returned as the answer.
+    """
+    if not raw or not raw.strip():
+        logger.warning("Question solution answer was empty")
+        return {}
+    try:
+        return extract_json_object(raw, repair=True)
+    except (json.JSONDecodeError, TypeError):
+        logger.warning(
+            "Question solution answer was not parseable JSON (tail: %s)",
+            raw[-200:].replace("\n", " "),
+        )
+        return {}
+
+
+def _usable_solution(payload: object) -> bool:
+    """Whether this payload is a real answer rather than a starved or empty one."""
+    if not isinstance(payload, dict) or not payload:
+        return False
+    try:
+        solution = _Solution.model_validate(payload)
+    except (ValidationError, TypeError):
+        return False
+    return bool(solution.missing_information or (solution.steps and solution.answer))
+
+
 async def generate_solution(entry: dict, language: str, figure: bytes | None) -> dict:
     question = entry["question"].strip()
     if any("\u3400" <= char <= "\u9fff" for char in question):
@@ -180,17 +222,36 @@ async def generate_solution(entry: dict, language: str, figure: bytes | None) ->
             "image_data": b64encode(figure).decode("ascii"),
             "image_mime_type": "image/jpeg",
         }
-    response = await complete(
-        prompt,
-        system_prompt=_PROMPT,
-        response_format={"type": "json_object"},
-        allow_image_fallback=False,
-        max_retries=1,
-        **attachments,
+
+    async def request(reasoning_effort: str | None) -> str:
+        return await complete(
+            prompt,
+            system_prompt=_PROMPT,
+            response_format={"type": "json_object"},
+            allow_image_fallback=False,
+            max_retries=1,
+            max_tokens=_MAX_SOLUTION_TOKENS,
+            reasoning_effort=reasoning_effort,
+            **attachments,
+        )
+
+    payload = await payload_with_reasoning_retry(
+        request,
+        is_usable=_usable_solution,
+        parse=_parse_solution,
+        logger_instance=logger,
+        # The provider intermittently returns an entirely empty body for this
+        # prompt (observed at both normal and low reasoning effort), so allow
+        # one more low-effort call than the default two.
+        attempts=3,
     )
     try:
-        solution = _Solution.model_validate(extract_json_object(response))
-    except (ValueError, TypeError) as exc:
+        solution = _Solution.model_validate(payload)
+    except (ValidationError, TypeError) as exc:
+        logger.warning(
+            "Question solution payload was unusable after retries (%s)",
+            type(payload).__name__,
+        )
         raise SolutionInvalid from exc
     if solution.missing_information:
         raise SolutionNeedsDetails(solution.missing_information[:400])

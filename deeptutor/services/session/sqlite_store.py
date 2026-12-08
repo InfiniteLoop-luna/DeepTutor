@@ -4460,6 +4460,7 @@ class SQLiteSessionStore:
 
     def _list_notebook_entries_sync(self, query: QuestionBankQuery) -> dict[str, Any]:
         from deeptutor.services.practice.pdf_import import pdf_sources_for_entries
+        from deeptutor.services.practice.variants import variant_plans_for_entries
 
         query = query.normalized()
         join_sql, where_sql, params = self._question_bank_filters(query)
@@ -4500,11 +4501,13 @@ class SQLiteSessionStore:
             grouped = self._load_categories_for(conn, entry_ids)
             practice = self._load_practice_for(conn, entry_ids)
             pdf_sources = pdf_sources_for_entries(conn, entry_ids)
+            variant_plans = variant_plans_for_entries(conn, items)
         for item in items:
             entry_id = int(item["id"])
             item["categories"] = grouped.get(entry_id, [])
             item["practice"] = practice.get(entry_id)
             item["pdf_sources"] = pdf_sources.get(entry_id, [])
+            item["variant_plan"] = variant_plans.get(entry_id)
         return {"items": items, "total": total}
 
     async def list_notebook_navigation(self) -> list[dict[str, Any]]:
@@ -4710,6 +4713,7 @@ class SQLiteSessionStore:
 
     def _get_notebook_entry_sync(self, entry_id: int) -> dict[str, Any] | None:
         from deeptutor.services.practice.pdf_import import pdf_sources_for_entries
+        from deeptutor.services.practice.variants import variant_plans_for_entries
 
         with self._connect() as conn:
             row = conn.execute(
@@ -4727,6 +4731,7 @@ class SQLiteSessionStore:
             entry = self._serialize_notebook_entry(row)
             entry["practice"] = self._load_practice_for(conn, [entry_id]).get(entry_id)
             entry["pdf_sources"] = pdf_sources_for_entries(conn, [entry_id]).get(entry_id, [])
+            entry["variant_plan"] = variant_plans_for_entries(conn, [entry]).get(entry_id)
             cats = conn.execute(
                 """
                 SELECT c.id, c.name
@@ -4825,11 +4830,18 @@ class SQLiteSessionStore:
             "error_causes",
             "resolved",
             "textbook_section_id",
+            # Correcting a mis-transcribed stem keeps the same row, so the
+            # answer and review schedule survive. The practice triggers reset
+            # the content hash and open-review version on this column change.
+            "question",
         }
         fields = {k: v for k, v in updates.items() if k in allowed}
         if not fields:
             return False
-        if fields.keys() != {"textbook_section_id"}:
+        # These edits correct metadata or transcription, not the review
+        # history. Leaving ``updated_at`` alone keeps a mastered entry's
+        # three-day due anchor where the learner earned it.
+        if fields.keys() - {"textbook_section_id", "question"}:
             fields["updated_at"] = time.time()
         if "bookmarked" in fields:
             fields["bookmarked"] = 1 if fields["bookmarked"] else 0

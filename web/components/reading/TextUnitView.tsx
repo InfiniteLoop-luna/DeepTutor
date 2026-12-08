@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { isEditableTarget } from "@/lib/shortcuts";
+import { subscribeToLocalStorageKey } from "@/shared/storage";
 import {
   ChevronLeft,
   ChevronRight,
@@ -31,6 +32,7 @@ import {
   DEFAULT_READER_DISPLAY_PREFERENCES,
   MAX_FONT_SIZE,
   MIN_FONT_SIZE,
+  READER_PREFS_KEY,
   loadReaderDisplayPreferences,
   readerDisplayShortcut,
   saveReaderDisplayPreferences,
@@ -178,12 +180,16 @@ export function TextUnitView({
   const paperSheet = readerTheme === "auto";
 
   useEffect(() => {
-    const value = loadReaderDisplayPreferences();
-    setFontSize(value.fontSize);
-    setLineWidth(value.lineWidth);
-    setSerif(value.serif);
-    setReaderTheme(value.readerTheme);
-    setSpreadMode(value.spreadMode);
+    const syncPreferences = () => {
+      const value = loadReaderDisplayPreferences();
+      setFontSize(value.fontSize);
+      setLineWidth(value.lineWidth);
+      setSerif(value.serif);
+      setReaderTheme(value.readerTheme);
+      setSpreadMode(value.spreadMode);
+    };
+    syncPreferences();
+    return subscribeToLocalStorageKey(READER_PREFS_KEY, syncPreferences);
   }, []);
 
   const updatePreferences = useCallback(

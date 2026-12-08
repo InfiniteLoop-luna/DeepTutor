@@ -114,6 +114,36 @@ it("shows an unavailable figure before allowing the visible worksheet to print",
   expect(screen.getByRole("button", { name: "Print / PDF" })).toBeEnabled();
 });
 
+it("can print only the answers and explanations", async () => {
+  const printed = vi.spyOn(window, "print").mockImplementation(() => {});
+  render(
+    <QuestionPrintPreview
+      entries={[
+        question(1, "Find the value of $x$.", { A: "One", B: "Two" }, {
+          correct_answer: "A",
+          explanation: "Set the two sides equal.",
+        }),
+      ]}
+      onClose={vi.fn()}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Solutions" }));
+
+  const solutions = screen.getByRole("dialog", { name: "Print solutions" });
+  expect(solutions).toHaveTextContent("Answer and explanation");
+  expect(solutions).toHaveTextContent("Set the two sides equal.");
+  // The questions worksheet is a separate sheet now.
+  expect(solutions).not.toHaveTextContent("Find the value of");
+  expect(
+    within(solutions).queryByRole("checkbox", { name: "Include answers and explanations" }),
+  ).not.toBeInTheDocument();
+  const print = within(solutions).getByRole("button", { name: "Print / PDF" });
+  await waitFor(() => expect(print).toBeEnabled());
+  fireEvent.click(print);
+  expect(printed).toHaveBeenCalledOnce();
+});
+
 it("can append an answer key and waits for solution illustrations without exposing user attempts", async () => {
   const solutionSource =
     "/api/question-notebook/practice/pdf-imports/" + "b".repeat(32) + "/excerpt/2/80/220";

@@ -55,9 +55,11 @@ import {
   type SidebarGroupEntry,
 } from "@/lib/sidebar-entries";
 import {
+  COLLAPSED_GROUPS_STORAGE_KEY,
   readCollapsedGroups,
   writeCollapsedGroups,
 } from "@/lib/sidebar-layout";
+import { subscribeToLocalStorageKey } from "@/shared/storage";
 
 interface OrganizedSessionListProps {
   sessions: SessionSummary[];
@@ -224,10 +226,13 @@ export default function OrganizedSessionList({
   const collapsedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    const stored = new Set(readCollapsedGroups());
-    collapsedRef.current = stored;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setCollapsedGroups(stored);
+    const syncGroups = () => {
+      const stored = new Set(readCollapsedGroups());
+      collapsedRef.current = stored;
+      setCollapsedGroups(stored);
+    };
+    syncGroups();
+    return subscribeToLocalStorageKey(COLLAPSED_GROUPS_STORAGE_KEY, syncGroups);
   }, []);
 
   const toggleGroup = (groupId: string) => {

@@ -4,13 +4,13 @@ Architecture
 ------------
 Files are stored on disk under a library root (default:
 ``data/user/workspace/library/files``).  The SQLite database tracks metadata:
-id (UUID), sha256, filename, mime_type, size_bytes, library_path (relative
+id (UUID), sha256, subject, filename, mime_type, size_bytes, library_path (relative
 to root), created_at, updated_at, is_deleted, deleted_at.
 
 Deduplication: content is identified by SHA-256.  When ``add_file`` is called,
-we compute the hash of the incoming bytes and check if an active (non-deleted)
-entry with that hash already exists.  If so, we return the existing entry
-without storing a duplicate file on disk.
+we compute the hash of the incoming bytes and deduplicate active entries within
+the selected subject. Uploads from older clients omit the subject and reuse any
+active copy in the library.
 
 Soft delete: ``delete_file`` sets ``is_deleted=1`` and records
 ``deleted_at``.  The file on disk is NOT removed — it can be restored.
@@ -29,7 +29,6 @@ import logging
 import os
 from pathlib import Path
 import sqlite3
-import threading
 import time
 from typing import Any, Iterator
 import uuid
@@ -41,38 +40,40 @@ logger = logging.getLogger(__name__)
 # Default subpath under the user root for library files
 _LIBRARY_FILES_SUBDIR = ("workspace", "library", "files")
 _LIBRARY_DB_SUBDIR = ("workspace", "library")
+UNCLASSIFIED_SUBJECT = "unclassified"
 
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _filename_pattern(query: str) -> str:
+    escaped = query.casefold().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 # ---------------------------------------------------------------------------
 # Schema migrations
 # ---------------------------------------------------------------------------
 
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 
 _MIGRATIONS: list[tuple[int, str]] = [
-    # (version, sql)
+    (
+        2,
+        "ALTER TABLE library_files ADD COLUMN subject TEXT NOT NULL "
+        f"DEFAULT '{UNCLASSIFIED_SUBJECT}'",
+    ),
 ]
 
 
-def _current_schema_version(conn) -> int:
-    try:
-        row = conn.execute("PRAGMA user_version").fetchone()
-        return row[0] if row else 0
-    except Exception:
-        return 0
-
-
-def _run_migrations(conn) -> None:
-    version = _current_schema_version(conn)
+def _run_migrations(conn: sqlite3.Connection) -> None:
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
     for target_version, sql in _MIGRATIONS:
-        if target_version <= version:
-            continue
-        conn.executescript(sql)
-    conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
+        if target_version > version:
+            conn.execute(sql)
+    if version < _SCHEMA_VERSION:
+        conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
 
 
 # ---------------------------------------------------------------------------
@@ -81,7 +82,7 @@ def _run_migrations(conn) -> None:
 
 
 class FileLibraryContentConflict(ValueError):
-    """Restoring an entry would duplicate another active content hash."""
+    """Moving or restoring a file would duplicate an active entry in its subject."""
 
 
 class FileLibraryStore:
@@ -104,10 +105,6 @@ class FileLibraryStore:
             root = get_path_service().get_user_root().joinpath(*_LIBRARY_FILES_SUBDIR).resolve()
         self._root = root
         self._db_path = db_path
-        # Serializes the check-then-write-then-insert sequence in
-        # _add_file_sync so concurrent uploads of identical content cannot
-        # both miss the dedup lookup and create duplicate rows/files.
-        self._add_lock = threading.Lock()
         self._init_db()
 
     # ------------------------------------------------------------------
@@ -134,6 +131,8 @@ class FileLibraryStore:
     def _init_db(self) -> None:
 
         with self._connect() as conn:
+            # Keep the schema migration and index swap atomic across workers.
+            conn.execute("BEGIN IMMEDIATE")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS library_files (
@@ -150,15 +149,17 @@ class FileLibraryStore:
                 )
                 """
             )
-            # A plain index isn't enough to prevent duplicate active rows for
-            # the same content — enforce it at the DB layer too (belt and
-            # suspenders alongside the _add_lock in _add_file_sync, which is
-            # the primary guard within a single process).
+            _run_migrations(conn)
             conn.execute("DROP INDEX IF EXISTS idx_library_sha256")
+            conn.execute("DROP INDEX IF EXISTS idx_library_sha256_active")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_library_active_hash "
+                "ON library_files(sha256) WHERE is_deleted = 0"
+            )
             try:
                 conn.execute(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_library_sha256_active "
-                    "ON library_files(sha256) WHERE is_deleted = 0"
+                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_library_subject_hash "
+                    "ON library_files(subject, sha256) WHERE is_deleted = 0"
                 )
             except sqlite3.IntegrityError:
                 logger.warning(
@@ -225,41 +226,43 @@ class FileLibraryStore:
         data: bytes,
         filename: str,
         mime_type: str = "",
+        subject: str | None = None,
     ) -> dict[str, Any]:
-        """Add a file to the library, deduplicating by content hash.
-
-        If an active entry with the same SHA-256 already exists, returns that
-        entry without storing a duplicate.  Otherwise stores the file on disk
-        and creates a new database entry.
-        """
-        return await asyncio.to_thread(self._add_file_sync, data, filename, mime_type)
+        """Add a file or return the active entry with matching content and subject."""
+        return await asyncio.to_thread(self._add_file_sync, data, filename, mime_type, subject)
 
     def _add_file_sync(
         self,
         data: bytes,
         filename: str,
         mime_type: str,
+        subject: str | None = None,
     ) -> dict[str, Any]:
 
         sha = _sha256(data)
         now = time.time()
 
-        with self._add_lock, self._connect() as conn:
-            # Check for existing active entry with same hash
-            existing = conn.execute(
-                "SELECT * FROM library_files WHERE sha256 = ? AND is_deleted = 0",
-                (sha,),
-            ).fetchone()
+        with self._connect() as conn:
+            # Serialize the check and insert across processes sharing this library.
+            conn.execute("BEGIN IMMEDIATE")
+            if subject is None:
+                existing = conn.execute(
+                    "SELECT * FROM library_files WHERE sha256 = ? AND is_deleted = 0 "
+                    "ORDER BY subject = ? DESC, created_at, id LIMIT 1",
+                    (sha, UNCLASSIFIED_SUBJECT),
+                ).fetchone()
+                subject = UNCLASSIFIED_SUBJECT
+            else:
+                existing = conn.execute(
+                    "SELECT * FROM library_files WHERE sha256 = ? AND subject = ? AND is_deleted = 0",
+                    (sha, subject),
+                ).fetchone()
             if existing is not None:
                 return self._row_to_entry(dict(existing))
 
-            # Generate unique id and path
             file_id = str(uuid.uuid4())
-            ext = Path(filename).suffix or ""
-            library_path = f"{file_id}{ext}"
-
-            # Ensure directory exists and write atomically
-            self._ensure_root()
+            ext = Path(filename).suffix
+            library_path = f"{file_id}{ext}" if len(ext.encode("utf-8")) <= 32 else file_id
             self._write_file(library_path, data)
 
             try:
@@ -267,29 +270,20 @@ class FileLibraryStore:
                     """
                     INSERT INTO library_files
                         (id, sha256, filename, mime_type, size_bytes, library_path,
-                         created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                         created_at, updated_at, subject)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (file_id, sha, filename, mime_type, len(data), library_path, now, now),
+                    (file_id, sha, filename, mime_type, len(data), library_path, now, now, subject),
                 )
                 conn.commit()
-            except sqlite3.IntegrityError:
-                # Lost a race against the partial unique index — the
-                # in-process _add_lock only serializes this process, so a
-                # second worker process could still get here first. Discard
-                # the file we just wrote and return the winning entry.
+            except sqlite3.Error:
                 self._delete_file(library_path)
-                winner = conn.execute(
-                    "SELECT * FROM library_files WHERE sha256 = ? AND is_deleted = 0",
-                    (sha,),
-                ).fetchone()
-                if winner is not None:
-                    return self._row_to_entry(dict(winner))
                 raise
 
             return {
                 "id": file_id,
                 "sha256": sha,
+                "subject": subject,
                 "filename": filename,
                 "mime_type": mime_type,
                 "size_bytes": len(data),
@@ -313,6 +307,41 @@ class FileLibraryStore:
             if row is None:
                 return None
             return self._row_to_entry(dict(row))
+
+    async def update_file(
+        self,
+        file_id: str,
+        *,
+        filename: str | None,
+        mime_type: str | None,
+        subject: str | None,
+    ) -> dict[str, Any] | None:
+        return await asyncio.to_thread(
+            self._update_file_sync, file_id, filename, mime_type, subject
+        )
+
+    def _update_file_sync(
+        self, file_id: str, filename: str | None, mime_type: str | None, subject: str | None
+    ) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            try:
+                row = conn.execute(
+                    """
+                    UPDATE library_files
+                    SET filename = COALESCE(?, filename), mime_type = COALESCE(?, mime_type),
+                        subject = COALESCE(?, subject), updated_at = ?
+                    WHERE id = ? AND is_deleted = 0
+                    RETURNING *
+                    """,
+                    (filename, mime_type, subject, time.time(), file_id),
+                ).fetchone()
+            except sqlite3.IntegrityError as exc:
+                if exc.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+                    raise FileLibraryContentConflict(
+                        "A file with the same content is already in that subject."
+                    ) from exc
+                raise
+            return self._row_to_entry(dict(row)) if row is not None else None
 
     async def delete_file(self, file_id: str) -> bool:
         """Soft-delete a library entry (sets is_deleted=1)."""
@@ -376,7 +405,7 @@ class FileLibraryStore:
                 if exc.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_UNIQUE:
                     duplicate = conn.execute(
                         "SELECT 1 FROM library_files WHERE is_deleted = 0 AND id != ? "
-                        "AND sha256 = (SELECT sha256 FROM library_files WHERE id = ?)",
+                        "AND (subject, sha256) = (SELECT subject, sha256 FROM library_files WHERE id = ?)",
                         (file_id, file_id),
                     ).fetchone()
                     if duplicate is not None:
@@ -390,6 +419,42 @@ class FileLibraryStore:
     # ------------------------------------------------------------------
     # Listing and search
     # ------------------------------------------------------------------
+
+    async def catalog(
+        self, subject: str | None, query: str, limit: int, offset: int
+    ) -> tuple[list[dict[str, Any]], dict[str, int], int, int]:
+        return await asyncio.to_thread(self._catalog_sync, subject, query, limit, offset)
+
+    def _catalog_sync(
+        self, subject: str | None, query: str, limit: int, offset: int
+    ) -> tuple[list[dict[str, Any]], dict[str, int], int, int]:
+        filters = "is_deleted = 0"
+        parameters = []
+        if subject is not None:
+            filters += " AND subject = ?"
+            parameters.append(subject)
+        if query:
+            filters += " AND unicode_casefold(filename) LIKE ? ESCAPE '\\'"
+            parameters.append(_filename_pattern(query))
+
+        with self._connect() as conn:
+            conn.execute("BEGIN")
+            counts = dict(
+                conn.execute(
+                    "SELECT subject, COUNT(*) FROM library_files WHERE is_deleted = 0 GROUP BY subject"
+                ).fetchall()
+            )
+            matches = conn.execute(
+                f"SELECT COUNT(*) FROM library_files WHERE {filters}", parameters
+            ).fetchone()[0]
+            if offset >= matches:
+                offset = max(matches - 1, 0) // limit * limit
+            rows = conn.execute(
+                f"SELECT * FROM library_files WHERE {filters} "
+                "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+                (*parameters, limit, offset),
+            ).fetchall()
+        return [self._row_to_entry(dict(row)) for row in rows], counts, matches, offset
 
     async def list_files(
         self,
@@ -419,10 +484,6 @@ class FileLibraryStore:
     def _search_files_sync(self, query: str) -> list[dict[str, Any]]:
         if not query:
             return []
-        # Escape LIKE metacharacters so '_' and '%' in the query match
-        # literally (substring search), not as single-char / any-run wildcards.
-        escaped = query.casefold().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        pattern = f"%{escaped}%"
         with self._connect() as conn:
             rows = conn.execute(
                 """
@@ -430,7 +491,7 @@ class FileLibraryStore:
                 WHERE is_deleted = 0 AND unicode_casefold(filename) LIKE ? ESCAPE '\\'
                 ORDER BY created_at DESC, id DESC
                 """,
-                (pattern,),
+                (_filename_pattern(query),),
             ).fetchall()
             return [self._row_to_entry(dict(row)) for row in rows]
 
@@ -462,6 +523,7 @@ class FileLibraryStore:
         return {
             "id": row["id"],
             "sha256": row["sha256"],
+            "subject": row["subject"],
             "filename": row["filename"],
             "mime_type": row["mime_type"],
             "size_bytes": row["size_bytes"],

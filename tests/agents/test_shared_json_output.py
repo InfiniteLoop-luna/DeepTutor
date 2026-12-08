@@ -92,3 +92,35 @@ def test_extract_json_object_preserves_fenced_example_inside_valid_json() -> Non
 def test_extract_json_object_does_not_fall_back_to_reasoning(text: str) -> None:
     with pytest.raises(json.JSONDecodeError, match="No JSON object found"):
         extract_json_object(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # "\pm" and "\frac" are not JSON escapes; providers without a JSON mode
+        # emit them in LaTeX answers all the time.
+        r'{"steps":[{"title":"t","markdown":"由 $x=\pm 1$ 与 $\frac{1}{2}$"}],"answer":"$x=1$"}',
+        '{"steps":[{"title":"t","markdown":"line1\nline2"}],"answer":"a"}',
+        '{"steps":[{"title":"t","markdown":"m"},],"answer":"a"}',
+    ],
+    ids=["unescaped-latex", "literal-newline", "trailing-comma"],
+)
+def test_extract_json_object_repairs_formatting_slips_only_on_request(text: str) -> None:
+    with pytest.raises(json.JSONDecodeError):
+        extract_json_object(text)
+
+    repaired = extract_json_object(text, repair=True)
+    assert repaired["steps"][0]["title"] == "t"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '<think>Drafting {"draft": true}',
+        '<think>{"draft": true}</think>',
+    ],
+    ids=["unfinished-reasoning", "reasoning-only"],
+)
+def test_extract_json_object_repair_never_returns_a_reasoning_draft(text: str) -> None:
+    with pytest.raises(json.JSONDecodeError):
+        extract_json_object(text, repair=True)

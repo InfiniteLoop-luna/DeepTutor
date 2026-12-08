@@ -262,6 +262,13 @@ export interface NotebookEntry {
     last_answer: string | null;
     last_rating: "again" | "hard" | "good" | "easy" | null;
   } | null;
+  variant_plan?: {
+    summary: string;
+    analysis: string;
+    method_table: string;
+    variant_count: number;
+    updated_at: number;
+  } | null;
 }
 
 export interface NotebookCategory {
@@ -498,6 +505,8 @@ export async function updateNotebookEntry(
     error_causes?: ErrorCause[];
     resolved?: boolean;
     textbook_section_id?: string;
+    /** Correcting a transcribed stem; answers and review history stay attached. */
+    question?: string;
   },
 ): Promise<void> {
   const response = await apiFetch(
@@ -509,6 +518,87 @@ export async function updateNotebookEntry(
     },
   );
   await expectJson<{ updated: boolean }>(response);
+}
+
+/** One AI-generated practice variant («举一反三») of a bank question. */
+export interface QuestionVariant {
+  question: string;
+  question_type: string;
+  options: Record<string, string>;
+  correct_answer: string;
+  explanation: string;
+  difficulty: string;
+  /** Short phrase naming the skill this variant trains. */
+  focus: string;
+  /** One sentence naming this variant's question type and what it tests. */
+  type_summary: string;
+  /** Which structural axis changed from the source question. */
+  variation: string;
+}
+
+export interface QuestionVariantSet {
+  /**
+   * The model's summary of the source question type and the structural
+   * variations this batch covers.
+   */
+  summary: string;
+  /** 母题拆解 Markdown: 考点定位 / 题眼 / 易错预警. Persisted per source question. */
+  analysis: string;
+  /** 通法总结 Markdown table. Persisted per source question. */
+  method_table: string;
+  variants: QuestionVariant[];
+  cached?: boolean;
+  updated_at?: number | null;
+}
+
+export async function getSavedQuestionVariants(
+  entryId: number,
+): Promise<QuestionVariantSet> {
+  const response = await apiFetch(
+    apiUrl(`/api/question-notebook/entries/${entryId}/variants`),
+    {
+      cache: "no-store",
+    },
+  );
+  return expectJson<QuestionVariantSet>(response);
+}
+
+export async function generateQuestionVariants(
+  entryId: number,
+  count = 3,
+  language: "zh" | "en" = "zh",
+  reuseAnalysis?: boolean,
+): Promise<QuestionVariantSet> {
+  const payload: Record<string, unknown> = { count, language };
+  if (reuseAnalysis !== undefined) {
+    payload.reuse_analysis = reuseAnalysis;
+  }
+  const response = await apiFetch(
+    apiUrl(`/api/question-notebook/entries/${entryId}/variants`),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+  return expectJson<QuestionVariantSet>(response);
+}
+
+export async function saveQuestionVariants(
+  entryId: number,
+  variants: QuestionVariant[],
+): Promise<{ ids: number[]; created: number; existing: number }> {
+  const response = await apiFetch(
+    apiUrl(`/api/question-notebook/entries/${entryId}/variants/save`),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ variants }),
+    },
+  );
+  return expectJson<{ ids: number[]; created: number; existing: number }>(
+    response,
+  );
 }
 
 export interface NotebookAnswerImageUpload {

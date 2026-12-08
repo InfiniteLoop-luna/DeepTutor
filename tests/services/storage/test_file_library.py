@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 from pathlib import Path
+import sqlite3
 import tempfile
 
 import pytest
@@ -81,6 +82,50 @@ def test_add_file_persists_to_disk(store: FileLibraryStore) -> None:
     resolved = store.resolve_path(entry["id"])
     assert resolved is not None
     assert resolved.read_bytes() == data
+
+
+def test_legacy_library_files_are_migrated_into_unclassified(tmp_path: Path) -> None:
+    payload = b"existing material"
+    root = tmp_path / "files"
+    root.mkdir()
+    (root / "old.txt").write_bytes(payload)
+    db_path = tmp_path / "library.db"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.executescript(
+            """
+            PRAGMA user_version = 1;
+            CREATE TABLE library_files (
+                id TEXT PRIMARY KEY, sha256 TEXT NOT NULL, filename TEXT NOT NULL,
+                mime_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, library_path TEXT NOT NULL,
+                created_at REAL NOT NULL, updated_at REAL NOT NULL,
+                is_deleted INTEGER NOT NULL DEFAULT 0, deleted_at REAL
+            );
+            CREATE UNIQUE INDEX idx_library_sha256_active
+            ON library_files(sha256) WHERE is_deleted = 0;
+            """
+        )
+        conn.execute(
+            "INSERT INTO library_files VALUES ('old', ?, 'old.txt', 'text/plain', ?, 'old.txt', "
+            "1700000000, 1700000000, 0, NULL)",
+            (_sha256(payload), len(payload)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    store = FileLibraryStore(db_path, root=root)
+    rows, counts, _, _ = asyncio.run(store.catalog("unclassified", "", 30, 0))
+    assert [row["id"] for row in rows] == ["old"]
+    assert counts == {"unclassified": 1}
+    assert asyncio.run(store.add_file(data=payload, filename="legacy.txt"))["id"] == "old"
+    assert (
+        asyncio.run(store.add_file(data=payload, filename="math.txt", subject="math"))["id"]
+        != "old"
+    )
+    reopened = FileLibraryStore(db_path, root=root)
+    path = reopened.resolve_path("old")
+    assert path is not None and path.read_bytes() == payload
 
 
 def test_add_file_deduplicates_by_hash(store: FileLibraryStore) -> None:

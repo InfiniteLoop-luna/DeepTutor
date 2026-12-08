@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
-import { BookOpen, Clapperboard, Loader2, Sparkles } from "lucide-react";
+import { BookOpen, Clapperboard, Loader2, Printer, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import Modal from "@/components/common/Modal";
 import {
@@ -15,6 +15,7 @@ import {
   startQuestionLessonNarration,
 } from "@/lib/question-lesson-api";
 import { questionImportSourceUrl } from "@/lib/question-bank-pdf-api";
+import QuestionLessonPrintPreview from "./QuestionLessonPrintPreview";
 import QuestionLessonReader from "./QuestionLessonReader";
 
 const QuestionLessonPlayer = dynamic(() => import("./QuestionLessonPlayer"), { ssr: false });
@@ -56,6 +57,7 @@ export default function QuestionLessonDialog({
   const [question, setQuestion] = useState("");
   const [display, setDisplay] = useState<"read" | "video">("read");
   const [editing, setEditing] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const [figure, setFigure] = useState<File>();
   const [useOriginal, setUseOriginal] = useState(false);
   const current = useRef(0);
@@ -161,6 +163,10 @@ export default function QuestionLessonDialog({
     if (pending && !recording) void submit("voice");
   }
 
+  if (printing && lesson) {
+    return <QuestionLessonPrintPreview lesson={lesson} onClose={() => setPrinting(false)} />;
+  }
+
   return createPortal(
     <Modal
       isOpen
@@ -209,6 +215,9 @@ export default function QuestionLessonDialog({
             </button>
             <button type="button" className={BUTTON} disabled={!!busy} aria-pressed={display === "video"} onClick={openVideo}>
               <Clapperboard size={15} /> {t("Narrated lesson")}
+            </button>
+            <button type="button" className={BUTTON} disabled={!!busy} onClick={() => setPrinting(true)}>
+              <Printer size={15} /> {t("Print illustrated solution")}
             </button>
             <button type="button" className="ml-auto px-2 py-1.5 text-sm text-primary hover:underline disabled:opacity-40" disabled={!!busy} onClick={() => setEditing(value => !value)}>
               {t(editing ? "Cancel" : solveLabel)}

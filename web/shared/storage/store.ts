@@ -178,6 +178,23 @@ export function createBrowserStorageStore(): StorageStore {
   );
 }
 
+type LocalWriteListener = (key: string, value: string | null) => void;
+const localWriteListeners = new Set<LocalWriteListener>();
+
+export function subscribeToLocalStorageWrites(listener: LocalWriteListener): () => void {
+  localWriteListeners.add(listener);
+  return () => localWriteListeners.delete(listener);
+}
+
+export function subscribeToLocalStorageKey(key: string, listener: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if ((event.key === key || event.key === null) &&
+      (!event.storageArea || event.storageArea === window.localStorage)) listener();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
+
 class BrowserStorageStore extends StorageStore {
   constructor() {
     super({});
@@ -204,11 +221,21 @@ class BrowserStorageStore extends StorageStore {
   }
 
   override writeRaw(scope: StorageScope, name: string, value: string): boolean {
-    return createBrowserStorageStore().writeRaw(scope, name, value);
+    const storage = createBrowserStorageStore();
+    const notify = scope === "local" && localWriteListeners.size > 0 &&
+      storage.readRaw(scope, name) !== value;
+    const saved = storage.writeRaw(scope, name, value);
+    if (saved && notify) localWriteListeners.forEach((listener) => listener(name, value));
+    return saved;
   }
 
   override removeRaw(scope: StorageScope, name: string): boolean {
-    return createBrowserStorageStore().removeRaw(scope, name);
+    const storage = createBrowserStorageStore();
+    const notify = scope === "local" && localWriteListeners.size > 0 &&
+      storage.readRaw(scope, name) !== null;
+    const removed = storage.removeRaw(scope, name);
+    if (removed && notify) localWriteListeners.forEach((listener) => listener(name, null));
+    return removed;
   }
 
   override clearNamespace(scope: StorageScope, namePrefix = ""): number {

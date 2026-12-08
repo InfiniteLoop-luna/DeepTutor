@@ -1,5 +1,5 @@
 {
-  "fingerprint": "7a9baf2e9d70b7050ec3f07b7a57e4cfd5584d2461c3ae32632a498e1fdf40dd",
+  "fingerprint": "ff280bc447660b783ec0b56e2d6d723b6ba426f70fa1a678be3bbfb6becdc5d1",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1582,6 +1582,22 @@
         ]
       },
       {
+        "path": "",
+        "name": "add_library_file",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/catalog",
+        "name": "list_library_catalog",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
         "path": "/search",
         "name": "search_library_files",
         "kind": "http",
@@ -1595,6 +1611,14 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/{file_id}",
+        "name": "update_library_file",
+        "kind": "http",
+        "methods": [
+          "PATCH"
         ]
       },
       {
@@ -3454,6 +3478,30 @@
         ]
       },
       {
+        "path": "/entries/{entry_id}/variants",
+        "name": "get_entry_variants",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/entries/{entry_id}/variants",
+        "name": "generate_entry_variants",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/entries/{entry_id}/variants/save",
+        "name": "save_entry_variants",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/entries/categories/bulk",
         "name": "bulk_link_entries",
         "kind": "http",
@@ -4389,6 +4437,22 @@
         "kind": "http",
         "methods": [
           "PUT"
+        ]
+      },
+      {
+        "path": "/client-state",
+        "name": "read_client_state",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/client-state",
+        "name": "update_client_state",
+        "kind": "http",
+        "methods": [
+          "PATCH"
         ]
       },
       {

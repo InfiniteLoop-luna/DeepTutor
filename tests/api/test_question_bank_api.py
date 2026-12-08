@@ -178,6 +178,47 @@ def test_search_treats_wildcards_literally(client):
     assert underscore["total"] == 1
 
 
+def test_editing_the_stem_keeps_the_answer_and_review_history(client):
+    _seed(client)
+    entry = client.get(f"{PREFIX}/entries", params={"mistakes_only": True}).json()["items"][0]
+
+    patched = client.patch(
+        f"{PREFIX}/entries/{entry['id']}",
+        json={"question": "  What is 25% of 8?\n"},
+    )
+
+    assert patched.status_code == 200
+    edited = client.get(f"{PREFIX}/entries/{entry['id']}").json()
+    assert edited["id"] == entry["id"]
+    assert edited["question"] == "What is 25% of 8?"
+    assert edited["user_answer"] == entry["user_answer"]
+    assert edited["correct_answer"] == entry["correct_answer"]
+    # The open-review version moves so a practice tab holding the old stem
+    # reloads instead of grading against text the learner just replaced.
+    assert edited["practice"]["version"] == entry["practice"]["version"] + 1
+    assert client.get(f"{PREFIX}/entries", params={"search": "25%"}).json()["total"] == 1
+    assert client.get(f"{PREFIX}/entries", params={"search": "50%"}).json()["total"] == 0
+
+
+@pytest.mark.parametrize("stem", ["", "   \n\t "])
+def test_editing_the_stem_rejects_blank_text(client, stem):
+    _seed(client)
+    entry_id = client.get(f"{PREFIX}/entries").json()["items"][0]["id"]
+    response = client.patch(f"{PREFIX}/entries/{entry_id}", json={"question": stem})
+    assert response.status_code == 422
+
+
+def test_editing_the_stem_rejects_oversized_text(client):
+    _seed(client)
+    entry_id = client.get(f"{PREFIX}/entries").json()["items"][0]["id"]
+    response = client.patch(f"{PREFIX}/entries/{entry_id}", json={"question": "x" * 20001})
+    assert response.status_code == 422
+
+
+def test_editing_a_missing_entry_is_404(client):
+    assert client.patch(f"{PREFIX}/entries/9999", json={"question": "Ghost?"}).status_code == 404
+
+
 def test_review_provenance_filters_resolution_and_materials(client):
     store: SQLiteSessionStore = client.store
 

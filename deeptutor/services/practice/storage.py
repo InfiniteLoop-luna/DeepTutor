@@ -89,6 +89,17 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
             created INTEGER NOT NULL,
             PRIMARY KEY (origin_type, origin_ref, turn_id, question_id)
         );
+        CREATE TABLE IF NOT EXISTS question_variant_plans (
+            entry_id INTEGER PRIMARY KEY REFERENCES notebook_entries(id) ON DELETE CASCADE,
+            question_digest TEXT NOT NULL,
+            summary TEXT NOT NULL DEFAULT '',
+            analysis TEXT NOT NULL DEFAULT '',
+            method_table TEXT NOT NULL DEFAULT '',
+            reference_answer TEXT NOT NULL DEFAULT '',
+            core_method TEXT NOT NULL DEFAULT '',
+            variants_json TEXT NOT NULL DEFAULT '[]',
+            updated_at REAL NOT NULL
+        );
         CREATE TRIGGER IF NOT EXISTS practice_capture_insert
         AFTER INSERT ON notebook_entries
         WHEN NEW.is_correct = 0 AND COALESCE(NEW.result, '') != 'ungraded'

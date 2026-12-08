@@ -8,8 +8,9 @@ same `web/` interface.
 | Folder     | Client                  | Platforms          | Status                     |
 | ---------- | ----------------------- | ------------------ | -------------------------- |
 | `desktop/` | Open DeepTutor (Electron) | MacOS (Apple Silicon, Intel), Windows (x64) | Preview, built on every release |
+| `desktop-client/` | DeepTutor Remote Desktop Client (Electron) | Windows (x64) | Portable client for an existing server |
 
-Desktop platforms share `desktop/`; each build target has its own folder in
+Bundled desktop platforms share `desktop/`; each build target has its own folder in
 `desktop/platforms/`, so a Linux build belongs there rather than in a new app. Mobile clients cannot run the Python core locally,
 so they will live in their own folders as remote clients.
 

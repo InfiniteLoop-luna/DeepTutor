@@ -7,8 +7,17 @@ import re
 from typing import Any
 
 
-def extract_json_object(text: str) -> dict[str, Any]:
-    """Extract the first usable JSON object from raw model output."""
+def extract_json_object(text: str, *, repair: bool = False) -> dict[str, Any]:
+    """Extract the first usable JSON object from raw model output.
+
+    ``repair`` opts into ``json-repair`` as a last resort. A provider without a
+    JSON mode regularly emits an almost-valid answer: an unescaped LaTeX
+    backslash (``"\frac"`` is not a JSON escape), a literal newline inside a
+    string, or a trailing comma. Those are formatting slips in an answer the
+    model did produce, not a different answer, so callers that need the payload
+    (solutions, diagrams) opt in. Repair runs on the text that is left after
+    the reasoning prelude is removed, never on the reasoning itself.
+    """
     raw = (text or "").strip()
     if not raw:
         return {}
@@ -51,6 +60,11 @@ def extract_json_object(text: str) -> dict[str, Any]:
             if parsed is not None:
                 return parsed
 
+    if repair:
+        repaired = _repair_json_object(raw)
+        if repaired is not None:
+            return repaired
+
     raise json.JSONDecodeError("No JSON object found", raw, 0)
 
 
@@ -73,6 +87,25 @@ def _decode_first_json_object(text: str) -> dict[str, Any] | None:
         if isinstance(parsed, dict):
             return parsed
     return None
+
+
+def _repair_json_object(text: str) -> dict[str, Any] | None:
+    """Best-effort repair of one malformed answer object.
+
+    ``json_repair`` fixes invalid escapes, unescaped newlines and omissions in
+    an object that is otherwise the answer. It must not be handed reasoning
+    text: two objects in one response come back as a list, which is rejected
+    here instead of guessing which one the model meant.
+    """
+    try:
+        from json_repair import loads as repair_loads
+    except ImportError:
+        return None
+    try:
+        repaired = repair_loads(text)
+    except Exception:
+        return None
+    return repaired if isinstance(repaired, dict) and repaired else None
 
 
 __all__ = ["extract_json_object"]

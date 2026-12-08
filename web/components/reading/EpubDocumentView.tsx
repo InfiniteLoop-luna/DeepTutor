@@ -22,11 +22,13 @@ import {
 import { extractEpubHeadings, type ReaderHeading } from "@/lib/reading-outline";
 import {
   DEFAULT_READER_DISPLAY_PREFERENCES,
+  READER_PREFS_KEY,
   loadReaderDisplayPreferences,
   saveReaderDisplayPreferences,
   type ReaderDisplayPreferences,
 } from "@/lib/reading-display-preferences";
 import { cleanQuote } from "@/lib/reading-selection";
+import { subscribeToLocalStorageKey } from "@/shared/storage";
 import type { JumpRequest, SelectionPayload } from "./PdfDocumentView";
 import { ReaderDisplayControls } from "./ReaderDisplayControls";
 import dynamic from "next/dynamic";
@@ -227,9 +229,13 @@ export function EpubDocumentView({
   });
 
   useEffect(() => {
-    const saved = loadReaderDisplayPreferences();
-    preferencesRef.current = saved;
-    setPreferences(saved);
+    const syncPreferences = () => {
+      const saved = loadReaderDisplayPreferences();
+      preferencesRef.current = saved;
+      setPreferences(saved);
+    };
+    syncPreferences();
+    return subscribeToLocalStorageKey(READER_PREFS_KEY, syncPreferences);
   }, []);
 
   const updatePreferences = useCallback(

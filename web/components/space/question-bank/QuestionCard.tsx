@@ -10,7 +10,9 @@ import {
   BookOpen,
   CheckCheck,
   ExternalLink,
+  Lightbulb,
   MessageSquare,
+  Pencil,
   RotateCcw,
   Sparkles,
   Trash2,
@@ -25,6 +27,8 @@ import { scopedUrl } from "@/lib/workspace-scope";
 import CategoryMenu from "./CategoryMenu";
 import { ERROR_CAUSE_LABELS } from "@/lib/notebook-api";
 import { NotebookAnswerImages } from "./NotebookAnswerImages";
+import QuestionStemEditor from "./QuestionStemEditor";
+import QuestionVariantsDialog from "./QuestionVariantsDialog";
 import { hasOriginalPdfQuestion, practiceMarkdown } from "@/lib/practice-content";
 import Tooltip from "@/shared/ui/Tooltip";
 import { findTextbookSection, TextbookSectionPicker } from "./BankCurriculum";
@@ -93,6 +97,10 @@ interface QuestionCardProps {
   onFile: (categoryId: number) => Promise<boolean>;
   onUnfile: (categoryId: number) => Promise<boolean>;
   onCreateAndFile: (name: string) => Promise<boolean>;
+  /** Omit to hide the stem editor (read-only surfaces). */
+  onSaveQuestionStem?: (question: string) => Promise<boolean>;
+  /** Called after AI variants are filed, so the list can refresh. */
+  onVariantsSaved?: (ids: number[]) => void;
   curriculum?: TextbookCatalog | null;
   onAssignTextbook?: (id: string) => Promise<boolean>;
 }
@@ -166,6 +174,8 @@ export default function QuestionCard({
   onFile,
   onUnfile,
   onCreateAndFile,
+  onSaveQuestionStem,
+  onVariantsSaved,
   curriculum,
   onAssignTextbook,
 }: QuestionCardProps) {
@@ -174,6 +184,8 @@ export default function QuestionCard({
   const collapse = collapseAnswers || originalPdf;
   const [answersVisible, setAnswersVisible] = useState(!collapse);
   const [lessonOpen, setLessonOpen] = useState(false);
+  const [stemEditorOpen, setStemEditorOpen] = useState(false);
+  const [variantsOpen, setVariantsOpen] = useState(false);
   const textbook = findTextbookSection(curriculum ?? null, entry.textbook_section_id ?? "");
   const options = entry.options || {};
   const hasOptions = Object.keys(options).length > 0;
@@ -295,6 +307,36 @@ export default function QuestionCard({
             onUnpick={onUnfile}
             onCreate={onCreateAndFile}
           />
+          {onSaveQuestionStem && (
+            <Tooltip label={t("Edit question stem")}>
+              <button
+                type="button"
+                onClick={() => setStemEditorOpen(true)}
+                disabled={disabled}
+                aria-label={t("Edit question stem")}
+                className="rounded-lg p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/60 hover:text-[var(--foreground)] disabled:opacity-40"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+          )}
+          {onVariantsSaved && (
+            <Tooltip label={t("Generate similar questions")}>
+              <button
+                type="button"
+                onClick={() => setVariantsOpen(true)}
+                disabled={disabled}
+                aria-label={t("Generate similar questions")}
+                className={`rounded-lg p-1.5 transition-colors disabled:opacity-40 ${
+                  entry.variant_plan
+                    ? "text-amber-600 hover:bg-amber-500/10 dark:text-amber-400"
+                    : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/60 hover:text-[var(--foreground)]"
+                }`}
+              >
+                <Lightbulb className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+          )}
           <Tooltip label={entry.bookmarked ? t("Unmark question") : t("Mark question")}>
             <button
               type="button"
@@ -481,6 +523,49 @@ export default function QuestionCard({
             />
           )}
         </details>
+
+        {entry.variant_plan &&
+          (entry.variant_plan.analysis ||
+            entry.variant_plan.method_table ||
+            entry.variant_plan.summary) && (
+            <details className="rounded-lg border border-amber-200/60 bg-amber-50/25 px-3 py-2 text-[12.5px] dark:border-amber-900/40 dark:bg-amber-950/15">
+              <summary className="cursor-pointer select-none text-xs font-medium text-amber-800 dark:text-amber-300">
+                {t("Type summary")}
+              </summary>
+              <div className="mt-2 space-y-2.5 text-[var(--foreground)]">
+                {entry.variant_plan.summary && (
+                  <MarkdownRenderer
+                    learningTextSize={16}
+                    content={practiceMarkdown(entry.variant_plan.summary)}
+                    variant="prose"
+                    className="text-[12.5px] leading-relaxed [&_p:first-child]:mt-0 [&_p:last-child]:mb-0"
+                    allowHtml={false}
+                    enableMath
+                  />
+                )}
+                {entry.variant_plan.analysis && (
+                  <MarkdownRenderer
+                    learningTextSize={16}
+                    content={practiceMarkdown(entry.variant_plan.analysis)}
+                    variant="prose"
+                    className="text-[12.5px] leading-relaxed [&_p:first-child]:mt-0 [&_p:last-child]:mb-0"
+                    allowHtml={false}
+                    enableMath
+                  />
+                )}
+                {entry.variant_plan.method_table && (
+                  <MarkdownRenderer
+                    learningTextSize={16}
+                    content={practiceMarkdown(entry.variant_plan.method_table)}
+                    variant="prose"
+                    className="text-[12px] leading-relaxed [&_p:first-child]:mt-0 [&_p:last-child]:mb-0"
+                    allowHtml={false}
+                    enableMath
+                  />
+                )}
+              </div>
+            </details>
+          )}
         <div className="flex flex-wrap items-center gap-2">
           {textbook?.subject.kb_ref && (
             <Link
@@ -618,6 +703,25 @@ export default function QuestionCard({
           </span>
         </div>
       </div>
+
+      {stemEditorOpen && onSaveQuestionStem && (
+        <QuestionStemEditor
+          question={entry.question}
+          onClose={() => setStemEditorOpen(false)}
+          onSave={onSaveQuestionStem}
+        />
+      )}
+
+      {variantsOpen && onVariantsSaved && (
+        <QuestionVariantsDialog
+          entry={entry}
+          onClose={() => setVariantsOpen(false)}
+          onGenerated={() => onVariantsSaved([])}
+          onSaved={ids => {
+            onVariantsSaved(ids);
+          }}
+        />
+      )}
     </li>
   );
 }

@@ -222,6 +222,71 @@ def test_ai_solves_from_the_question_and_narrates_only_on_request(lessons, monke
     assert asyncio.run(store.get_notebook_entry(entry_id))["explanation"] == ""
 
 
+def test_ai_solution_repairs_unescaped_latex_without_a_second_model_call(lessons, monkeypatch):
+    """DeepSeek has no JSON mode, so a full solution often arrives almost-valid.
+
+    An unescaped LaTeX backslash is a formatting slip in an answer the model
+    did produce; it must not surface as "incomplete solution".
+    """
+    client, store, _, _ = lessons
+    entry_id = _import(store, explanation="")
+    calls = []
+    raw = (
+        "Here is the solution.\n```json\n"
+        '{"steps":[{"title":"因式分解",'
+        '"markdown":"由 $x^2-1=(x-1)(x+1)$ 得 $x=\\pm 1$。"}],'
+        '"answer":"$x=-1$ 或 $x=1$。"}\n```'
+    )
+
+    async def complete(prompt, **kwargs):
+        calls.append(kwargs.get("reasoning_effort"))
+        return raw
+
+    monkeypatch.setattr(question_solution, "complete", complete)
+    response = client.post(f"/lessons/{entry_id}/solve")
+    assert response.status_code == 200
+    lesson = response.json()["lesson"]
+    assert lesson["scenes"][1]["title"] == "因式分解"
+    assert lesson["scenes"][1]["beats"][0]["markdown"] == ("由 $x^2-1=(x-1)(x+1)$ 得 $x=\\pm 1$。")
+    assert calls == [None], "a repaired answer must not be paid for twice"
+
+
+def test_ai_solution_retries_once_with_thinking_turned_down(lessons, monkeypatch):
+    """A reasoning model can spend the whole output budget before the JSON."""
+    client, store, _, _ = lessons
+    entry_id = _import(store, explanation="")
+    calls = []
+    answer = {"steps": [{"title": "移项", "markdown": "由 $x-1=0$ 得 $x=1$。"}], "answer": "$x=1$"}
+
+    async def complete(prompt, **kwargs):
+        calls.append(kwargs.get("reasoning_effort"))
+        assert kwargs["max_tokens"] == 8192
+        return "" if len(calls) == 1 else json.dumps(answer, ensure_ascii=False)
+
+    monkeypatch.setattr(question_solution, "complete", complete)
+    response = client.post(f"/lessons/{entry_id}/solve")
+    assert response.status_code == 200
+    assert response.json()["lesson"]["scenes"][1]["title"] == "移项"
+    assert calls == [None, "low"]
+
+
+def test_ai_solution_survives_two_empty_model_answers(lessons, monkeypatch):
+    """The provider sometimes returns nothing at both effort levels."""
+    client, store, _, _ = lessons
+    entry_id = _import(store, explanation="")
+    calls = []
+    answer = {"steps": [{"title": "移项", "markdown": "由 $x-1=0$ 得 $x=1$。"}], "answer": "$x=1$"}
+
+    async def complete(prompt, **kwargs):
+        calls.append(kwargs.get("reasoning_effort"))
+        return "" if len(calls) < 3 else json.dumps(answer, ensure_ascii=False)
+
+    monkeypatch.setattr(question_solution, "complete", complete)
+    response = client.post(f"/lessons/{entry_id}/solve")
+    assert response.status_code == 200
+    assert calls == [None, "low", "low"]
+
+
 def test_pasted_question_requires_its_figure_and_is_saved_only_after_solving(lessons, monkeypatch):
     client, store, selected_store, _ = lessons
     calls = []

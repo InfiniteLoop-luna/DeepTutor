@@ -674,6 +674,8 @@ _LEARNER_KB_READ_ROUTES = frozenset(
 
 _PERSONAL_PAGE_ROUTES = frozenset(
     {
+        ("GET", "/api/settings/client-state"),
+        ("PATCH", "/api/settings/client-state"),
         ("GET", "/api/settings/display"),
         ("GET", "/api/settings/page-customization"),
         ("PUT", "/api/settings/page-customization/chat"),

@@ -797,6 +797,42 @@ def test_update_notebook_entry_bookmark_roundtrip(store: SQLiteSessionStore) -> 
     assert asyncio.run(store.update_notebook_entry(99999, {"bookmarked": True})) is False
 
 
+def test_update_notebook_entry_question_keeps_the_row_and_resets_identity(
+    store: SQLiteSessionStore,
+) -> None:
+    session = asyncio.run(store.create_session())
+    asyncio.run(
+        store.upsert_notebook_entries(session["id"], _make_items(("q1", "Old stem?", False)))
+    )
+    eid = asyncio.run(store.list_notebook_entries())["items"][0]["id"]
+    before = asyncio.run(store.get_notebook_entry(eid))
+    # A recorded mistake carries a content hash; editing the stem must clear it
+    # so the next import indexes the corrected text instead of the old wording.
+    with store._connect() as conn:
+        conn.execute("UPDATE notebook_entries SET mistake_content_hash='stale' WHERE id=?", (eid,))
+        conn.commit()
+
+    assert asyncio.run(store.update_notebook_entry(eid, {"question": "Corrected stem?"})) is True
+
+    entry = asyncio.run(store.get_notebook_entry(eid))
+    assert entry["question"] == "Corrected stem?"
+    assert entry["user_answer"] == "A"
+    assert entry["correct_answer"] == "B"
+    # A transcription fix must not move a mastered entry's due anchor.
+    assert entry["updated_at"] == before["updated_at"]
+    with store._connect() as conn:
+        row = conn.execute(
+            """SELECT n.mistake_content_hash, r.version
+               FROM notebook_entries n
+               LEFT JOIN practice_review_state r ON r.entry_id = n.id
+               WHERE n.id = ?""",
+            (eid,),
+        ).fetchone()
+    assert row["mistake_content_hash"] is None
+    # Bumping the version makes an open practice tab reload the new stem.
+    assert row["version"] == 1
+
+
 def test_update_followup_session_id(store: SQLiteSessionStore) -> None:
     session = asyncio.run(store.create_session())
     asyncio.run(store.upsert_notebook_entries(session["id"], _make_items(("q1", "Q?", False))))

@@ -18,7 +18,26 @@ import { Dialog } from "@/shared/ui/Dialog";
 import styles from "./QuestionPrintPreview.module.css";
 
 export type PrintableQuestionEntry = Pick<NotebookEntry, "id" | "question" | "options"> &
-  Partial<Pick<NotebookEntry, "question_type" | "correct_answer" | "explanation">>;
+  Partial<
+    Pick<
+      NotebookEntry,
+      "question_type" | "correct_answer" | "explanation" | "difficulty" | "variant_plan"
+    >
+  > & {
+    focus?: string;
+    type_summary?: string;
+    variation?: string;
+  };
+
+export interface PrintableStudyGuide {
+  sourceQuestion?: string;
+  summary?: string;
+  analysis?: string;
+  methodTable?: string;
+}
+
+/** Which printable sheet to show. */
+export type QuestionPrintMode = "worksheet" | "solutions" | "summary";
 
 function PrintMarkdown({ content }: { content: string }) {
   const normalized = normalizeMarkdownForDisplay(practiceMarkdown(content));
@@ -35,22 +54,144 @@ function PrintMarkdown({ content }: { content: string }) {
   );
 }
 
+function StudyGuideSection({
+  summary,
+  analysis,
+  methodTable,
+  sourceQuestion,
+  showSourceQuestion = false,
+  t,
+}: {
+  summary?: string;
+  analysis?: string;
+  methodTable?: string;
+  sourceQuestion?: string;
+  showSourceQuestion?: boolean;
+  t: (key: string) => string;
+}) {
+  const cleanSummary = summary?.trim() ?? "";
+  const cleanAnalysis = analysis?.trim() ?? "";
+  const cleanTable = methodTable?.trim() ?? "";
+  const cleanSource = showSourceQuestion ? (sourceQuestion?.trim() ?? "") : "";
+  if (!cleanSummary && !cleanAnalysis && !cleanTable && !cleanSource) {
+    return null;
+  }
+  return (
+    <section className={styles.studyGuide} aria-label={t("Type summary")}>
+      {cleanSource && (
+        <div className={styles.guideBlock}>
+          <p className={styles.guideHeading}>{t("Question")}</p>
+          <PrintMarkdown content={cleanSource} />
+        </div>
+      )}
+      {cleanSummary && (
+        <div className={styles.guideBlock}>
+          <p className={styles.guideHeading}>{t("Type summary")}</p>
+          <PrintMarkdown content={cleanSummary} />
+        </div>
+      )}
+      {cleanAnalysis && (
+        <div className={styles.guideBlock}>
+          <PrintMarkdown content={cleanAnalysis} />
+        </div>
+      )}
+      {cleanTable && (
+        <div className={styles.guideBlock}>
+          <PrintMarkdown content={cleanTable} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function EntryPositioningMeta({
+  entry,
+  t,
+}: {
+  entry: PrintableQuestionEntry;
+  t: (key: string) => string;
+}) {
+  const focus = entry.focus?.trim() ?? "";
+  const typeSummary = entry.type_summary?.trim() ?? "";
+  const variation = entry.variation?.trim() ?? "";
+  const difficulty = entry.difficulty?.trim() ?? "";
+  if (!focus && !typeSummary && !variation) return null;
+  return (
+    <div className={styles.itemMeta}>
+      {(focus || difficulty) && (
+        <div className={styles.metaBadges}>
+          {focus && <span>[{focus}]</span>}
+          {difficulty && <span>({difficulty})</span>}
+        </div>
+      )}
+      {typeSummary && <PrintMarkdown content={typeSummary} />}
+      {variation && (
+        <p>
+          <strong>{t("Variation")}:</strong> {variation}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function QuestionPrintPreview({
   entries,
   onClose,
+  initialMode = "worksheet",
+  showAnswerToggle = true,
+  studyGuide,
 }: {
   entries: readonly PrintableQuestionEntry[];
   onClose: () => void;
+  /** Open straight on one sheet; the footer still lets the learner switch. */
+  initialMode?: QuestionPrintMode;
+  /** Hide the "include answers" checkbox when the sheets are printed separately. */
+  showAnswerToggle?: boolean;
+  /** Optional mother-question positioning, deconstruction, and SOP table. */
+  studyGuide?: PrintableStudyGuide;
 }) {
   const { t } = useTranslation();
   const answerHeadingId = useId();
   const sheet = useRef<HTMLElement>(null);
+  const [mode, setMode] = useState<QuestionPrintMode>(initialMode);
   const [includeAnswers, setIncludeAnswers] = useState(false);
+  const [includeSummaryOnWorksheet, setIncludeSummaryOnWorksheet] = useState(false);
+  const [includeSummaryOnSolutions, setIncludeSummaryOnSolutions] = useState(true);
+
+  const worksheet = mode === "worksheet";
+  const solutionsMode = mode === "solutions";
+  const summaryOnly = mode === "summary";
+
+  const hasTopGuide = Boolean(
+    studyGuide?.summary?.trim() ||
+      studyGuide?.analysis?.trim() ||
+      studyGuide?.methodTable?.trim(),
+  );
+  const hasEntryGuide = entries.some(entry =>
+    Boolean(
+      entry.variant_plan?.summary?.trim() ||
+        entry.variant_plan?.analysis?.trim() ||
+        entry.variant_plan?.method_table?.trim() ||
+        entry.focus?.trim() ||
+        entry.type_summary?.trim() ||
+        entry.variation?.trim(),
+    ),
+  );
+  const hasAnyGuide = hasTopGuide || hasEntryGuide;
+
   const hasAnyAnswers = entries.some(entry =>
     Boolean(entry.correct_answer?.trim() || entry.explanation?.trim()),
   );
-  const showAnswers = includeAnswers && hasAnyAnswers;
-  const sheetKey = `${entries.map(entry => entry.id).join(",")}:${showAnswers ? "answers" : "sheet"}`;
+  const showAnswers = solutionsMode || (worksheet && includeAnswers && hasAnyAnswers);
+  const showSummary =
+    summaryOnly ||
+    (hasAnyGuide &&
+      ((worksheet && includeSummaryOnWorksheet) ||
+        (solutionsMode && includeSummaryOnSolutions)));
+
+  const sheetKey = `${entries.map(entry => entry.id).join(",")}:${mode}:${
+    showAnswers ? "answers" : "sheet"
+  }:${showSummary ? "guide" : "plain"}`;
   const [assetState, setAssetState] = useState<{
     key: string;
     status: "ready" | "incomplete";
@@ -107,11 +248,23 @@ export default function QuestionPrintPreview({
 
   if (typeof document === "undefined") return null;
 
+  const dialogTitle = worksheet
+    ? t("Print selected questions")
+    : summaryOnly
+      ? t("Print summary")
+      : t("Print solutions");
+
+  const sheetTitle = worksheet
+    ? t("Practice worksheet")
+    : summaryOnly
+      ? t("Type summary")
+      : t("Answer and explanation");
+
   return createPortal(
     <div className={styles.host}>
       <Dialog
         open
-        title={t("Print selected questions")}
+        title={dialogTitle}
         size="xl"
         className={styles.dialog}
         closeLabel={t("Close")}
@@ -119,7 +272,47 @@ export default function QuestionPrintPreview({
         footer={
           <>
             <div className="mr-auto flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-              {hasAnyAnswers && (
+              <div className="inline-flex overflow-hidden rounded-lg border border-border">
+                <button
+                  type="button"
+                  aria-pressed={worksheet}
+                  onClick={() => setMode("worksheet")}
+                  className={`px-2.5 py-1 text-xs font-medium ${
+                    worksheet
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-muted"
+                  }`}
+                >
+                  {t("Questions")}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={solutionsMode}
+                  onClick={() => setMode("solutions")}
+                  className={`px-2.5 py-1 text-xs font-medium ${
+                    solutionsMode
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-muted"
+                  }`}
+                >
+                  {t("Solutions")}
+                </button>
+                {hasAnyGuide && (
+                  <button
+                    type="button"
+                    aria-pressed={summaryOnly}
+                    onClick={() => setMode("summary")}
+                    className={`px-2.5 py-1 text-xs font-medium ${
+                      summaryOnly
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:bg-muted"
+                    }`}
+                  >
+                    {t("Type summary")}
+                  </button>
+                )}
+              </div>
+              {worksheet && showAnswerToggle && hasAnyAnswers && (
                 <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs text-foreground">
                   <input
                     type="checkbox"
@@ -128,6 +321,21 @@ export default function QuestionPrintPreview({
                     className="h-3.5 w-3.5 rounded accent-[var(--primary)]"
                   />
                   {t("Include answers and explanations")}
+                </label>
+              )}
+              {!summaryOnly && hasAnyGuide && (
+                <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={worksheet ? includeSummaryOnWorksheet : includeSummaryOnSolutions}
+                    onChange={event =>
+                      worksheet
+                        ? setIncludeSummaryOnWorksheet(event.target.checked)
+                        : setIncludeSummaryOnSolutions(event.target.checked)
+                    }
+                    className="h-3.5 w-3.5 rounded accent-[var(--primary)]"
+                  />
+                  {t("Include summary and positioning")}
                 </label>
               )}
               {assets !== "ready" && (
@@ -151,40 +359,102 @@ export default function QuestionPrintPreview({
         }
       >
         <article ref={sheet} className={styles.sheet}>
-          <h1 className={styles.title}>{t("Practice worksheet")}</h1>
-          <ol className={styles.questions}>
-            {entries.map((entry, index) => {
-              const options = hasOriginalPdfQuestion(entry.question)
-                ? []
-                : Object.entries(entry.options ?? {})
-                    .filter(([, value]) => value.trim().length > 0)
-                    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
-              return (
-                <li key={entry.id} className={styles.question}>
-                  <span className={styles.number} aria-hidden="true">
-                    {index + 1}.
-                  </span>
-                  <PrintMarkdown content={entry.question} />
-                  {options.length > 0 && (
-                    <ul className={styles.options}>
-                      {options.map(([label, value]) => (
-                        <li key={label} className={styles.option}>
-                          <span className={styles.label}>{label}.</span>
-                          <PrintMarkdown content={value} />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
+          <h1 className={styles.title}>{sheetTitle}</h1>
+
+          {showSummary && hasTopGuide && (
+            <StudyGuideSection
+              summary={studyGuide?.summary}
+              analysis={studyGuide?.analysis}
+              methodTable={studyGuide?.methodTable}
+              sourceQuestion={studyGuide?.sourceQuestion}
+              showSourceQuestion={summaryOnly}
+              t={t}
+            />
+          )}
+
+          {summaryOnly && (
+            <ol className={styles.questions}>
+              {entries.map((entry, index) => {
+                const plan = entry.variant_plan;
+                const hasItemPositioning = Boolean(
+                  entry.focus?.trim() || entry.type_summary?.trim() || entry.variation?.trim(),
+                );
+                const hasEntryPlan = Boolean(
+                  plan?.summary?.trim() || plan?.analysis?.trim() || plan?.method_table?.trim(),
+                );
+                if (!hasItemPositioning && !hasEntryPlan) return null;
+                return (
+                  <li key={entry.id} className={styles.question}>
+                    <span className={styles.number} aria-hidden="true">
+                      {index + 1}.
+                    </span>
+                    {hasItemPositioning && <EntryPositioningMeta entry={entry} t={t} />}
+                    {hasEntryPlan && (
+                      <StudyGuideSection
+                        sourceQuestion={entry.question}
+                        showSourceQuestion={!hasTopGuide}
+                        summary={plan?.summary}
+                        analysis={plan?.analysis}
+                        methodTable={plan?.method_table}
+                        t={t}
+                      />
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+
+          {worksheet && (
+            <ol className={styles.questions}>
+              {entries.map((entry, index) => {
+                const options = hasOriginalPdfQuestion(entry.question)
+                  ? []
+                  : Object.entries(entry.options ?? {})
+                      .filter(([, value]) => value.trim().length > 0)
+                      .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
+                return (
+                  <li key={entry.id} className={styles.question}>
+                    <span className={styles.number} aria-hidden="true">
+                      {index + 1}.
+                    </span>
+                    {showSummary && <EntryPositioningMeta entry={entry} t={t} />}
+                    <PrintMarkdown content={entry.question} />
+                    {options.length > 0 && (
+                      <ul className={styles.options}>
+                        {options.map(([label, value]) => (
+                          <li key={label} className={styles.option}>
+                            <span className={styles.label}>{label}.</span>
+                            <PrintMarkdown content={value} />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {showSummary && entry.variant_plan && (
+                      <StudyGuideSection
+                        summary={entry.variant_plan.summary}
+                        analysis={entry.variant_plan.analysis}
+                        methodTable={entry.variant_plan.method_table}
+                        t={t}
+                      />
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
 
           {showAnswers && (
-            <section className={styles.answerKey} aria-labelledby={answerHeadingId}>
-              <h2 id={answerHeadingId} className={styles.sectionTitle}>
-                {t("Answer and explanation")}
-              </h2>
+            <section
+              className={`${styles.answerKey} ${worksheet ? "" : styles.solutionsOnly}`.trim()}
+              aria-labelledby={worksheet ? answerHeadingId : undefined}
+              aria-label={worksheet ? undefined : t("Answer and explanation")}
+            >
+              {worksheet && (
+                <h2 id={answerHeadingId} className={styles.sectionTitle}>
+                  {t("Answer and explanation")}
+                </h2>
+              )}
               <ol className={styles.questions}>
                 {entries.map((entry, index) => {
                   const answer = entry.correct_answer?.trim() ?? "";
@@ -198,6 +468,15 @@ export default function QuestionPrintPreview({
                       <span className={styles.number} aria-hidden="true">
                         {index + 1}.
                       </span>
+                      {showSummary && <EntryPositioningMeta entry={entry} t={t} />}
+                      {showSummary && entry.variant_plan && (
+                        <StudyGuideSection
+                          summary={entry.variant_plan.summary}
+                          analysis={entry.variant_plan.analysis}
+                          methodTable={entry.variant_plan.method_table}
+                          t={t}
+                        />
+                      )}
                       {formattedAnswer ? (
                         <div className={styles.answerRow}>
                           <span className={styles.answerLabel}>{t("Reference Answer")}:</span>

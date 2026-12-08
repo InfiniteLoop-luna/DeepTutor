@@ -130,6 +130,8 @@ export interface QuestionBankController {
   toggleBookmark: (entry: NotebookEntry) => Promise<boolean>;
   toggleResolved: (entry: NotebookEntry) => Promise<boolean>;
   assignTextbookSection: (entryId: number, sectionId: string) => Promise<boolean>;
+  /** Replace a mis-transcribed stem; the answer and review history stay on the row. */
+  updateStem: (entryId: number, question: string) => Promise<boolean>;
   removeEntry: (entry: NotebookEntry) => Promise<boolean>;
   fileEntries: (ids: number[], categoryId: number) => Promise<boolean>;
   unfileEntries: (ids: number[], categoryId: number) => Promise<boolean>;
@@ -364,6 +366,17 @@ export function useQuestionBank(
     [refresh, withPending],
   );
 
+  const updateStem = useCallback(
+    async (entryId: number, question: string) =>
+      withPending([entryId], async () => {
+        await updateNotebookEntry(entryId, { question });
+        // The server trims the text and may turn imported page excerpts into
+        // reference figures, so re-read the row instead of patching it locally.
+        await refresh();
+      }),
+    [refresh, withPending],
+  );
+
   const toggleResolved = useCallback(
     async (entry: NotebookEntry) => {
       const next = !entry.resolved;
@@ -506,6 +519,7 @@ export function useQuestionBank(
       toggleBookmark,
       toggleResolved,
       assignTextbookSection,
+      updateStem,
       removeEntry,
       fileEntries,
       unfileEntries,
@@ -541,6 +555,7 @@ export function useQuestionBank(
       toggleBookmark,
       toggleResolved,
       assignTextbookSection,
+      updateStem,
       removeEntry,
       fileEntries,
       unfileEntries,

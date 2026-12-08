@@ -4,6 +4,7 @@ import "./globals.css";
 import "@/features/ui-layout/classic/classic.css";
 import "@/features/ui-layout/modern/modern.css";
 import ThemeScript from "@/components/ThemeScript";
+import ClientStateSyncBridge from "@/components/common/ClientStateSyncBridge";
 import ToastViewport from "@/components/common/ToastViewport";
 import MotionProvider from "@/components/common/MotionProvider";
 import SettingsReturnTracker from "@/components/settings/SettingsReturnTracker";
@@ -59,6 +60,7 @@ export default function RootLayout({
         suppressHydrationWarning
       >
         <AppShellProvider>
+          <ClientStateSyncBridge />
           <SettingsReturnTracker />
           <WorkspaceNavigation />
           <MotionProvider>

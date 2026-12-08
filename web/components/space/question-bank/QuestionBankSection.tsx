@@ -246,6 +246,8 @@ export default function QuestionBankSection({
                     onFile={categoryId => bank.fileEntries([entry.id], categoryId)}
                     onUnfile={categoryId => bank.unfileEntries([entry.id], categoryId)}
                     onCreateAndFile={name => bank.fileIntoNewCategory([entry.id], name)}
+                    onSaveQuestionStem={question => bank.updateStem(entry.id, question)}
+                    onVariantsSaved={() => void bank.refresh()}
                     curriculum={bank.curriculum}
                     onAssignTextbook={id => bank.assignTextbookSection(entry.id, id)}
                   />

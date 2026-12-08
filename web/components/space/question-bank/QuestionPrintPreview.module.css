@@ -70,6 +70,14 @@
   border-block-start: 1px dashed #bbb;
 }
 
+/* The solutions-only sheet *is* the answer key: no separator above it and no
+   page break, which is what the combined worksheet + key print needs. */
+.answerKey.solutionsOnly {
+  margin-block-start: 0;
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
 .answerRow + .answerRow {
   margin-block-start: 0.3em;
 }
@@ -84,6 +92,127 @@
 
 .emptyAnswer {
   color: #666;
+}
+
+.studyGuide {
+  margin-block-end: 1.4em;
+  padding: 0.85em 1em;
+  border: 1px solid #d4d4d8;
+  border-radius: 6px;
+  background: #fafafa;
+}
+
+.guideBlock + .guideBlock {
+  margin-block-start: 0.75em;
+  padding-block-start: 0.65em;
+  border-block-start: 1px dashed #d4d4d8;
+}
+
+.guideHeading {
+  margin: 0 0 0.3em;
+  font-size: 10.5pt;
+  font-weight: 700;
+  color: #333;
+}
+
+.itemMeta {
+  margin-block-end: 0.35em;
+  padding: 0.3em 0.55em;
+  border-inline-start: 3px solid #71717a;
+  background: #f4f4f5;
+  font-size: 9.8pt;
+  color: #27272a;
+}
+
+.metaBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35em;
+  margin-block-end: 0.15em;
+  font-weight: 600;
+}
+
+.lessonTextbook {
+  margin: -0.5em 0 1em;
+  font-size: 10pt;
+  color: #52525b;
+}
+
+.lessonQuestionBox {
+  margin-block-end: 1.25em;
+  padding: 0.8em 1em;
+  border: 1px solid #d4d4d8;
+  border-radius: 6px;
+  background: #fafafa;
+  break-inside: avoid;
+}
+
+.lessonFigure {
+  max-block-size: 72mm;
+  width: auto;
+  margin-block-start: 0.5em;
+  border: 1px solid #e4e4e7;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+.lessonSteps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lessonStep {
+  padding: 0.75em 0.95em;
+  border: 1px solid #d4d4d8;
+  border-radius: 6px;
+  background: #fff;
+  break-inside: avoid;
+}
+
+.lessonStepAnswer {
+  border-color: #14736a;
+  background: #f6faf8;
+}
+
+.lessonStepTitle {
+  margin: 0 0 0.45em;
+  font-size: 11.5pt;
+  font-weight: 700;
+  color: #111827;
+}
+
+.lessonBeat + .lessonBeat {
+  margin-block-start: 0.55em;
+}
+
+.lessonBeatWithVisual {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.95fr);
+  gap: 0.85em;
+  align-items: start;
+}
+
+.lessonVisualBox {
+  min-width: 0;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.lessonVisualBox canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.lessonRefAnswer {
+  margin-block-start: 0.6em;
+  padding-block-start: 0.5em;
+  border-block-start: 1px dashed #cbd5e1;
+  font-size: 10pt;
 }
 
 .sheet p {
@@ -200,6 +329,8 @@
     border: 0;
     border-radius: 0;
     box-shadow: none;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
 
   .sheet img {
@@ -212,5 +343,9 @@
     margin-block-start: 0;
     padding-block-start: 0;
     border-block-start: 0;
+  }
+
+  .answerKey.solutionsOnly {
+    break-before: auto;
   }
 }

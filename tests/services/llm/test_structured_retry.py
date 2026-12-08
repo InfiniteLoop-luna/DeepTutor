@@ -103,6 +103,39 @@ async def test_nothing_usable_and_nothing_non_empty_is_none() -> None:
     assert await payload_with_reasoning_retry(run, is_usable=bool) is None
 
 
+@pytest.mark.asyncio
+async def test_an_injected_parser_decides_what_counts_as_the_answer() -> None:
+    """A caller that must reject reasoning drafts brings its own reader."""
+    run, efforts = _recorder("draft text", '{"steps": [1]}')
+    parsed: list[str] = []
+
+    def parse(text: str) -> Any:
+        parsed.append(text)
+        return {"steps": [1]} if text.startswith("{") else {}
+
+    result = await payload_with_reasoning_retry(
+        run,
+        is_usable=lambda payload: bool(payload.get("steps")) if payload else False,
+        parse=parse,
+    )
+    assert result == {"steps": [1]}
+    assert parsed == ["draft text", '{"steps": [1]}']
+    assert efforts == [None, RETRY_REASONING_EFFORT]
+
+
+@pytest.mark.asyncio
+async def test_a_caller_can_allow_a_second_low_effort_attempt() -> None:
+    """A provider that intermittently returns nothing gets one more call."""
+    run, efforts = _recorder("", "", '{"steps": [1]}')
+    result = await payload_with_reasoning_retry(
+        run,
+        is_usable=lambda payload: bool(payload and payload.get("steps")),
+        attempts=3,
+    )
+    assert result == {"steps": [1]}
+    assert efforts == [None, RETRY_REASONING_EFFORT, RETRY_REASONING_EFFORT]
+
+
 @pytest.mark.parametrize(
     ("payload", "expected_key", "usable"),
     [

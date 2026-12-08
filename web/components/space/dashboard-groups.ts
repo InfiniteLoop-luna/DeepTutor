@@ -10,6 +10,7 @@ import {
   Brain,
   ClipboardList,
   Ear,
+  FolderOpen,
   History,
   Layers,
   NotebookPen,
@@ -22,6 +23,7 @@ import {
 
 import { SPACE_MCP_SURFACE, loadMcpSurface } from "@/components/mcp/surface";
 import { getCliApps } from "@/lib/cli-apps-api";
+import { listSubjectFiles } from "@/lib/file-library-api";
 import { listSessions } from "@/lib/session-api";
 import { listNotebooks, listNotebookEntries } from "@/lib/notebook-api";
 import { listPersonas } from "@/lib/personas-api";
@@ -35,6 +37,7 @@ export type Lang = { zh: string; en: string };
 export type DashKey =
   | "agents"
   | "knowledge"
+  | "subject_files"
   | "workbenches"
   | "memory"
   | "chat_history"
@@ -135,6 +138,19 @@ export const DASHBOARD_GROUPS: DashboardGroup[] = [
         unit: { zh: "道题", en: "questions" },
         tile: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
         load: async () => (await listNotebookEntries({ limit: 1 })).total,
+      },
+      {
+        key: "subject_files",
+        href: "/space/subject-files",
+        icon: FolderOpen,
+        title: { zh: "学科资料", en: "Subject Files" },
+        blurb: {
+          zh: "按学科上传、查找和管理原始资料。",
+          en: "Upload, find, and manage files by subject.",
+        },
+        unit: { zh: "个文件", en: "files" },
+        tile: "bg-cyan-500/10 text-cyan-700 dark:text-cyan-400",
+        load: async () => (await listSubjectFiles({ limit: 1 })).total,
       },
       {
         key: "knowledge",

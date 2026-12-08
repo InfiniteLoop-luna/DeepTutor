@@ -1188,23 +1188,36 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "description": "Raw file bytes",
+            "description": "File to store",
             "title": "File",
             "type": "string"
           },
           "filename": {
-            "description": "Original filename",
+            "default": "",
+            "description": "Override the uploaded filename",
             "title": "Filename",
             "type": "string"
           },
           "mime_type": {
             "default": "",
+            "maxLength": 255,
             "title": "Mime Type",
             "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
           }
         },
         "required": [
-          "filename",
           "file"
         ],
         "title": "Body_library_add",
@@ -2853,6 +2866,118 @@
           "trace_count"
         ],
         "title": "ChatStarterSettingsUpdate",
+        "type": "object"
+      },
+      "ClientDesktopPreferences": {
+        "properties": {
+          "window_bounds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientWindowBounds"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "zoom_level": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": -3.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zoom Level"
+          }
+        },
+        "title": "ClientDesktopPreferences",
+        "type": "object"
+      },
+      "ClientStatePatchPayload": {
+        "properties": {
+          "desktop": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientDesktopPreferences"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entries": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxProperties": 16,
+            "title": "Entries",
+            "type": "object"
+          },
+          "principal": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Principal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "principal"
+        ],
+        "title": "ClientStatePatchPayload",
+        "type": "object"
+      },
+      "ClientWindowBounds": {
+        "properties": {
+          "height": {
+            "anyOf": [
+              {
+                "maximum": 4320.0,
+                "minimum": 620.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "maximized": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximized"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "maximum": 7680.0,
+                "minimum": 900.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "title": "ClientWindowBounds",
         "type": "object"
       },
       "ClipRequest": {
@@ -5365,6 +5490,18 @@
             ],
             "title": "Followup Session Id"
           },
+          "question": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
           "resolved": {
             "anyOf": [
               {
@@ -5978,6 +6115,28 @@
           "goal"
         ],
         "title": "GenerateTopicDraftRequest",
+        "type": "object"
+      },
+      "GenerateVariantsRequest": {
+        "properties": {
+          "count": {
+            "default": 3,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "language": {
+            "default": "zh",
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "title": "GenerateVariantsRequest",
         "type": "object"
       },
       "GeneratedOutputCleanupPayload": {
@@ -7157,6 +7316,178 @@
           }
         },
         "title": "LearningPageCustomization",
+        "type": "object"
+      },
+      "LibraryCatalog": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "matches": {
+            "title": "Matches",
+            "type": "integer"
+          },
+          "max_upload_bytes": {
+            "title": "Max Upload Bytes",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "subjects": {
+            "items": {
+              "$ref": "#/components/schemas/LibrarySubject"
+            },
+            "title": "Subjects",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "subjects",
+          "total",
+          "matches",
+          "offset",
+          "max_upload_bytes"
+        ],
+        "title": "LibraryCatalog",
+        "type": "object"
+      },
+      "LibraryFile": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "number"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_deleted": {
+            "title": "Is Deleted",
+            "type": "boolean"
+          },
+          "library_path": {
+            "title": "Library Path",
+            "type": "string"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "sha256",
+          "subject",
+          "filename",
+          "mime_type",
+          "size_bytes",
+          "library_path",
+          "created_at",
+          "updated_at",
+          "is_deleted",
+          "deleted_at"
+        ],
+        "title": "LibraryFile",
+        "type": "object"
+      },
+      "LibraryFileUpdate": {
+        "properties": {
+          "filename": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          }
+        },
+        "title": "LibraryFileUpdate",
+        "type": "object"
+      },
+      "LibrarySubject": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "en": {
+            "title": "En",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "zh": {
+            "title": "Zh",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "zh",
+          "en",
+          "count"
+        ],
+        "title": "LibrarySubject",
         "type": "object"
       },
       "LightRagConfigUpdate": {
@@ -11080,6 +11411,96 @@
         "title": "QuestionBankStats",
         "type": "object"
       },
+      "QuestionVariantItem": {
+        "description": "One AI-generated practice variant, before or after saving.",
+        "properties": {
+          "correct_answer": {
+            "default": "",
+            "title": "Correct Answer",
+            "type": "string"
+          },
+          "difficulty": {
+            "default": "",
+            "title": "Difficulty",
+            "type": "string"
+          },
+          "explanation": {
+            "default": "",
+            "title": "Explanation",
+            "type": "string"
+          },
+          "focus": {
+            "default": "",
+            "title": "Focus",
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "object"
+          },
+          "question": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "question_type": {
+            "default": "",
+            "title": "Question Type",
+            "type": "string"
+          },
+          "type_summary": {
+            "default": "",
+            "title": "Type Summary",
+            "type": "string"
+          },
+          "variation": {
+            "default": "",
+            "title": "Variation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "QuestionVariantItem",
+        "type": "object"
+      },
+      "QuestionVariantList": {
+        "description": "The generated set plus the teacher's read of the source question.\n\n``analysis`` is the 母题拆解 Markdown (考点 / 题眼 / 易错) and\n``method_table`` the 通法总结 table. Both are preview-only teaching aids:\nthey are not filed into the bank when the learner keeps the variants.",
+        "properties": {
+          "analysis": {
+            "default": "",
+            "title": "Analysis",
+            "type": "string"
+          },
+          "method_table": {
+            "default": "",
+            "title": "Method Table",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionVariantItem"
+            },
+            "title": "Variants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "variants"
+        ],
+        "title": "QuestionVariantList",
+        "type": "object"
+      },
       "QuizAnswerItem": {
         "properties": {
           "question_id": {
@@ -12641,6 +13062,24 @@
         "title": "RuntimeStatus",
         "type": "object"
       },
+      "SaveVariantsRequest": {
+        "properties": {
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionVariantItem"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Variants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "variants"
+        ],
+        "title": "SaveVariantsRequest",
+        "type": "object"
+      },
       "SavedPracticeSet": {
         "properties": {
           "entry_ids": {
@@ -12667,6 +13106,32 @@
           "entry_ids"
         ],
         "title": "SavedPracticeSet",
+        "type": "object"
+      },
+      "SavedQuestionVariants": {
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          },
+          "existing": {
+            "title": "Existing",
+            "type": "integer"
+          },
+          "ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids",
+          "created",
+          "existing"
+        ],
+        "title": "SavedQuestionVariants",
         "type": "object"
       },
       "Section": {
@@ -50258,6 +50723,176 @@
         ]
       }
     },
+    "/api/question-notebook/entries/{entry_id}/variants": {
+      "post": {
+        "description": "Generate practice variants of one bank question without saving them.",
+        "operationId": "generate_entry_variants_api_question_notebook_entries__entry_id__variants_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateVariantsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionVariantList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Entry Variants",
+        "tags": [
+          "question-notebook"
+        ]
+      }
+    },
+    "/api/question-notebook/entries/{entry_id}/variants/save": {
+      "post": {
+        "description": "File the variants the learner kept under the source question.",
+        "operationId": "save_entry_variants_api_question_notebook_entries__entry_id__variants_save_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveVariantsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedQuestionVariants"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Entry Variants",
+        "tags": [
+          "question-notebook"
+        ]
+      }
+    },
     "/api/question-notebook/materials": {
       "get": {
         "description": "Materials represented in the unified review history.",
@@ -60518,6 +61153,150 @@
           }
         },
         "summary": "Update Chat Starter Settings",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/client-state": {
+      "get": {
+        "description": "Return the current account's synchronized preferences.",
+        "operationId": "read_client_state_api_settings_client_state_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Client State Api Settings Client State Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Client State",
+        "tags": [
+          "settings"
+        ]
+      },
+      "patch": {
+        "description": "Merge preferences owned by the session that queued the edit.",
+        "operationId": "update_client_state_api_settings_client_state_patch",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientStatePatchPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Client State Api Settings Client State Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Client State",
         "tags": [
           "settings"
         ]
@@ -75364,7 +76143,7 @@
         ]
       },
       "post": {
-        "description": "Add a file to the library.\n\nThe request must be ``multipart/form-data`` with a ``file`` field containing\nthe raw bytes.  If a file with the same SHA-256 content hash already exists\nin the library, returns the existing entry (deduplication).",
+        "description": "Upload a file, reusing an active copy of the same content in the selected subject.",
         "operationId": "library_add",
         "parameters": [
           {
@@ -75415,9 +76194,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Library Add",
-                  "type": "object"
+                  "$ref": "#/components/schemas/LibraryFile"
                 }
               }
             },
@@ -75435,6 +76212,123 @@
           }
         },
         "summary": "Add Library File",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/files/library/catalog": {
+      "get": {
+        "description": "List active files with subject counts for the current workspace.",
+        "operationId": "library_catalog",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "subject",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subject"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 40,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryCatalog"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Library Catalog",
         "tags": [
           "library"
         ]
@@ -75669,6 +76563,89 @@
           }
         },
         "summary": "Get Library File",
+        "tags": [
+          "library"
+        ]
+      },
+      "patch": {
+        "description": "Rename or refile an active file.",
+        "operationId": "library_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryFileUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Library File",
         "tags": [
           "library"
         ]

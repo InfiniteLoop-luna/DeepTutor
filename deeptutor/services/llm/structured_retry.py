@@ -51,8 +51,10 @@ async def payload_with_reasoning_retry(
     *,
     is_usable: Callable[[Any], bool],
     logger_instance: Any = None,
+    parse: Callable[[str], Any] | None = None,
+    attempts: int = 2,
 ) -> Any:
-    """Run ``run`` for a parsed payload, retrying once at low reasoning effort.
+    """Run ``run`` for a parsed payload, retrying at low reasoning effort.
 
     ``run`` receives the ``reasoning_effort`` to use (``None`` on the first
     attempt = whatever the model is configured for) and returns the raw
@@ -64,20 +66,27 @@ async def payload_with_reasoning_retry(
     definition, and hard-coding either would make the other silently discard a
     good answer. Returns the first usable payload, else the first non-empty
     one, else ``None``.
+
+    ``parse`` overrides the default permissive JSON reader. A caller whose
+    payload arrives inside a reasoning prelude passes its own extractor so a
+    draft in the reasoning is never mistaken for the answer.
+
+    ``attempts`` is the total number of model calls (default 2: the initial
+    call plus one low-effort retry). A caller that has observed a provider
+    intermittently returning *nothing* at all can raise it to 3; every attempt
+    after the first uses :data:`RETRY_REASONING_EFFORT`.
     """
-    first = parse_json_response(await run(None), logger_instance=logger_instance, fallback=None)
-    if is_usable(first):
-        return first
-
-    retried = parse_json_response(
-        await run(RETRY_REASONING_EFFORT),
-        logger_instance=logger_instance,
-        fallback=None,
+    parse_response = parse or (
+        lambda text: parse_json_response(text, logger_instance=logger_instance, fallback=None)
     )
-    if is_usable(retried):
-        return retried
-
-    for candidate in (first, retried):
+    candidates: list[Any] = []
+    for attempt in range(max(2, attempts)):
+        effort = None if attempt == 0 else RETRY_REASONING_EFFORT
+        payload = parse_response(await run(effort))
+        if is_usable(payload):
+            return payload
+        candidates.append(payload)
+    for candidate in candidates:
         if candidate:
             return candidate
     return None
