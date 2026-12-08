@@ -294,3 +294,13 @@ dmypy.json
 *.mp3
 *.wav
 *.ogg
+
+# ============================================
+# Local Runtime Artifacts
+# ============================================
+# Environment lifecycle locks written beside the launch directory
+deeptutor-environment-*.lock
+# Scratch space and caches created by local runs and the test suite
+/tmp/
+/data-gym-cache/
+/pytest-of-spark/
