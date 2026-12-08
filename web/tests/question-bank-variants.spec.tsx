@@ -72,13 +72,15 @@ function mockBank({
   variants = VARIANTS,
   generateStatus = 200,
   cached = false,
+  entries = [entry(7, "Source question?")],
 }: {
   variants?: QuestionVariant[];
   generateStatus?: number;
   cached?: boolean;
+  entries?: NotebookEntry[];
 } = {}) {
   const state = {
-    entries: [entry(7, "Source question?")],
+    entries,
     generated: 0,
     saves: [] as Record<string, unknown>[],
     refreshes: 0,
@@ -283,4 +285,89 @@ it("prints the questions and the solutions as separate sheets", async () => {
   await waitFor(() => expect(printSummary).toBeEnabled());
   fireEvent.click(printSummary);
   expect(printed).toHaveBeenCalledTimes(3);
+});
+
+it("saves the picked variants and starts practising them immediately", async () => {
+  const state = mockBank();
+  const practiced: number[][] = [];
+  render(<QuestionBankSection embedded onPractice={ids => practiced.push(ids)} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Generate similar questions" }));
+  const dialog = await screen.findByRole("dialog", { name: "Generate similar questions" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Generate" }));
+  await within(dialog).findByText("Variant one?");
+  // Every generated variant starts selected in this dialog.
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save & practice now" }));
+
+  await waitFor(() => expect(practiced).toEqual([[100, 101]]));
+  expect(state.saves).toHaveLength(1);
+  expect((state.saves[0].variants as QuestionVariant[])[0].question).toBe("Variant one?");
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Generate similar questions" }),
+    ).not.toBeInTheDocument(),
+  );
+});
+
+it("badges a saved variant and links it back to the mother question family", async () => {
+  const child = entry(31, "Child variant?");
+  child.parent_entry_id = 7;
+  child.lineage_relation = "variant";
+  child.variant_tier = "reverse";
+  mockBank({ entries: [entry(7, "Source question?"), child] });
+  render(<QuestionBankSection embedded />);
+
+  const badge = await screen.findByRole("button", { name: /Variant · Reverse Condition \(#7\)/ });
+  fireEvent.click(badge);
+
+  expect(await screen.findByRole("button", { name: "Question family #7" })).toBeInTheDocument();
+  await waitFor(() => {
+    const urls = vi.mocked(globalThis.fetch).mock.calls.map(call => String(call[0]));
+    expect(urls.some(url => url.includes("family_root_id=7"))).toBe(true);
+  });
+});
+
+it("shows mastered-variant progress in the mother card drawer", async () => {
+  const mother = entry(7, "Source question?");
+  mother.variant_children = [
+    {
+      id: 41,
+      parent_entry_id: 7,
+      lineage_relation: "variant",
+      variant_tier: "basic",
+      question_preview: "Basic child?",
+      question_type: "short_answer",
+      difficulty: "easy",
+      result: "correct",
+      is_correct: true,
+      resolved: true,
+      review_count: 2,
+      due_at: null,
+      mastered: true,
+    },
+    {
+      id: 42,
+      parent_entry_id: 7,
+      lineage_relation: "variant",
+      variant_tier: "reverse",
+      question_preview: "Reverse child?",
+      question_type: "short_answer",
+      difficulty: "medium",
+      result: "incorrect",
+      is_correct: false,
+      resolved: false,
+      review_count: 1,
+      due_at: 100,
+      mastered: false,
+    },
+  ];
+  mockBank({ entries: [mother] });
+  render(<QuestionBankSection embedded />);
+
+  const summary = await screen.findByText("Linked variants (1/2 mastered)");
+  expect(summary).toBeInTheDocument();
+  fireEvent.click(summary);
+  expect(await screen.findByText("Basic child?")).toBeInTheDocument();
+  expect(screen.getByText("Reverse child?")).toBeInTheDocument();
+  expect(screen.getByText("Pending practice")).toBeInTheDocument();
 });

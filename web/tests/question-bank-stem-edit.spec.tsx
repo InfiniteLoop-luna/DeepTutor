@@ -146,3 +146,77 @@ it("turns an imported page excerpt into a reference figure when the stem is rewr
     `Complete corrected text\n\n![PDF question](${excerpt})`,
   );
 });
+
+it("edits question type, options, answer key, explanation, difficulty and mistake tags together", async () => {
+  const state = mockBank([entry(11, "Rewrite me as a multiple-select question?")]);
+  render(<QuestionBankSection embedded />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Edit question stem" }));
+  const dialog = await screen.findByRole("dialog", { name: "Edit question stem" });
+
+  fireEvent.change(within(dialog).getByRole("combobox", { name: "Question type" }), {
+    target: { value: "multi_choice" },
+  });
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "Option A" }), {
+    target: { value: "one" },
+  });
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "Option B" }), {
+    target: { value: "two" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Add option" }));
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "Option C" }), {
+    target: { value: "three" },
+  });
+
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "Reference Answer" }), {
+    target: { value: "A,C" },
+  });
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "Explanation" }), {
+    target: { value: "A and C are the non-zero roots." },
+  });
+  fireEvent.change(within(dialog).getByRole("combobox", { name: "Difficulty" }), {
+    target: { value: "medium" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Incomplete Cases" }));
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "Mistake diagnosis" }), {
+    target: { value: "Forgot the negative root." },
+  });
+
+  const save = within(dialog).getByRole("button", { name: "Save changes" });
+  await waitFor(() => expect(save).toBeEnabled());
+  fireEvent.click(save);
+
+  await waitFor(() => expect(state.patches).toHaveLength(1));
+  expect(state.patches[0].path).toBe(`${PREFIX}/entries/11`);
+  expect(state.patches[0].body).toEqual({
+    question_type: "multi_choice",
+    options: { A: "one", B: "two", C: "three" },
+    correct_answer: "A,C",
+    explanation: "A and C are the non-zero roots.",
+    difficulty: "medium",
+    error_causes: ["incomplete_cases"],
+    ai_judgment: "Forgot the negative root.",
+  });
+  // The learner did not opt in, so the saved attempt is not re-graded.
+  expect(state.patches[0].body).not.toHaveProperty("regrade_current");
+});
+
+it("refuses to save choice questions with fewer than two options", async () => {
+  const state = mockBank([entry(12, "Choose one")]);
+  render(<QuestionBankSection embedded />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Edit question stem" }));
+  const dialog = await screen.findByRole("dialog", { name: "Edit question stem" });
+  fireEvent.change(within(dialog).getByRole("combobox", { name: "Question type" }), {
+    target: { value: "single_choice" },
+  });
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "Option B" }), {
+    target: { value: "   " },
+  });
+
+  expect(within(dialog).getByRole("alert")).toHaveTextContent(
+    "Choice questions need at least two non-empty options.",
+  );
+  expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeDisabled();
+  expect(state.patches).toHaveLength(0);
+});

@@ -76,6 +76,30 @@ class VariantPlanSummary(BaseModel):
     updated_at: float = 0.0
 
 
+class ParentEntrySummary(BaseModel):
+    id: int
+    question_preview: str = ""
+    is_correct: bool = False
+    resolved: bool = False
+    result: str = ""
+
+
+class VariantChildSummary(BaseModel):
+    id: int
+    parent_entry_id: int
+    lineage_relation: str = "variant"
+    variant_tier: str = ""
+    question_preview: str = ""
+    question_type: str = ""
+    difficulty: str = ""
+    result: str = ""
+    is_correct: bool = False
+    resolved: bool = False
+    review_count: int = 0
+    due_at: float | None = None
+    mastered: bool = False
+
+
 class NotebookEntryItem(BaseModel):
     id: int
     session_id: str = ""
@@ -115,6 +139,11 @@ class NotebookEntryItem(BaseModel):
     bookmarked: bool = False
     followup_session_id: str = ""
     ai_judgment: str = ""
+    parent_entry_id: int | None = None
+    lineage_relation: str = ""
+    variant_tier: str = ""
+    parent_summary: ParentEntrySummary | None = None
+    variant_children: list[VariantChildSummary] = Field(default_factory=list)
     created_at: float
     updated_at: float
     categories: list[CategoryItem] | None = None
@@ -130,14 +159,20 @@ class NotebookEntryListResponse(BaseModel):
 class EntryUpdateRequest(BaseModel):
     bookmarked: bool | None = None
     followup_session_id: str | None = None
-    ai_judgment: str | None = None
+    ai_judgment: str | None = Field(default=None, max_length=20000)
     error_causes: list[ErrorCause] | None = None
     resolved: bool | None = None
     textbook_section_id: str | None = Field(default=None, max_length=80)
-    # The stem is the one piece of question content the learner may correct
-    # in place (OCR slips, a truncated transcription). The answer, grading
-    # and review history stay attached to the same row.
+    # Full-field editing keeps the learner's original row, attachments and
+    # review history intact while fixing OCR slips in stem, options, answer
+    # or explanation.
     question: str | None = Field(default=None, max_length=20000)
+    question_type: str | None = Field(default=None, max_length=50)
+    options: dict[str, str] | None = None
+    correct_answer: str | None = Field(default=None, max_length=20000)
+    explanation: str | None = Field(default=None, max_length=20000)
+    difficulty: str | None = Field(default=None, max_length=100)
+    regrade_current: bool = False
 
 
 class QuestionVariantItem(BaseModel):
@@ -416,6 +451,7 @@ async def list_entries(
     category_id: int | None = Query(default=None),
     mistakes_only: bool = Query(default=False),
     error_cause: ErrorCause | Literal[""] = Query(default=""),
+    family_root_id: int | None = Query(default=None, ge=1),
     uncategorized: bool = Query(
         default=False,
         description="Only entries filed under no category — the triage inbox. "
@@ -454,6 +490,7 @@ async def list_entries(
         category_id=category_id,
         mistakes_only=mistakes_only,
         error_cause=error_cause,
+        family_root_id=family_root_id,
         uncategorized=uncategorized,
         bookmarked=bookmarked,
         is_correct=is_correct,
@@ -529,8 +566,14 @@ async def get_entry(entry_id: int) -> NotebookEntryItem:
 
 @router.patch("/entries/{entry_id}")
 async def update_entry(entry_id: int, payload: EntryUpdateRequest):
+    from deeptutor.services.practice.answers import evaluate_answer
+    from deeptutor.services.practice.importing import TYPES, normalize_question
+
     store = get_sqlite_session_store()
+    regrade_requested = bool(payload.regrade_current)
     updates = payload.model_dump(exclude_none=True)
+    updates.pop("regrade_current", None)
+
     if payload.textbook_section_id is not None:
         section_id = payload.textbook_section_id.strip()
         if section_id and not await run_in_threadpool(is_textbook_section_id, section_id):
@@ -543,6 +586,125 @@ async def update_entry(entry_id: int, payload: EntryUpdateRequest):
         if not question:
             raise HTTPException(status_code=422, detail="Question stem cannot be empty")
         updates["question"] = question
+    if payload.explanation is not None:
+        updates["explanation"] = payload.explanation.strip()
+    if payload.difficulty is not None:
+        diff = payload.difficulty.strip().lower()
+        if diff and diff not in {"easy", "medium", "hard"}:
+            raise HTTPException(status_code=422, detail="Difficulty must be easy, medium, or hard")
+        updates["difficulty"] = diff
+    if payload.ai_judgment is not None:
+        updates["ai_judgment"] = payload.ai_judgment.strip()
+
+    content_shape_touched = any(
+        key in updates for key in ("question_type", "options", "correct_answer")
+    )
+    existing_entry: dict[str, Any] | None = None
+    if content_shape_touched or regrade_requested:
+        existing_entry = await store.get_notebook_entry(entry_id)
+        if existing_entry is None:
+            raise HTTPException(status_code=404, detail="Entry not found")
+
+    if content_shape_touched and existing_entry is not None:
+        raw_kind = (
+            payload.question_type.strip().lower()
+            if payload.question_type is not None
+            else str(existing_entry.get("question_type") or "").strip().lower()
+        )
+        if raw_kind and raw_kind not in TYPES and raw_kind not in {
+            "choice",
+            "short",
+            "open",
+            "written",
+            "concept",
+            "fill_in_blank",
+            "multiple_select",
+            "qualitative",
+            "coding",
+        }:
+            raise HTTPException(status_code=422, detail="Unknown question type")
+        canonical_kind = TYPES.get(raw_kind, raw_kind)
+        merged_options = (
+            payload.options
+            if payload.options is not None
+            else (existing_entry.get("options") or {})
+        )
+        if not isinstance(merged_options, dict) or len(merged_options) > 10:
+            raise HTTPException(
+                status_code=422, detail="Options must contain at most 10 named choices"
+            )
+        clean_options = {
+            str(k).strip().upper(): str(v).strip()
+            for k, v in merged_options.items()
+            if str(k).strip() and str(v).strip()
+        }
+        if any(len(v) > 20000 for v in clean_options.values()):
+            raise HTTPException(status_code=422, detail="An option exceeds 20,000 characters")
+        merged_answer = (
+            payload.correct_answer.strip()
+            if payload.correct_answer is not None
+            else str(existing_entry.get("correct_answer") or "").strip()
+        )
+        merged_question = updates.get("question") or str(existing_entry.get("question") or "placeholder")
+
+        if canonical_kind in {"single_choice", "multi_choice", "true_false", "fill_blank", "short_answer"}:
+            try:
+                normalized = normalize_question(
+                    {
+                        "question": merged_question,
+                        "question_type": canonical_kind,
+                        "options": clean_options if canonical_kind in {"single_choice", "multi_choice"} else {},
+                        "correct_answer": merged_answer,
+                    },
+                    allow_empty_answer=True,
+                    allow_empty_options=not clean_options and canonical_kind not in {"single_choice", "multi_choice"},
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            if payload.question_type is not None:
+                updates["question_type"] = normalized["question_type"]
+            if payload.options is not None or (
+                payload.question_type is not None
+                and normalized["question_type"] not in {"single_choice", "multi_choice"}
+            ):
+                if normalized["question_type"] in {"single_choice", "multi_choice"}:
+                    updates["options"] = normalized["options"]
+                elif payload.options is not None:
+                    updates["options"] = clean_options
+                else:
+                    # Switching away from a choice type without new options must
+                    # not leave stale A/B/C labels that would be graded as choices.
+                    updates["options"] = {}
+            if payload.correct_answer is not None:
+                updates["correct_answer"] = normalized["correct_answer"] if merged_answer else ""
+        else:
+            if payload.question_type is not None:
+                updates["question_type"] = raw_kind
+            if payload.options is not None:
+                updates["options"] = clean_options
+            if payload.correct_answer is not None:
+                updates["correct_answer"] = merged_answer
+
+    if regrade_requested and existing_entry is not None:
+        candidate = {
+            **existing_entry,
+            **updates,
+        }
+        user_ans = str(existing_entry.get("user_answer") or "").strip()
+        if user_ans:
+            eval_res = evaluate_answer(candidate, user_ans)
+            if eval_res.verdict is not None:
+                new_correct = eval_res.verdict == "correct"
+                prev_correct = bool(existing_entry.get("is_correct"))
+                updates["result"] = eval_res.verdict
+                updates["is_correct"] = new_correct
+                if new_correct != prev_correct:
+                    updates["score_trend"] = "improved" if new_correct else "declined"
+                    if new_correct:
+                        updates.setdefault("resolved", True)
+                    else:
+                        updates.setdefault("resolved", False)
+
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
     updated = await store.update_notebook_entry(entry_id, updates)

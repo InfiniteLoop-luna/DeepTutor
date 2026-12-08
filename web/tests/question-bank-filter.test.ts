@@ -53,3 +53,14 @@ test("review filters preserve the selected source and material", () => {
   assert.equal(filter.source, "book");
   assert.equal(filter.material_id, "book-1");
 });
+
+test("familyRootId scopes the filter to a mother-variant question family", () => {
+  const filter = buildQuestionBankFilter(
+    { kind: "all" },
+    { source: "", materialId: "", scoreTrend: "", familyRootId: 42 },
+    "",
+    "recent",
+  );
+
+  assert.equal(filter.family_root_id, 42);
+});

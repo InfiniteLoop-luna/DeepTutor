@@ -62,11 +62,13 @@ export default function QuestionVariantsDialog({
   entry,
   onClose,
   onSaved,
+  onSaveAndPractice,
   onGenerated,
 }: {
   entry: NotebookEntry;
   onClose: () => void;
   onSaved: (ids: number[]) => void;
+  onSaveAndPractice?: (ids: number[]) => void;
   onGenerated?: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -150,7 +152,7 @@ export default function QuestionVariantsDialog({
     }
   }
 
-  async function save() {
+  async function save(startPractice = false) {
     if (!variants) return;
     const picked = variants.filter((_, index) => selected.has(index));
     if (picked.length === 0) return;
@@ -160,6 +162,9 @@ export default function QuestionVariantsDialog({
       const result = await saveQuestionVariants(entry.id, picked);
       notify(t("Questions added to the question bank."), { tone: "success" });
       onSaved(result.ids);
+      if (startPractice && onSaveAndPractice && result.ids.length > 0) {
+        onSaveAndPractice(result.ids);
+      }
       onClose();
     } catch (reason) {
       setError(errorText(reason, t));
@@ -224,14 +229,25 @@ export default function QuestionVariantsDialog({
                   {t("Generate again")}
                 </Button>
                 <Button
-                  variant="primary"
+                  variant={onSaveAndPractice ? "secondary" : "primary"}
                   size="sm"
-                  onClick={() => void save()}
+                  onClick={() => void save(false)}
                   disabled={busy || selected.size === 0}
                   loading={phase === "saving"}
                 >
                   {t("Add to question bank")}
                 </Button>
+                {onSaveAndPractice && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => void save(true)}
+                    disabled={busy || selected.size === 0}
+                    loading={phase === "saving"}
+                  >
+                    {t("Save & practice now")}
+                  </Button>
+                )}
               </>
             ) : (
               <Button

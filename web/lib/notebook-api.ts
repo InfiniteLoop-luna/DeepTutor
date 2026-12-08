@@ -211,6 +211,38 @@ export const ERROR_CAUSE_LABELS = {
 } as const;
 export type ErrorCause = keyof typeof ERROR_CAUSE_LABELS;
 
+export interface ParentEntrySummary {
+  id: number;
+  question_preview: string;
+  is_correct: boolean;
+  resolved: boolean;
+  result: string;
+}
+
+export interface VariantChildSummary {
+  id: number;
+  parent_entry_id: number;
+  lineage_relation: string;
+  variant_tier: string;
+  question_preview: string;
+  question_type: string;
+  difficulty: string;
+  result: string;
+  is_correct: boolean;
+  resolved: boolean;
+  review_count: number;
+  due_at: number | null;
+  mastered: boolean;
+}
+
+export const VARIANT_TIER_LABELS: Record<string, string> = {
+  basic: "Basic Consolidation",
+  reverse: "Reverse Condition",
+  comprehensive: "Comprehensive",
+  representation: "Change Representation",
+  generalisation: "Generalisation",
+};
+
 export interface NotebookEntry {
   id: number;
   session_id: string;
@@ -252,6 +284,11 @@ export interface NotebookEntry {
   followup_session_id: string;
   /** Latest AI-judge text for this entry; empty when never run. */
   ai_judgment?: string;
+  parent_entry_id?: number | null;
+  lineage_relation?: string;
+  variant_tier?: string;
+  parent_summary?: ParentEntrySummary | null;
+  variant_children?: VariantChildSummary[];
   created_at: number;
   updated_at: number;
   categories?: NotebookCategory[];
@@ -374,6 +411,7 @@ async function expectJson<T>(response: Response): Promise<T> {
 
 export interface NotebookEntryFilter {
   error_cause?: ErrorCause;
+  family_root_id?: number;
   mistakes_only?: boolean;
   category_id?: number;
   /** Only entries in no category at all — the triage inbox. */
@@ -406,6 +444,8 @@ export async function listNotebookEntries(
   const params = new URLSearchParams();
   if (filter.mistakes_only) params.set("mistakes_only", "true");
   if (filter.error_cause) params.set("error_cause", filter.error_cause);
+  if (filter.family_root_id !== undefined)
+    params.set("family_root_id", String(filter.family_root_id));
   if (filter.category_id !== undefined)
     params.set("category_id", String(filter.category_id));
   if (filter.uncategorized) params.set("uncategorized", "true");
@@ -496,18 +536,26 @@ export async function lookupNotebookEntryByOrigin(
   return expectJson<NotebookEntry>(response);
 }
 
+export interface NotebookEntryPatch {
+  bookmarked?: boolean;
+  followup_session_id?: string;
+  ai_judgment?: string;
+  error_causes?: ErrorCause[];
+  resolved?: boolean;
+  textbook_section_id?: string;
+  /** Correcting a transcribed stem, options, answer or explanation in place. */
+  question?: string;
+  question_type?: string;
+  options?: Record<string, string>;
+  correct_answer?: string;
+  explanation?: string;
+  difficulty?: string;
+  regrade_current?: boolean;
+}
+
 export async function updateNotebookEntry(
   entryId: number,
-  updates: {
-    bookmarked?: boolean;
-    followup_session_id?: string;
-    ai_judgment?: string;
-    error_causes?: ErrorCause[];
-    resolved?: boolean;
-    textbook_section_id?: string;
-    /** Correcting a transcribed stem; answers and review history stay attached. */
-    question?: string;
-  },
+  updates: NotebookEntryPatch,
 ): Promise<void> {
   const response = await apiFetch(
     apiUrl(`/api/question-notebook/entries/${entryId}`),

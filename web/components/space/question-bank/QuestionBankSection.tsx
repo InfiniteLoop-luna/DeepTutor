@@ -247,7 +247,12 @@ export default function QuestionBankSection({
                     onUnfile={categoryId => bank.unfileEntries([entry.id], categoryId)}
                     onCreateAndFile={name => bank.fileIntoNewCategory([entry.id], name)}
                     onSaveQuestionStem={question => bank.updateStem(entry.id, question)}
+                    onSaveEntryPatch={updates => bank.updateEntryFields(entry.id, updates)}
                     onVariantsSaved={() => void bank.refresh()}
+                    onPracticeVariants={onPractice}
+                    onViewFamily={rootId =>
+                      bank.setReviewFilters({ ...bank.reviewFilters, familyRootId: rootId })
+                    }
                     curriculum={bank.curriculum}
                     onAssignTextbook={id => bank.assignTextbookSection(entry.id, id)}
                   />

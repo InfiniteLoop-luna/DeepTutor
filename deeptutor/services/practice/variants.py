@@ -90,6 +90,7 @@ _NON_WORD = re.compile(r"[^\w\u4e00-\u9fff]+", re.UNICODE)
 
 @dataclass(frozen=True, slots=True)
 class _TierSpec:
+    code: str
     zh: str
     en: str
     difficulty: str
@@ -98,6 +99,7 @@ class _TierSpec:
 
 _TIERS: tuple[_TierSpec, ...] = (
     _TierSpec(
+        code="basic",
         zh="基础巩固",
         en="Basic consolidation",
         difficulty="easy",
@@ -107,6 +109,7 @@ _TIERS: tuple[_TierSpec, ...] = (
         ),
     ),
     _TierSpec(
+        code="reverse",
         zh="条件结论互换",
         en="Reverse condition and goal",
         difficulty="medium",
@@ -116,6 +119,7 @@ _TIERS: tuple[_TierSpec, ...] = (
         ),
     ),
     _TierSpec(
+        code="comprehensive",
         zh="综合拔高",
         en="Comprehensive",
         difficulty="hard",
@@ -127,6 +131,7 @@ _TIERS: tuple[_TierSpec, ...] = (
         ),
     ),
     _TierSpec(
+        code="representation",
         zh="换表征",
         en="Change representation",
         difficulty="medium",
@@ -136,6 +141,7 @@ _TIERS: tuple[_TierSpec, ...] = (
         ),
     ),
     _TierSpec(
+        code="generalisation",
         zh="一般化",
         en="Generalisation",
         difficulty="hard",
@@ -145,6 +151,30 @@ _TIERS: tuple[_TierSpec, ...] = (
         ),
     ),
 )
+
+VARIANT_TIER_CODES: frozenset[str] = frozenset(tier.code for tier in _TIERS)
+
+
+def infer_variant_tier(variation: str = "", explanation: str = "") -> str:
+    """Resolve a canonical variant tier code (or short fallback label) from variant text."""
+    probe = str(variation or "").strip()
+    if not probe and explanation:
+        first_line = str(explanation).strip().splitlines()[0] if str(explanation).strip() else ""
+        if first_line.startswith("【变式定位】"):
+            probe = first_line[len("【变式定位】") :].strip()
+    lowered = probe.lower()
+    if lowered in VARIANT_TIER_CODES:
+        return lowered
+    for tier in _TIERS:
+        if probe.startswith(tier.zh) or lowered.startswith(tier.en.lower()):
+            return tier.code
+    if not probe:
+        return "basic"
+    head = re.split(r"[｜|·:：]", probe, maxsplit=1)[0].strip()
+    for tier in _TIERS:
+        if head == tier.zh or head.lower() == tier.en.lower():
+            return tier.code
+    return head[:40] or "basic"
 
 _TIER_LABELS = {
     "zh": tuple(tier.zh for tier in _TIERS),
@@ -1097,7 +1127,8 @@ async def save_variants(
     reset ``is_correct``/``result`` and silently undo a practice attempt the
     learner has since recorded.
     """
-    origin_ref = f"variants:{int(source_entry['id'])}"
+    parent_id = int(source_entry["id"])
+    origin_ref = f"variants:{parent_id}"
     normalized = _normalized_variants(
         {"variants": variants},
         source_question=_readable_question(source_entry),
@@ -1111,11 +1142,25 @@ async def save_variants(
     created = 0
     existing = 0
     for variant in normalized:
+        tier_code = infer_variant_tier(
+            str(variant.get("variation") or ""),
+            str(variant.get("explanation") or ""),
+        )
         found = await store.find_notebook_entry_by_origin(
             "external_import", origin_ref, variant["question_id"]
         )
         if found is not None:
-            ids.append(int(found["id"]))
+            found_id = int(found["id"])
+            if not found.get("parent_entry_id"):
+                await store.update_notebook_entry(
+                    found_id,
+                    {
+                        "parent_entry_id": parent_id,
+                        "lineage_relation": "variant",
+                        "variant_tier": found.get("variant_tier") or tier_code,
+                    },
+                )
+            ids.append(found_id)
             existing += 1
             continue
         await store.upsert_notebook_entries(
@@ -1139,6 +1184,9 @@ async def save_variants(
                     "material_title": source_entry.get("material_title") or "",
                     "section_id": source_entry.get("section_id") or "",
                     "section_title": source_entry.get("section_title") or "",
+                    "parent_entry_id": parent_id,
+                    "lineage_relation": "variant",
+                    "variant_tier": tier_code,
                 }
             ],
         )
@@ -1161,10 +1209,12 @@ __all__ = [
     "DEFAULT_VARIANTS",
     "MAX_VARIANTS",
     "QuestionVariantStore",
+    "VARIANT_TIER_CODES",
     "VariantsInvalid",
     "VariantsNeedsText",
     "VariantsReasoningExhausted",
     "generate_variants",
+    "infer_variant_tier",
     "question_variant_digest",
     "save_variants",
     "variant_plans_for_entries",

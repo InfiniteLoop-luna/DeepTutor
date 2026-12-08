@@ -9,11 +9,17 @@ import { QuestionBankImportWorkspace } from "./QuestionBankImportWorkspace";
 import { PracticeSets } from "@/components/space/question-bank/PracticeSets";
 import SpaceSectionHeader from "@/components/space/SpaceSectionHeader";
 import { practiceRoute, questionBankRoute } from "@/lib/learning-routes";
-import { getPracticeQueue, getPracticeSummary, type PracticeSummary } from "@/lib/practice-api";
+import {
+  getPracticeQueue,
+  getPracticeSummary,
+  type PracticeQueueFilter,
+  type PracticeSummary,
+} from "@/lib/practice-api";
 import { LearningErrorState, LearningShell } from "../LearningShell";
 import { ReviewHome } from "./ReviewHome";
 import { PracticeSession } from "./PracticeSession";
 import { PracticeInsights } from "./PracticeInsights";
+import { TodayReviewFilters } from "./TodayReviewFilters";
 import { LocalExerciseBank, LocalExerciseWorkspace } from "./LocalExerciseBank";
 
 type CollectionView = "bank" | "local" | "mistakes" | "documents" | "sets";
@@ -62,6 +68,7 @@ function PracticeCollectionPage({
     return Number.isSafeInteger(id) && id > 0 ? [id] : null;
   });
   const [starting, setStarting] = useState(false);
+  const [queueFilter, setQueueFilter] = useState<PracticeQueueFilter>({ priority: "overdue" });
   const pending = useRef(false);
   const summarySequence = useRef(0);
   const refresh = useCallback(async () => {
@@ -103,7 +110,7 @@ function PracticeCollectionPage({
     setStarting(true);
     setNotice("");
     try {
-      const queue = await getPracticeQueue();
+      const queue = await getPracticeQueue(queueFilter);
       if (queue.length) setSession(queue.map(item => item.entry.id));
       else {
         setNotice(t("You are caught up. Come back when your next reviews are due."));
@@ -235,6 +242,13 @@ function PracticeCollectionPage({
                   {t("Start today's review")}
                 </button>
               </div>
+              <TodayReviewFilters
+                value={queueFilter}
+                stubbornDue={summary?.stubborn_due ?? 0}
+                onChange={setQueueFilter}
+                onStart={() => void startReview()}
+                starting={starting}
+              />
               <p className="mt-4 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
                 {t(
                   "New mistakes return the next day. Reviews adapt to your recall; overdue questions come first. Work in sets of up to 20.",

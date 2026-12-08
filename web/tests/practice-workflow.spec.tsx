@@ -14,6 +14,8 @@ vi.mock("@/lib/practice-api", async importOriginal => ({
   ...(await importOriginal<typeof api>()),
   getPracticeQuestion: vi.fn(),
   checkPracticeAnswer: vi.fn(),
+  evaluatePracticeAnswer: vi.fn(),
+  getPracticeHints: vi.fn(),
   savePracticeReview: vi.fn(),
   previewPracticeImport: vi.fn(),
   commitPracticeImport: vi.fn(),
@@ -52,6 +54,13 @@ beforeEach(() => {
     state: { version: 2, review_count: 1, is_mistake: true, due_at: 100 },
   });
   vi.mocked(api.checkPracticeAnswer).mockResolvedValue({ correct: true });
+  vi.mocked(api.evaluatePracticeAnswer).mockResolvedValue({
+    correct: true,
+    verdict: "correct",
+    matched_blanks: 1,
+    total_blanks: 1,
+  });
+  vi.mocked(api.getPracticeHints).mockRejectedValue(new Error("hints unavailable"));
   vi.mocked(api.savePracticeReview).mockResolvedValue({
     due_at: 200000,
     is_mistake: true,
@@ -74,7 +83,7 @@ it("hides reference answers, waits for the server, and only counts saved reviews
   fireEvent.click(screen.getByRole("radio", { name: "B Atlantic" }));
   fireEvent.click(screen.getByRole("button", { name: "Check and reveal answer" }));
   await screen.findByText("Reference explanation");
-  expect(api.checkPracticeAnswer).toHaveBeenCalledWith(8, "B", undefined);
+  expect(api.evaluatePracticeAnswer).toHaveBeenCalledWith(8, "B", undefined);
   fireEvent.click(screen.getByRole("button", { name: "Mastered · Next question" }));
   expect(screen.queryByText("Practice complete")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Mastered · Next question" })).toBeDisabled();
@@ -131,7 +140,12 @@ it("keeps a failed save retryable with the same submission ID", async () => {
 });
 
 it("does not allow a success rating when the server marked the answer wrong", async () => {
-  vi.mocked(api.checkPracticeAnswer).mockResolvedValue({ correct: false });
+  vi.mocked(api.evaluatePracticeAnswer).mockResolvedValue({
+    correct: false,
+    verdict: "incorrect",
+    matched_blanks: 0,
+    total_blanks: 1,
+  });
   render(<PracticeSession ids={[8]} onClose={vi.fn()} />);
   fireEvent.click(await screen.findByRole("radio", { name: "A Pacific" }));
   fireEvent.click(screen.getByRole("button", { name: "Check and reveal answer" }));
@@ -154,7 +168,12 @@ it("requires reloading a stale question instead of retrying its old version", as
 });
 
 it("keeps forgotten questions in the round and removes only mastered questions", async () => {
-  vi.mocked(api.checkPracticeAnswer).mockResolvedValueOnce({ correct: false });
+  vi.mocked(api.evaluatePracticeAnswer).mockResolvedValueOnce({
+    correct: false,
+    verdict: "incorrect",
+    matched_blanks: 0,
+    total_blanks: 1,
+  });
   vi.mocked(api.savePracticeReview).mockResolvedValueOnce({ due_at: 200, is_mistake: true, correct: false, rating: "again" });
   render(<PracticeSession questions={[{ id: 8, content_workspace_id: "source-a" }]} onClose={vi.fn()} />);
   fireEvent.click(await screen.findByRole("radio", { name: "A Pacific" }));

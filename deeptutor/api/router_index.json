@@ -1,5 +1,5 @@
 {
-  "fingerprint": "ff280bc447660b783ec0b56e2d6d723b6ba426f70fa1a678be3bbfb6becdc5d1",
+  "fingerprint": "e2fd3bce6d986be288cdd336f782dff6b6a61982a45c8eb1ea0ca3313e39c225",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3650,6 +3650,14 @@
       {
         "path": "/questions/{entry_id}/check",
         "name": "check",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/questions/{entry_id}/hints",
+        "name": "hints",
         "kind": "http",
         "methods": [
           "POST"

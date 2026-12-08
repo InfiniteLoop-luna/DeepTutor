@@ -15,6 +15,7 @@ from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from deeptutor.core.assessment import ErrorCause
 from deeptutor.services.config import PROJECT_ROOT, load_config_with_main
 from deeptutor.services.llm import stream as llm_stream
 from deeptutor.services.settings.interface_settings import get_response_language
@@ -344,6 +345,78 @@ def _guess_image_mime(filename: str | None) -> str:
     }.get(ext, "image/png")
 
 
+_CAUSE_KEYWORDS: tuple[tuple[ErrorCause, tuple[str, ...]], ...] = (
+    (
+        "careless_reading",
+        ("审题", "看错", "漏看", "题意理解", "misread", "overlooked", "misunderstood the question"),
+    ),
+    (
+        "concept_confusion",
+        ("概念混淆", "概念不清", "定义理解", "性质混淆", "concept", "definition", "misconception"),
+    ),
+    (
+        "strategy_stuck",
+        ("思路", "方法不当", "切入点", "方向有误", "approach", "strategy", "method"),
+    ),
+    (
+        "formula_misuse",
+        ("公式", "定理", "法则", "formula", "theorem", "identity"),
+    ),
+    (
+        "calculation_slip",
+        ("计算", "算错", "符号错误", "移项", "化简错误", "calculation", "arithmetic", "sign error", "algebraic slip"),
+    ),
+    (
+        "incomplete_cases",
+        ("漏解", "分类讨论", "边界", "定义域", "特例", "missing case", "edge case", "domain", "incomplete"),
+    ),
+)
+
+
+def extract_judge_verdict(text: str) -> tuple[str | None, list[ErrorCause]]:
+    """Extract structured verdict and up to two evidenced error causes from judge output."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return None, []
+    head = "\n".join(cleaned.splitlines()[:3])
+    verdict: str | None = None
+    if "⚠️" in head:
+        verdict = "partial"
+    elif "❌" in head:
+        verdict = "incorrect"
+    elif "✅" in head:
+        verdict = "correct"
+    else:
+        lowered_head = head.casefold()
+        if any(
+            token in lowered_head
+            for token in ("部分正确", "partially correct", "teilweise", "partiellement", "kısmen", "parzialmente", "parcialmente", "частково", "đúng một phần", "részben")
+        ):
+            verdict = "partial"
+        elif any(
+            token in lowered_head
+            for token in ("不正确", "错误", "incorrect", "falsch", "неправильно", "incorreto", "sai", "yanlış", "non corretto", "helytelen")
+        ):
+            verdict = "incorrect"
+        elif any(
+            token in lowered_head
+            for token in ("正确", "correct", "richtig", "правильно", "correto", "đúng", "doğru", "corretto", "helyes")
+        ):
+            verdict = "correct"
+
+    if verdict not in {"incorrect", "partial"}:
+        return verdict, []
+
+    lowered = cleaned.casefold()
+    causes: list[ErrorCause] = []
+    for cause, markers in _CAUSE_KEYWORDS:
+        if any(marker in lowered for marker in markers):
+            causes.append(cause)
+            if len(causes) >= 2:
+                break
+    return verdict, causes
+
+
 @router.websocket("/questions/judge")
 async def websocket_quiz_judge(websocket: WebSocket):
     """Stream an AI judgment for a single quiz answer.
@@ -555,6 +628,7 @@ async def websocket_quiz_judge(websocket: WebSocket):
             )
 
     try:
+        collected_chunks: list[str] = []
         async with asyncio.timeout(2 * 60):
             async for chunk in llm_stream(
                 prompt=user_prompt,
@@ -563,8 +637,18 @@ async def websocket_quiz_judge(websocket: WebSocket):
             ):
                 if not chunk:
                     continue
+                collected_chunks.append(chunk)
                 if not await safe_send({"type": "text", "content": chunk}):
                     break
+        verdict, error_causes = extract_judge_verdict("".join(collected_chunks))
+        if verdict is not None:
+            await safe_send(
+                {
+                    "type": "verdict",
+                    "verdict": verdict,
+                    "error_causes": error_causes,
+                }
+            )
         await safe_send({"type": "done"})
     except TimeoutError:
         await safe_send({"type": "error", "content": "AI judge timed out. Please try again."})

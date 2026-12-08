@@ -463,27 +463,37 @@ class TestJudgeVerdicts:
     """The three judgment outcomes a learner can receive, end to end."""
 
     @pytest.mark.parametrize(
-        "scenario,answer,verdict_chunks",
+        "scenario,answer,verdict_chunks,expected_verdict",
         [
             (
                 "correct",
                 "4",
                 ["✅ Correct — 4 is right.", " 2+2 equals 4, well done."],
+                "correct",
             ),
             (
                 "wrong",
                 "5",
                 ["❌ Incorrect — 5 is not 2+2.", " The sum is 4."],
+                "incorrect",
             ),
             (
                 "multi_answer",
                 "A",
                 ["⚠️ Partially correct — A is prime but C also is.", " Both A and C were valid."],
+                "partial",
             ),
         ],
     )
     def test_verdict_chunks_are_streamed_then_done(
-        self, ws_token, reset_spy, monkeypatch, scenario, answer, verdict_chunks
+        self,
+        ws_token,
+        reset_spy,
+        monkeypatch,
+        scenario,
+        answer,
+        verdict_chunks,
+        expected_verdict,
     ):
         stream = _ScriptedStream(verdict_chunks)
         client = _judge_client(monkeypatch, stream)
@@ -502,6 +512,14 @@ class TestJudgeVerdicts:
             assert ws.receive_json() == {"type": "started"}
             assert ws.receive_json() == {"type": "text", "content": verdict_chunks[0]}
             assert ws.receive_json() == {"type": "text", "content": verdict_chunks[1]}
+            # The structured verdict frame rides between the streamed prose and
+            # the terminal ``done`` so older clients can ignore it.
+            verdict_frame = ws.receive_json()
+            assert verdict_frame == {
+                "type": "verdict",
+                "verdict": expected_verdict,
+                "error_causes": [],
+            }
             assert ws.receive_json() == {"type": "done"}
 
         assert len(stream.calls) == 1

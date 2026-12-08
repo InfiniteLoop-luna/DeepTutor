@@ -13,8 +13,11 @@ from defusedxml.ElementTree import ParseError
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field, StringConstraints
 
+from deeptutor.core.assessment import ErrorCause
 from deeptutor.services.auth import TokenPayload
-from deeptutor.services.practice.answers import check_answer
+from deeptutor.services.practice.answers import AnswerVerdict, check_answer, evaluate_answer
+from deeptutor.services.practice.curriculum import is_textbook_node_id
+from deeptutor.services.practice.hints import HintsUnavailable, generate_question_hints
 from deeptutor.services.practice.importing import MAX_BYTES, preview
 from deeptutor.services.practice.scheduler import Rating, day_bounds
 from deeptutor.services.practice.sets import PracticeSetStore
@@ -22,9 +25,15 @@ from deeptutor.services.practice.storage import PracticeStore, ReviewConflict
 from deeptutor.services.session import get_sqlite_session_store
 
 from .auth import require_auth
-from .question_notebook import NotebookEntryItem
+from .question_notebook import (
+    AnswerImageUpload,
+    NotebookEntryItem,
+    _answer_image_owner,
+    _persist_answer_images,
+)
 
 router = APIRouter()
+_HINT_WORKERS = asyncio.Semaphore(3)
 
 
 class LocalExercise(BaseModel):
@@ -83,6 +92,7 @@ class PracticeSummary(BaseModel):
     mistakes: int
     due: int
     overdue: int
+    stubborn_due: int = 0
     reviewed_today: int
     next_due_at: float | None
     day_end: float
@@ -123,6 +133,7 @@ class PracticeAnalytics(BaseModel):
 
 class AnswerRequest(BaseModel):
     answer: str = Field(default="", max_length=20000)
+    include_verdict: bool = False
 
 
 class ReviewRequest(AnswerRequest):
@@ -130,6 +141,23 @@ class ReviewRequest(AnswerRequest):
     request_id: str = Field(min_length=16, max_length=100, pattern=r"^[a-zA-Z0-9_-]+$")
     version: int = Field(ge=0)
     rating: Rating
+    hints_used: int = Field(default=0, ge=0, le=10)
+    verdict: AnswerVerdict | None = None
+    ai_judgment: str = Field(default="", max_length=20000)
+    error_causes: list[ErrorCause] | None = None
+    answer_images: list[AnswerImageUpload] | None = None
+
+
+class HintRequest(BaseModel):
+    language: Literal["zh", "en"] = "zh"
+
+
+class HintResponse(BaseModel):
+    hint_1: str
+    hint_2: str
+    language: Literal["zh", "en"] = "zh"
+    cached: bool = False
+    updated_at: float = 0.0
 
 
 class CommitRequest(BaseModel):
@@ -210,12 +238,28 @@ async def summary(timezone: str = "UTC"):
 async def queue(
     timezone: str = "UTC",
     category_id: int | None = None,
+    textbook_section_id: str = Query(default="", max_length=80),
+    error_cause: ErrorCause | Literal[""] = Query(default=""),
+    difficulty: str = Query(default="", max_length=50),
+    priority: Literal["overdue", "stubborn"] = Query(default="overdue"),
     limit: int = Query(default=20, ge=1, le=100),
 ):
+    clean_section = textbook_section_id.strip()
+    if clean_section and not await asyncio.to_thread(is_textbook_node_id, clean_section):
+        raise HTTPException(422, "Unknown textbook subject, volume, chapter or section ID")
     store = get_sqlite_session_store()
     practice = PracticeStore(store.db_path)
     try:
-        ids = await asyncio.to_thread(practice.queue, timezone, category_id, limit)
+        ids = await asyncio.to_thread(
+            practice.queue,
+            timezone,
+            category_id,
+            limit,
+            textbook_section_id=clean_section,
+            error_cause=error_cause,
+            difficulty=difficulty,
+            priority=priority,
+        )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     from deeptutor.services.workspace.context import current_workspace_id
@@ -258,20 +302,69 @@ async def practice_question(entry_id: int):
 @router.post("/questions/{entry_id}/check")
 async def check(entry_id: int, payload: AnswerRequest):
     entry = await _entry(entry_id)
-    return {"correct": check_answer(entry, payload.answer)}
+    if not payload.include_verdict:
+        return {"correct": check_answer(entry, payload.answer)}
+    evaluation = evaluate_answer(entry, payload.answer)
+    return {
+        "correct": evaluation.correct_bool,
+        "verdict": evaluation.verdict,
+        "matched_blanks": evaluation.matched_blanks,
+        "total_blanks": evaluation.total_blanks,
+    }
+
+
+@router.post("/questions/{entry_id}/hints", response_model=HintResponse)
+async def hints(entry_id: int, payload: HintRequest):
+    from deeptutor.services.llm import LLMConfigError, LLMError, LLMTimeoutError
+
+    entry = await _entry(entry_id)
+    store = get_sqlite_session_store()
+    try:
+        async with asyncio.timeout(45), _HINT_WORKERS:
+            generated = await generate_question_hints(
+                entry,
+                language=payload.language,
+                db_path=store.db_path,
+            )
+    except HintsUnavailable as exc:
+        code = str(exc) or "hints_unavailable"
+        status = 422 if code == "hints_need_text" else 502
+        raise HTTPException(status, code) from exc
+    except (TimeoutError, LLMTimeoutError) as exc:
+        raise HTTPException(504, "hints_timed_out") from exc
+    except LLMConfigError as exc:
+        raise HTTPException(503, "hints_model_unconfigured") from exc
+    except LLMError as exc:
+        raise HTTPException(502, "hints_model_failed") from exc
+    return HintResponse(**generated)
 
 
 @router.post("/questions/{entry_id}/review")
 async def review(entry_id: int, payload: ReviewRequest):
+    store = get_sqlite_session_store()
+    persisted_images: list[dict[str, str]] | None = None
+    if payload.answer_images:
+        entry = await _entry(entry_id)
+        owner_id = _answer_image_owner(
+            str(entry.get("session_id") or ""),
+            str(entry.get("origin_type") or "conversation"),
+            str(entry.get("origin_ref") or f"practice:{entry_id}"),
+        )
+        persisted_images = await _persist_answer_images(owner_id, payload.answer_images)
     try:
         return await asyncio.to_thread(
-            PracticeStore(get_sqlite_session_store().db_path).review,
+            PracticeStore(store.db_path).review,
             entry_id,
             payload.request_id,
             payload.version,
             payload.rating,
             payload.answer,
             self_report=payload.self_report,
+            hints_used=payload.hints_used,
+            judge_verdict=payload.verdict,
+            ai_judgment=payload.ai_judgment,
+            error_causes=list(payload.error_causes) if payload.error_causes else None,
+            answer_images=persisted_images,
         )
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc

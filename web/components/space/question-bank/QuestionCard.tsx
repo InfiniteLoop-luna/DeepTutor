@@ -10,24 +10,32 @@ import {
   BookOpen,
   CheckCheck,
   ExternalLink,
+  GitBranch,
   Lightbulb,
   MessageSquare,
   Pencil,
+  Play,
   RotateCcw,
   Sparkles,
   Trash2,
   X,
 } from "lucide-react";
-import type { NotebookCategory, NotebookEntry, TextbookCatalog } from "@/lib/notebook-api";
+import {
+  ERROR_CAUSE_LABELS,
+  VARIANT_TIER_LABELS,
+  type NotebookCategory,
+  type NotebookEntry,
+  type NotebookEntryPatch,
+  type TextbookCatalog,
+} from "@/lib/notebook-api";
 import { questionImportSourceUrl } from "@/lib/question-bank-pdf-api";
 import { optionIsAnswer, questionResult, questionResultBadge } from "@/lib/question-bank-answers";
 import { bookRoute, masterySessionRoute } from "@/lib/learning-routes";
 import { setPendingPrompt } from "@/lib/pending-prompt";
 import { scopedUrl } from "@/lib/workspace-scope";
 import CategoryMenu from "./CategoryMenu";
-import { ERROR_CAUSE_LABELS } from "@/lib/notebook-api";
 import { NotebookAnswerImages } from "./NotebookAnswerImages";
-import QuestionStemEditor from "./QuestionStemEditor";
+import QuestionEntryEditor from "./QuestionEntryEditor";
 import QuestionVariantsDialog from "./QuestionVariantsDialog";
 import { hasOriginalPdfQuestion, practiceMarkdown } from "@/lib/practice-content";
 import Tooltip from "@/shared/ui/Tooltip";
@@ -97,10 +105,13 @@ interface QuestionCardProps {
   onFile: (categoryId: number) => Promise<boolean>;
   onUnfile: (categoryId: number) => Promise<boolean>;
   onCreateAndFile: (name: string) => Promise<boolean>;
-  /** Omit to hide the stem editor (read-only surfaces). */
+  /** Omit to hide the question editor (read-only surfaces). */
   onSaveQuestionStem?: (question: string) => Promise<boolean>;
+  onSaveEntryPatch?: (updates: NotebookEntryPatch) => Promise<boolean>;
   /** Called after AI variants are filed, so the list can refresh. */
   onVariantsSaved?: (ids: number[]) => void;
+  onPracticeVariants?: (ids: number[]) => void;
+  onViewFamily?: (rootId: number) => void;
   curriculum?: TextbookCatalog | null;
   onAssignTextbook?: (id: string) => Promise<boolean>;
 }
@@ -175,7 +186,10 @@ export default function QuestionCard({
   onUnfile,
   onCreateAndFile,
   onSaveQuestionStem,
+  onSaveEntryPatch,
   onVariantsSaved,
+  onPracticeVariants,
+  onViewFamily,
   curriculum,
   onAssignTextbook,
 }: QuestionCardProps) {
@@ -248,6 +262,25 @@ export default function QuestionCard({
             >
               {t(badge.label)}
             </span>
+            {(entry.lineage_relation === "variant" || entry.parent_entry_id) && (
+              <button
+                type="button"
+                disabled={!entry.parent_entry_id || !onViewFamily}
+                onClick={() => {
+                  if (entry.parent_entry_id && onViewFamily) onViewFamily(entry.parent_entry_id);
+                }}
+                className={`inline-flex items-center gap-1 rounded-md bg-indigo-500/10 px-1.5 py-0.5 text-[10.5px] font-medium text-indigo-700 dark:text-indigo-300 ${
+                  entry.parent_entry_id && onViewFamily ? "cursor-pointer hover:bg-indigo-500/20" : ""
+                }`}
+              >
+                <GitBranch className="h-3 w-3" />
+                {t("Variant")}
+                {entry.variant_tier
+                  ? ` · ${t(VARIANT_TIER_LABELS[entry.variant_tier] || entry.variant_tier)}`
+                  : ""}
+                {entry.parent_entry_id ? ` (#${entry.parent_entry_id})` : ""}
+              </button>
+            )}
             {entry.error_causes?.map(cause => (
               <span key={cause} className="rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-800 dark:text-amber-300">
                 {t(ERROR_CAUSE_LABELS[cause])}
@@ -307,7 +340,7 @@ export default function QuestionCard({
             onUnpick={onUnfile}
             onCreate={onCreateAndFile}
           />
-          {onSaveQuestionStem && (
+          {(onSaveEntryPatch || onSaveQuestionStem) && (
             <Tooltip label={t("Edit question stem")}>
               <button
                 type="button"
@@ -566,6 +599,89 @@ export default function QuestionCard({
               </div>
             </details>
           )}
+        {entry.variant_children && entry.variant_children.length > 0 && (
+          <details className="rounded-lg border border-indigo-200/60 bg-indigo-50/25 px-3 py-2 text-[12px] dark:border-indigo-900/40 dark:bg-indigo-950/15">
+            <summary className="flex cursor-pointer select-none flex-wrap items-center justify-between gap-2 text-xs font-medium text-indigo-800 dark:text-indigo-300">
+              <span className="inline-flex items-center gap-1.5">
+                <GitBranch className="h-3.5 w-3.5" />
+                {t("Linked variants ({{mastered}}/{{total}} mastered)", {
+                  mastered: entry.variant_children.filter(child => child.mastered).length,
+                  total: entry.variant_children.length,
+                })}
+              </span>
+              <span className="flex items-center gap-2">
+                {onViewFamily && (
+                  <button
+                    type="button"
+                    onClick={event => {
+                      event.preventDefault();
+                      onViewFamily(entry.id);
+                    }}
+                    className="rounded border border-indigo-300/60 px-2 py-0.5 text-[11px] hover:bg-indigo-500/10 dark:border-indigo-800"
+                  >
+                    {t("Filter family")}
+                  </button>
+                )}
+                {onPracticeVariants && (
+                  <button
+                    type="button"
+                    onClick={event => {
+                      event.preventDefault();
+                      onPracticeVariants(entry.variant_children!.map(child => child.id));
+                    }}
+                    className="inline-flex items-center gap-1 rounded bg-indigo-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-indigo-700"
+                  >
+                    <Play className="h-2.5 w-2.5" />
+                    {t("Practice variants")}
+                  </button>
+                )}
+              </span>
+            </summary>
+            <ul className="mt-2 space-y-1.5 border-t border-indigo-200/50 pt-2 dark:border-indigo-900/40">
+              {entry.variant_children.map(child => (
+                <li
+                  key={child.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-background/70 px-2.5 py-1.5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:text-indigo-300">
+                        {t(VARIANT_TIER_LABELS[child.variant_tier] || child.variant_tier || "Variant")}
+                      </span>
+                      {child.difficulty && (
+                        <span className="text-[10px] uppercase text-[var(--muted-foreground)]">
+                          {child.difficulty}
+                        </span>
+                      )}
+                      <span
+                        className={`text-[10px] font-medium ${
+                          child.mastered
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-amber-600 dark:text-amber-400"
+                        }`}
+                      >
+                        {child.mastered ? `✓ ${t("Mastered")}` : t("Pending practice")}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-[var(--foreground)]">
+                      {child.question_preview}
+                    </p>
+                  </div>
+                  {onPracticeVariants && (
+                    <button
+                      type="button"
+                      onClick={() => onPracticeVariants([child.id])}
+                      className="shrink-0 rounded border border-[var(--border)] px-2 py-1 text-[11px] font-medium hover:bg-[var(--muted)]"
+                    >
+                      {t("Practice")}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+
         <div className="flex flex-wrap items-center gap-2">
           {textbook?.subject.kb_ref && (
             <Link
@@ -704,11 +820,13 @@ export default function QuestionCard({
         </div>
       </div>
 
-      {stemEditorOpen && onSaveQuestionStem && (
-        <QuestionStemEditor
+      {stemEditorOpen && (onSaveEntryPatch || onSaveQuestionStem) && (
+        <QuestionEntryEditor
           question={entry.question}
+          entry={entry}
           onClose={() => setStemEditorOpen(false)}
           onSave={onSaveQuestionStem}
+          onSavePatch={onSaveEntryPatch}
         />
       )}
 
@@ -720,6 +838,7 @@ export default function QuestionCard({
           onSaved={ids => {
             onVariantsSaved(ids);
           }}
+          onSaveAndPractice={onPracticeVariants}
         />
       )}
     </li>

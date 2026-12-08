@@ -214,6 +214,7 @@ class QuestionBankQuery:
     resolved: bool | None = None
     score_trend: str = ""
     error_cause: str = ""
+    family_root_id: int | None = None
     search: str = ""
     session_id: str | None = None
     session_ids: Sequence[str] | None = None
@@ -254,6 +255,9 @@ class QuestionBankQuery:
             error_cause=(self.error_cause or "").strip()
             if (self.error_cause or "").strip() in ERROR_CAUSES
             else "",
+            family_root_id=int(self.family_root_id)
+            if self.family_root_id is not None and int(self.family_root_id) > 0
+            else None,
             search=(self.search or "").strip()[:200],
             session_id=self.session_id,
             session_ids=None if self.session_ids is None else tuple(self.session_ids),
@@ -557,6 +561,7 @@ class SQLiteSessionStore:
             self._migrate_notebook_entry_origins(conn)
             self._migrate_notebook_textbook_sections(conn)
             self._migrate_notebook_entries_add_error_causes(conn)
+            self._migrate_notebook_entries_add_lineage(conn)
             self._migrate_assessment_attempt_origins(conn)
             self._migrate_assessment_attempt_link_state(conn)
             self._migrate_turn_runtime_columns(conn)
@@ -606,6 +611,90 @@ class SQLiteSessionStore:
             return
         conn.execute(
             "ALTER TABLE notebook_entries ADD COLUMN error_causes_json TEXT NOT NULL DEFAULT '[]'"
+        )
+
+    @staticmethod
+    def _migrate_notebook_entries_add_lineage(conn: sqlite3.Connection) -> None:
+        from deeptutor.services.practice.variants import infer_variant_tier
+
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(notebook_entries)")}
+        newly_added = False
+        if "parent_entry_id" not in cols:
+            conn.execute(
+                "ALTER TABLE notebook_entries ADD COLUMN parent_entry_id INTEGER "
+                "REFERENCES notebook_entries(id) ON DELETE SET NULL"
+            )
+            newly_added = True
+        if "lineage_relation" not in cols:
+            conn.execute(
+                "ALTER TABLE notebook_entries ADD COLUMN lineage_relation TEXT NOT NULL DEFAULT ''"
+            )
+            newly_added = True
+        if "variant_tier" not in cols:
+            conn.execute(
+                "ALTER TABLE notebook_entries ADD COLUMN variant_tier TEXT NOT NULL DEFAULT ''"
+            )
+            newly_added = True
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_notebook_entries_parent "
+            "ON notebook_entries(parent_entry_id)"
+        )
+        if not newly_added and not conn.execute(
+            "SELECT 1 FROM notebook_entries "
+            "WHERE origin_type = 'external_import' AND origin_ref GLOB 'variants:[0-9]*' "
+            "AND lineage_relation = '' LIMIT 1"
+        ).fetchone():
+            return
+
+        legacy_rows = conn.execute(
+            """
+            SELECT id, origin_ref, explanation
+            FROM notebook_entries
+            WHERE origin_type = 'external_import'
+              AND origin_ref GLOB 'variants:[0-9]*'
+              AND (parent_entry_id IS NULL OR lineage_relation = '')
+            """
+        ).fetchall()
+        if not legacy_rows:
+            return
+        candidate_parents: set[int] = set()
+        parsed_rows: list[tuple[int, int | None, str]] = []
+        for row in legacy_rows:
+            raw_ref = str(row["origin_ref"] or "")
+            parent_id: int | None = None
+            try:
+                candidate = int(raw_ref.split(":", 1)[1])
+                if candidate > 0 and candidate != int(row["id"]):
+                    parent_id = candidate
+                    candidate_parents.add(candidate)
+            except (IndexError, TypeError, ValueError):
+                parent_id = None
+            tier = infer_variant_tier("", str(row["explanation"] or ""))
+            parsed_rows.append((int(row["id"]), parent_id, tier))
+
+        existing_parents: set[int] = set()
+        if candidate_parents:
+            placeholders = ",".join("?" for _ in candidate_parents)
+            existing_parents = {
+                int(r[0])
+                for r in conn.execute(
+                    f"SELECT id FROM notebook_entries WHERE id IN ({placeholders})",  # nosec B608
+                    tuple(candidate_parents),
+                ).fetchall()
+            }
+
+        conn.executemany(
+            """
+            UPDATE notebook_entries
+            SET parent_entry_id = COALESCE(parent_entry_id, ?),
+                lineage_relation = CASE WHEN lineage_relation = '' THEN 'variant' ELSE lineage_relation END,
+                variant_tier = CASE WHEN variant_tier = '' THEN ? ELSE variant_tier END
+            WHERE id = ?
+            """,
+            [
+                (parent_id if parent_id in existing_parents else None, tier, row_id)
+                for row_id, parent_id, tier in parsed_rows
+            ],
         )
 
     @staticmethod
@@ -3549,6 +3638,20 @@ class SQLiteSessionStore:
                 if assessment[1] == "voided" or is_correct
                 else 0
             )
+            raw_parent = item.get("parent_entry_id")
+            parent_entry_id = (
+                int(raw_parent)
+                if raw_parent is not None and str(raw_parent).strip().isdigit() and int(raw_parent) > 0
+                else None
+            )
+            lineage_relation = str(item.get("lineage_relation") or "").strip()[:40]
+            variant_tier = str(item.get("variant_tier") or "").strip()[:60]
+            raw_tb_section = item.get("textbook_section_id")
+            textbook_section_id = (
+                str(raw_tb_section).strip()[:80]
+                if raw_tb_section is not None and str(raw_tb_section).strip()
+                else None
+            )
             conn.execute(
                 """
                 INSERT INTO notebook_entries (
@@ -3560,8 +3663,9 @@ class SQLiteSessionStore:
                     assessment_type, result, mastery_path_id, knowledge_point_id,
                     attempt_count, hints_used, confidence, response_time, quality,
                     is_correct, resolved, bookmarked, followup_session_id,
-                    created_at, updated_at, error_causes_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?)
+                    created_at, updated_at, error_causes_json,
+                    parent_entry_id, lineage_relation, variant_tier, textbook_section_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(origin_type, origin_ref, turn_id, question_id) DO UPDATE SET
                     session_id = excluded.session_id,
                     question = excluded.question,
@@ -3599,6 +3703,16 @@ class SQLiteSessionStore:
                         WHEN excluded.is_correct = 0 AND notebook_entries.is_correct = 1 THEN 0
                         ELSE notebook_entries.resolved
                     END,
+                    parent_entry_id = COALESCE(excluded.parent_entry_id, notebook_entries.parent_entry_id),
+                    lineage_relation = CASE
+                        WHEN excluded.lineage_relation != '' THEN excluded.lineage_relation
+                        ELSE notebook_entries.lineage_relation
+                    END,
+                    variant_tier = CASE
+                        WHEN excluded.variant_tier != '' THEN excluded.variant_tier
+                        ELSE notebook_entries.variant_tier
+                    END,
+                    textbook_section_id = COALESCE(notebook_entries.textbook_section_id, excluded.textbook_section_id),
                     updated_at = excluded.updated_at
                 """,
                 (
@@ -3622,6 +3736,10 @@ class SQLiteSessionStore:
                     now,
                     now,
                     causes_json or "[]",
+                    parent_entry_id,
+                    lineage_relation,
+                    variant_tier,
+                    textbook_section_id,
                     images_json is None,
                     causes_json,
                 ),
@@ -4295,6 +4413,15 @@ class SQLiteSessionStore:
             "bookmarked": bool(row["bookmarked"]),
             "followup_session_id": row["followup_session_id"] or "",
             "ai_judgment": (row["ai_judgment"] or "") if "ai_judgment" in keys else "",
+            "parent_entry_id": int(row["parent_entry_id"])
+            if ("parent_entry_id" in keys and row["parent_entry_id"] is not None)
+            else None,
+            "lineage_relation": (row["lineage_relation"] or "")
+            if "lineage_relation" in keys
+            else "",
+            "variant_tier": (row["variant_tier"] or "") if "variant_tier" in keys else "",
+            "parent_summary": None,
+            "variant_children": [],
             "created_at": float(row["created_at"]),
             "updated_at": float(row["updated_at"]),
         }
@@ -4317,6 +4444,9 @@ class SQLiteSessionStore:
         if query.error_cause:
             conditions.append("EXISTS (SELECT 1 FROM json_each(n.error_causes_json) WHERE value=?)")
             params.append(query.error_cause)
+        if query.family_root_id is not None:
+            conditions.append("(n.id = ? OR n.parent_entry_id = ?)")
+            params.extend([query.family_root_id, query.family_root_id])
         if query.mistakes_only:
             conditions.append(
                 "EXISTS (SELECT 1 FROM practice_review_state r WHERE r.entry_id = n.id AND r.is_mistake = 1)"
@@ -4458,6 +4588,92 @@ class SQLiteSessionStore:
         ).fetchall()
         return {int(row["entry_id"]): dict(row) for row in rows}
 
+    @staticmethod
+    def _load_lineage_for(
+        conn: sqlite3.Connection, items: list[dict[str, Any]]
+    ) -> tuple[dict[int, dict[str, Any]], dict[int, list[dict[str, Any]]]]:
+        """Batch-load mother summaries and variant children without N+1 queries."""
+        if not items:
+            return {}, {}
+        entry_ids = [int(item["id"]) for item in items if item.get("id") is not None]
+        parent_ids = sorted(
+            {
+                int(item["parent_entry_id"])
+                for item in items
+                if item.get("parent_entry_id") is not None
+            }
+        )
+        parents_by_id: dict[int, dict[str, Any]] = {}
+        if parent_ids:
+            placeholders = ",".join("?" for _ in parent_ids)
+            parent_rows = conn.execute(
+                f"""
+                SELECT n.id, substr(n.question, 1, 160) AS question_preview,
+                       n.is_correct, n.resolved, n.result
+                FROM notebook_entries n
+                LEFT JOIN sessions s ON s.id = n.session_id
+                WHERE n.id IN ({placeholders})
+                  AND (n.session_id IS NULL OR s.deleted_at IS NULL)
+                """,  # nosec B608 - bound integer placeholders
+                tuple(parent_ids),
+            ).fetchall()
+            for prow in parent_rows:
+                parents_by_id[int(prow["id"])] = {
+                    "id": int(prow["id"]),
+                    "question_preview": " ".join(str(prow["question_preview"] or "").split()),
+                    "is_correct": bool(prow["is_correct"]),
+                    "resolved": bool(prow["resolved"]),
+                    "result": str(prow["result"] or ""),
+                }
+
+        children_by_parent: dict[int, list[dict[str, Any]]] = {}
+        if entry_ids:
+            placeholders = ",".join("?" for _ in entry_ids)
+            child_rows = conn.execute(
+                f"""
+                SELECT n.id, n.parent_entry_id, n.lineage_relation, n.variant_tier,
+                       substr(n.question, 1, 160) AS question_preview,
+                       n.question_type, n.difficulty, n.result, n.is_correct, n.resolved,
+                       COALESCE(r.review_count, 0) AS review_count,
+                       r.due_at AS due_at,
+                       (SELECT e.rating FROM practice_review_events e
+                        WHERE e.entry_id = n.id
+                        ORDER BY e.reviewed_at DESC, e.rowid DESC LIMIT 1) AS last_rating
+                FROM notebook_entries n
+                LEFT JOIN sessions s ON s.id = n.session_id
+                LEFT JOIN practice_review_state r ON r.entry_id = n.id
+                WHERE n.parent_entry_id IN ({placeholders})
+                  AND (n.session_id IS NULL OR s.deleted_at IS NULL)
+                ORDER BY n.created_at ASC, n.id ASC
+                """,  # nosec B608 - bound integer placeholders
+                tuple(entry_ids),
+            ).fetchall()
+            for crow in child_rows:
+                pid = int(crow["parent_entry_id"])
+                last_rating = str(crow["last_rating"] or "")
+                mastered = bool(
+                    last_rating in {"good", "easy"}
+                    or (bool(crow["is_correct"]) and str(crow["result"] or "") == "correct")
+                )
+                children_by_parent.setdefault(pid, []).append(
+                    {
+                        "id": int(crow["id"]),
+                        "parent_entry_id": pid,
+                        "lineage_relation": str(crow["lineage_relation"] or "variant"),
+                        "variant_tier": str(crow["variant_tier"] or ""),
+                        "question_preview": " ".join(str(crow["question_preview"] or "").split()),
+                        "question_type": str(crow["question_type"] or ""),
+                        "difficulty": str(crow["difficulty"] or ""),
+                        "result": str(crow["result"] or ""),
+                        "is_correct": bool(crow["is_correct"]),
+                        "resolved": bool(crow["resolved"]),
+                        "review_count": int(crow["review_count"] or 0),
+                        "due_at": float(crow["due_at"]) if crow["due_at"] is not None else None,
+                        "mastered": mastered,
+                    }
+                )
+        return parents_by_id, children_by_parent
+
     def _list_notebook_entries_sync(self, query: QuestionBankQuery) -> dict[str, Any]:
         from deeptutor.services.practice.pdf_import import pdf_sources_for_entries
         from deeptutor.services.practice.variants import variant_plans_for_entries
@@ -4477,7 +4693,9 @@ class SQLiteSessionStore:
                 n.assessment_type, n.result, n.mastery_path_id, n.knowledge_point_id,
                 n.attempt_count, n.hints_used, n.confidence, n.response_time, n.quality,
                 n.is_correct, n.resolved, n.bookmarked,
-                n.followup_session_id, n.ai_judgment, n.created_at, n.updated_at
+                n.followup_session_id, n.ai_judgment,
+                n.parent_entry_id, n.lineage_relation, n.variant_tier,
+                n.created_at, n.updated_at
             FROM notebook_entries n
             LEFT JOIN sessions s ON s.id = n.session_id{join_sql}
         """  # nosec B608 - join_sql/where_sql are literal fragments; every value binds via ?
@@ -4502,12 +4720,16 @@ class SQLiteSessionStore:
             practice = self._load_practice_for(conn, entry_ids)
             pdf_sources = pdf_sources_for_entries(conn, entry_ids)
             variant_plans = variant_plans_for_entries(conn, items)
+            parents_by_id, children_by_parent = self._load_lineage_for(conn, items)
         for item in items:
             entry_id = int(item["id"])
             item["categories"] = grouped.get(entry_id, [])
             item["practice"] = practice.get(entry_id)
             item["pdf_sources"] = pdf_sources.get(entry_id, [])
             item["variant_plan"] = variant_plans.get(entry_id)
+            parent_id = item.get("parent_entry_id")
+            item["parent_summary"] = parents_by_id.get(int(parent_id)) if parent_id else None
+            item["variant_children"] = children_by_parent.get(entry_id, [])
         return {"items": items, "total": total}
 
     async def list_notebook_navigation(self) -> list[dict[str, Any]]:
@@ -4566,6 +4788,7 @@ class SQLiteSessionStore:
         uncategorized: bool = False,
         mistakes_only: bool = False,
         error_cause: str = "",
+        family_root_id: int | None = None,
         sort: str = "recent",
     ) -> dict[str, Any]:
         """List question-bank entries. Every row carries its categories."""
@@ -4575,6 +4798,7 @@ class SQLiteSessionStore:
                 category_id=category_id,
                 mistakes_only=mistakes_only,
                 error_cause=error_cause,
+                family_root_id=family_root_id,
                 uncategorized=uncategorized,
                 bookmarked=bookmarked,
                 is_correct=is_correct,
@@ -4732,6 +4956,10 @@ class SQLiteSessionStore:
             entry["practice"] = self._load_practice_for(conn, [entry_id]).get(entry_id)
             entry["pdf_sources"] = pdf_sources_for_entries(conn, [entry_id]).get(entry_id, [])
             entry["variant_plan"] = variant_plans_for_entries(conn, [entry]).get(entry_id)
+            parents_by_id, children_by_parent = self._load_lineage_for(conn, [entry])
+            parent_id = entry.get("parent_entry_id")
+            entry["parent_summary"] = parents_by_id.get(int(parent_id)) if parent_id else None
+            entry["variant_children"] = children_by_parent.get(entry_id, [])
             cats = conn.execute(
                 """
                 SELECT c.id, c.name
@@ -4826,22 +5054,52 @@ class SQLiteSessionStore:
             "followup_session_id",
             "user_answer",
             "is_correct",
+            "result",
+            "score_trend",
             "ai_judgment",
             "error_causes",
             "resolved",
             "textbook_section_id",
-            # Correcting a mis-transcribed stem keeps the same row, so the
-            # answer and review schedule survive. The practice triggers reset
-            # the content hash and open-review version on this column change.
+            # Correcting a mis-transcribed stem, options, answer or explanation
+            # keeps the same row, so the answer and review schedule survive.
+            # The practice triggers reset the content hash and open-review
+            # version on stem / options / correct_answer changes.
             "question",
+            "question_type",
+            "options",
+            "correct_answer",
+            "explanation",
+            "difficulty",
+            "parent_entry_id",
+            "lineage_relation",
+            "variant_tier",
         }
         fields = {k: v for k, v in updates.items() if k in allowed}
         if not fields:
             return False
-        # These edits correct metadata or transcription, not the review
-        # history. Leaving ``updated_at`` alone keeps a mastered entry's
+        if "options" in fields:
+            raw_opts = fields.pop("options")
+            fields["options_json"] = _json_dumps(raw_opts if isinstance(raw_opts, dict) else {})
+        if "error_causes" in fields:
+            fields["error_causes_json"] = _json_dumps(normalize_error_causes(fields.pop("error_causes")))
+        # Pure content/metadata edits correct transcription or lineage, not the
+        # review history. Leaving ``updated_at`` alone keeps a mastered entry's
         # three-day due anchor where the learner earned it.
-        if fields.keys() - {"textbook_section_id", "question"}:
+        anchor_safe_fields = {
+            "textbook_section_id",
+            "question",
+            "question_type",
+            "options_json",
+            "correct_answer",
+            "explanation",
+            "difficulty",
+            "ai_judgment",
+            "error_causes_json",
+            "parent_entry_id",
+            "lineage_relation",
+            "variant_tier",
+        }
+        if fields.keys() - anchor_safe_fields:
             fields["updated_at"] = time.time()
         if "bookmarked" in fields:
             fields["bookmarked"] = 1 if fields["bookmarked"] else 0
@@ -4849,8 +5107,6 @@ class SQLiteSessionStore:
             fields["is_correct"] = 1 if fields["is_correct"] else 0
         if "resolved" in fields:
             fields["resolved"] = 1 if fields["resolved"] else 0
-        if "error_causes" in fields:
-            fields["error_causes_json"] = _json_dumps(normalize_error_causes(fields.pop("error_causes")))
         set_clause = ", ".join(f"{k} = ?" for k in fields)
         values = list(fields.values()) + [entry_id]
         with self._connect() as conn:

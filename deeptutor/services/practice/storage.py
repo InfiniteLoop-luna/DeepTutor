@@ -9,12 +9,13 @@ from pathlib import Path
 import re
 import sqlite3
 import time
+from typing import Literal
 import unicodedata
 import uuid
 
-from deeptutor.core.assessment import normalize_error_causes
+from deeptutor.core.assessment import ERROR_CAUSES, normalize_error_causes
 
-from .curriculum import textbook_section_from_legacy_tags
+from .curriculum import textbook_descendant_prefixes, textbook_section_from_legacy_tags
 from .scheduler import DAY, Rating, day_bounds, schedule
 
 # Legacy correct or manually mastered questions start with a three-day interval.
@@ -100,6 +101,14 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
             variants_json TEXT NOT NULL DEFAULT '[]',
             updated_at REAL NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS practice_question_hints (
+            entry_id INTEGER PRIMARY KEY REFERENCES notebook_entries(id) ON DELETE CASCADE,
+            question_digest TEXT NOT NULL,
+            hint_level_1 TEXT NOT NULL,
+            hint_level_2 TEXT NOT NULL,
+            language TEXT NOT NULL DEFAULT 'zh',
+            updated_at REAL NOT NULL
+        );
         CREATE TRIGGER IF NOT EXISTS practice_capture_insert
         AFTER INSERT ON notebook_entries
         WHEN NEW.is_correct = 0 AND COALESCE(NEW.result, '') != 'ungraded'
@@ -137,6 +146,20 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
             SELECT id, created_at, created_at + 86400 FROM notebook_entries
             WHERE is_correct = 0 AND COALESCE(result, '') != 'ungraded'
         """)
+    event_cols = {
+        row[1] for row in conn.execute("PRAGMA table_info(practice_review_events)").fetchall()
+    }
+    for col_name, col_def in (
+        ("hints_used", "INTEGER NOT NULL DEFAULT 0"),
+        ("verdict", "TEXT NOT NULL DEFAULT ''"),
+        ("ai_judgment", "TEXT NOT NULL DEFAULT ''"),
+        ("answer_images_json", "TEXT NOT NULL DEFAULT '[]'"),
+        ("error_causes_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ):
+        if col_name not in event_cols:
+            conn.execute(
+                f"ALTER TABLE practice_review_events ADD COLUMN {col_name} {col_def}"  # nosec B608
+            )
 
 
 _PDF_IMPORT_PATH = r"/api/question-notebook/practice/pdf-imports/[\w-]+"
@@ -321,11 +344,12 @@ class PracticeStore:
                     COALESCE(SUM(r.is_mistake = 1), 0) AS mistakes,
                     COALESCE(SUM({_DUE_AT_SQL} <= ?), 0) AS due,
                     COALESCE(SUM({_DUE_AT_SQL} <= ?), 0) AS overdue,
+                    COALESCE(SUM({_DUE_AT_SQL} <= ? AND COALESCE(r.lapses, 0) >= 2), 0) AS stubborn_due,
                     MIN({_DUE_AT_SQL}) AS next_due_at
                 FROM notebook_entries n LEFT JOIN sessions s ON s.id = n.session_id
                 LEFT JOIN practice_review_state r ON r.entry_id = n.id WHERE (n.session_id IS NULL OR s.deleted_at IS NULL)
             """,  # nosec B608 - fixed scope SQL; values bound
-                [now, start],
+                [now, start, now],
             ).fetchone()  # nosec B608 - bound scope values
             completed = conn.execute(
                 """
@@ -354,21 +378,51 @@ class PracticeStore:
         category_id: int | None = None,
         limit: int = 20,
         now: float | None = None,
+        *,
+        textbook_section_id: str = "",
+        error_cause: str = "",
+        difficulty: str = "",
+        priority: Literal["overdue", "stubborn"] = "overdue",
     ) -> list[int]:
         now = time.time() if now is None else now
         day_bounds(timezone, now)
         scope = "(n.session_id IS NULL OR s.deleted_at IS NULL)"
-        params: list[int] = []
+        params: list[int | str] = []
         if category_id is not None:
             scope += " AND EXISTS(SELECT 1 FROM notebook_entry_categories c WHERE c.entry_id=n.id AND c.category_id=?)"
             params.append(category_id)
+        clean_section = (textbook_section_id or "").strip()
+        if clean_section:
+            prefixes = textbook_descendant_prefixes(clean_section)
+            escaped = [
+                prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+                for prefix in prefixes
+            ]
+            clauses = ["n.textbook_section_id = ?"] + [
+                "n.textbook_section_id LIKE ? ESCAPE '\\'" for _ in escaped
+            ]
+            scope += f" AND ({' OR '.join(clauses)})"
+            params.extend([clean_section, *escaped])
+        clean_cause = (error_cause or "").strip()
+        if clean_cause in ERROR_CAUSES:
+            scope += " AND EXISTS(SELECT 1 FROM json_each(n.error_causes_json) WHERE value=?)"
+            params.append(clean_cause)
+        clean_difficulty = (difficulty or "").strip().lower()
+        if clean_difficulty:
+            scope += " AND LOWER(TRIM(n.difficulty)) = ?"
+            params.append(clean_difficulty)
+        order_sql = (
+            f"COALESCE(r.lapses, 0) DESC, {_DUE_AT_SQL} ASC, n.id ASC"
+            if priority == "stubborn"
+            else f"{_DUE_AT_SQL}, n.id"
+        )
         with self.connect() as conn:
             rows = conn.execute(
                 f"""
                 SELECT n.id FROM notebook_entries n LEFT JOIN sessions s ON s.id=n.session_id
                 LEFT JOIN practice_review_state r ON r.entry_id=n.id
                 WHERE {_DUE_AT_SQL} <= ? AND {scope}
-                ORDER BY {_DUE_AT_SQL}, n.id LIMIT ?
+                ORDER BY {order_sql} LIMIT ?
             """,  # nosec B608 - fixed scope SQL; values bound
                 [now, *params, limit],
             ).fetchall()  # nosec B608
@@ -413,24 +467,35 @@ class PracticeStore:
         now: float | None = None,
         *,
         self_report: bool = False,
+        hints_used: int = 0,
+        judge_verdict: str | None = None,
+        ai_judgment: str = "",
+        error_causes: list[str] | None = None,
+        answer_images: list[dict[str, str]] | None = None,
     ) -> dict:
         now = time.time() if now is None else now
+        clean_hints = max(0, int(hints_used or 0))
+        normalized_causes = normalize_error_causes(error_causes)
+        clean_judgment = str(ai_judgment or "").strip()[:20000]
+        clean_images = [img for img in (answer_images or []) if isinstance(img, dict)]
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             previous = conn.execute(
                 "SELECT * FROM practice_review_events WHERE request_id=?", (request_id,)
             ).fetchone()
             if previous:
+                prev_outcome = json.loads(previous["outcome_json"])
                 if (
                     previous["entry_id"] != entry_id
                     or previous["rating"] != rating
                     or previous["answer"] != answer
-                    or bool(json.loads(previous["outcome_json"]).get("self_report")) != self_report
+                    or bool(prev_outcome.get("self_report")) != self_report
+                    or int(prev_outcome.get("hints_used", 0)) != clean_hints
                 ):
                     raise ReviewConflict(
                         "This submission ID was already used for a different answer"
                     )
-                return json.loads(previous["outcome_json"])
+                return prev_outcome
             entry = conn.execute(
                 """SELECT n.* FROM notebook_entries n LEFT JOIN sessions s ON s.id=n.session_id
                 WHERE n.id=? AND (n.session_id IS NULL OR s.deleted_at IS NULL)""",
@@ -446,14 +511,24 @@ class PracticeStore:
                 raise ReviewConflict(
                     "This question changed in another tab. Reload it before reviewing again."
                 )
-            # Objective answers are checked again at the transaction boundary.
-            from .answers import check_answer
+            # Objective and math fill-blank answers are checked again at the transaction boundary.
+            from .answers import evaluate_answer
 
-            correct = None if self_report else check_answer(dict(entry), answer)
-            if correct is False and rating != "again":
+            evaluation = None if self_report else evaluate_answer(dict(entry), answer)
+            verdict = evaluation.verdict if evaluation is not None else None
+            if verdict is None and not self_report and judge_verdict in {"correct", "partial", "incorrect"}:
+                verdict = judge_verdict
+            correct = None if verdict is None else (verdict == "correct")
+
+            if verdict == "incorrect" and rating != "again":
                 raise ValueError("An incorrect answer must be reviewed again")
+            if verdict == "partial" and rating not in {"again", "hard"}:
+                raise ValueError("A partially correct answer can at most be rated hard")
+            if clean_hints > 0 and rating not in {"again", "hard"}:
+                raise ValueError("A review that used hints can at most be rated hard")
+
             next_state = schedule(state, rating, now)
-            mistake = bool(state.get("is_mistake")) or rating == "again"
+            mistake = bool(state.get("is_mistake")) or rating == "again" or verdict == "partial"
             conn.execute(
                 """
                 INSERT INTO practice_review_state(entry_id, is_mistake, first_wrong_at, due_at,
@@ -487,18 +562,94 @@ class PracticeStore:
             )
             if rating == "again":
                 conn.execute("UPDATE notebook_entries SET resolved=0 WHERE id=?", (entry_id,))
+            if (verdict in {"incorrect", "partial"} or rating == "again") and (
+                normalized_causes or clean_judgment
+            ):
+                try:
+                    existing_causes = json.loads(entry["error_causes_json"] or "[]")
+                except ValueError:
+                    existing_causes = []
+                merged_causes = normalize_error_causes([*existing_causes, *normalized_causes])
+                conn.execute(
+                    """
+                    UPDATE notebook_entries
+                    SET error_causes_json = ?,
+                        ai_judgment = CASE WHEN ? != '' THEN ? ELSE ai_judgment END
+                    WHERE id = ?
+                    """,
+                    (json.dumps(merged_causes), clean_judgment, clean_judgment, entry_id),
+                )
+
+            unmastered_variants: list[dict] = []
+            has_parent_col = "parent_entry_id" in entry.keys()
+            if has_parent_col and (
+                rating in {"good", "easy"} or (rating == "hard" and verdict == "correct")
+            ):
+                variant_rows = conn.execute(
+                    """
+                    SELECT n.id, n.variant_tier, n.difficulty,
+                           substr(n.question, 1, 140) AS question_preview,
+                           n.is_correct, n.result,
+                           (SELECT e.rating FROM practice_review_events e
+                            WHERE e.entry_id = n.id
+                            ORDER BY e.reviewed_at DESC, e.rowid DESC LIMIT 1) AS last_rating
+                    FROM notebook_entries n
+                    LEFT JOIN sessions s ON s.id = n.session_id
+                    WHERE n.parent_entry_id = ?
+                      AND (n.session_id IS NULL OR s.deleted_at IS NULL)
+                    ORDER BY n.created_at ASC, n.id ASC
+                    """,
+                    (entry_id,),
+                ).fetchall()
+                for vrow in variant_rows:
+                    v_last = str(vrow["last_rating"] or "")
+                    v_mastered = v_last in {"good", "easy"} or (
+                        bool(vrow["is_correct"]) and str(vrow["result"] or "") == "correct"
+                    )
+                    if not v_mastered:
+                        unmastered_variants.append(
+                            {
+                                "id": int(vrow["id"]),
+                                "variant_tier": str(vrow["variant_tier"] or ""),
+                                "difficulty": str(vrow["difficulty"] or ""),
+                                "question_preview": " ".join(
+                                    str(vrow["question_preview"] or "").split()
+                                ),
+                            }
+                        )
+
             outcome = {
                 **next_state,
                 "entry_id": entry_id,
                 "is_mistake": mistake,
                 "correct": correct,
+                "verdict": verdict or ("self_report" if self_report else ""),
                 "rating": rating,
                 "self_report": self_report,
+                "hints_used": clean_hints,
                 "mastered": rating in {"good", "easy"},
+                "unmastered_variants": unmastered_variants,
             }
             conn.execute(
-                "INSERT INTO practice_review_events VALUES(?, ?, ?, ?, ?, ?)",
-                (request_id, entry_id, rating, answer, now, json.dumps(outcome)),
+                """
+                INSERT INTO practice_review_events(
+                    request_id, entry_id, rating, answer, reviewed_at, outcome_json,
+                    hints_used, verdict, ai_judgment, answer_images_json, error_causes_json
+                ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    request_id,
+                    entry_id,
+                    rating,
+                    answer,
+                    now,
+                    json.dumps(outcome),
+                    clean_hints,
+                    verdict or ("self_report" if self_report else ""),
+                    clean_judgment,
+                    json.dumps(clean_images, ensure_ascii=False),
+                    json.dumps(normalized_causes),
+                ),
             )
         return outcome
 

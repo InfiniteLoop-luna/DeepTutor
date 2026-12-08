@@ -194,6 +194,15 @@ export default function BankToolbar({
             {t("Selected source")} <X size={13} />
           </button>
         )}
+        {filters.familyRootId && (
+          <button
+            type="button"
+            onClick={() => onFiltersChange({ ...filters, familyRootId: undefined })}
+            className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300"
+          >
+            {t("Question family #{{id}}", { id: filters.familyRootId })} <X size={13} />
+          </button>
+        )}
       </div>
 
       <details className="text-xs text-muted-foreground">

@@ -18,6 +18,7 @@ import {
   updateNotebookEntry,
   type NotebookCategory,
   type NotebookEntry,
+  type NotebookEntryPatch,
   type QuestionBankStats,
   type QuestionBankMaterial,
   type AssessmentSource,
@@ -54,6 +55,7 @@ export interface ReviewFilters {
   questionType?: string;
   difficulty?: string;
   errorCause?: ErrorCause | "";
+  familyRootId?: number;
   pdfSourceId?: string;
   reviewStatus?: "wrong" | "unresolved" | "bookmarked" | "";
 }
@@ -87,6 +89,7 @@ export function buildQuestionBankFilter(
     question_type: filters.questionType || undefined,
     difficulty: filters.difficulty || undefined,
     error_cause: filters.errorCause || undefined,
+    ...(filters.familyRootId ? { family_root_id: filters.familyRootId } : {}),
     pdf_source_id: filters.pdfSourceId || undefined,
     search: search || undefined,
     sort,
@@ -132,6 +135,8 @@ export interface QuestionBankController {
   assignTextbookSection: (entryId: number, sectionId: string) => Promise<boolean>;
   /** Replace a mis-transcribed stem; the answer and review history stay on the row. */
   updateStem: (entryId: number, question: string) => Promise<boolean>;
+  /** Update any combination of question content, answer key, explanation or diagnosis fields. */
+  updateEntryFields: (entryId: number, updates: NotebookEntryPatch) => Promise<boolean>;
   removeEntry: (entry: NotebookEntry) => Promise<boolean>;
   fileEntries: (ids: number[], categoryId: number) => Promise<boolean>;
   unfileEntries: (ids: number[], categoryId: number) => Promise<boolean>;
@@ -366,15 +371,18 @@ export function useQuestionBank(
     [refresh, withPending],
   );
 
-  const updateStem = useCallback(
-    async (entryId: number, question: string) =>
+  const updateEntryFields = useCallback(
+    async (entryId: number, updates: NotebookEntryPatch) =>
       withPending([entryId], async () => {
-        await updateNotebookEntry(entryId, { question });
-        // The server trims the text and may turn imported page excerpts into
-        // reference figures, so re-read the row instead of patching it locally.
+        await updateNotebookEntry(entryId, updates);
         await refresh();
       }),
     [refresh, withPending],
+  );
+
+  const updateStem = useCallback(
+    async (entryId: number, question: string) => updateEntryFields(entryId, { question }),
+    [updateEntryFields],
   );
 
   const toggleResolved = useCallback(
@@ -520,6 +528,7 @@ export function useQuestionBank(
       toggleResolved,
       assignTextbookSection,
       updateStem,
+      updateEntryFields,
       removeEntry,
       fileEntries,
       unfileEntries,
@@ -556,6 +565,7 @@ export function useQuestionBank(
       toggleResolved,
       assignTextbookSection,
       updateStem,
+      updateEntryFields,
       removeEntry,
       fileEntries,
       unfileEntries,

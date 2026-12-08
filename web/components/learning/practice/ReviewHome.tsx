@@ -7,6 +7,7 @@ import { ArrowRight, Check, ChevronDown, FileUp, Loader2, Library } from 'lucide
 import {
   getPracticeQueue,
   getPracticeSummary,
+  type PracticeQueueFilter,
   type PracticeRef,
   type PracticeSummary,
 } from '@/lib/practice-api'
@@ -15,6 +16,7 @@ import { useCreateRequest } from '../create-request'
 import { PracticeSession } from './PracticeSession'
 import { QuestionBankImportWorkspace } from './QuestionBankImportWorkspace'
 import { PracticeInsights } from './PracticeInsights'
+import { TodayReviewFilters } from './TodayReviewFilters'
 import { practiceRoute } from '@/lib/learning-routes'
 
 export function ReviewHome() {
@@ -26,6 +28,7 @@ export function ReviewHome() {
   const [starting, setStarting] = useState(false)
   const [importing, setImporting] = useState(false)
   const [notice, setNotice] = useState('')
+  const [queueFilter, setQueueFilter] = useState<PracticeQueueFilter>({ priority: 'overdue' })
   const sequence = useRef(0)
   useCreateRequest(() => setImporting(true))
   const refresh = useCallback(async () => {
@@ -54,7 +57,7 @@ export function ReviewHome() {
     if (starting) return
     setStarting(true)
     try {
-      const rows = await getPracticeQueue()
+      const rows = await getPracticeQueue(queueFilter)
       if (rows.length)
         setSession(
           rows.map(row => ({
@@ -154,6 +157,13 @@ export function ReviewHome() {
                     'Mastered questions leave this round and return when your next review is due.'
                   )}
                 </p>
+                <TodayReviewFilters
+                  value={queueFilter}
+                  stubbornDue={summary?.stubborn_due ?? 0}
+                  onChange={setQueueFilter}
+                  onStart={() => void start()}
+                  starting={starting}
+                />
               </div>
               <button
                 type="button"

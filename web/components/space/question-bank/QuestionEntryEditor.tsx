@@ -1,0 +1,537 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { ChevronDown, Pencil, Plus, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import MarkdownRenderer from "@/components/common/MarkdownRenderer";
+import Modal from "@/components/common/Modal";
+import Button from "@/components/ui/Button";
+import {
+  ERROR_CAUSE_LABELS,
+  type ErrorCause,
+  type NotebookEntry,
+  type NotebookEntryPatch,
+} from "@/lib/notebook-api";
+import { editedPdfMarkdown, practiceMarkdown } from "@/lib/practice-content";
+import { optionIsAnswer } from "@/lib/question-bank-answers";
+
+/** Matches the backend cap on ``EntryUpdateRequest.question``. */
+const MAX_STEM_LENGTH = 20000;
+const OPTION_KEYS = "ABCDEFGHIJ".split("");
+
+type CanonicalType =
+  | "single_choice"
+  | "multi_choice"
+  | "true_false"
+  | "fill_blank"
+  | "short_answer";
+
+const field =
+  "w-full rounded-lg border border-border bg-background px-2.5 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 disabled:opacity-70";
+
+function normalizeEditableType(raw: string | undefined, hasOpts: boolean): CanonicalType {
+  const cleaned = (raw ?? "").trim().toLowerCase();
+  if (cleaned === "single_choice" || cleaned === "multiple_choice" || cleaned === "mcq" || cleaned === "choice") {
+    return "single_choice";
+  }
+  if (cleaned === "multi_choice" || cleaned === "multiple_select") {
+    return "multi_choice";
+  }
+  if (cleaned === "true_false" || cleaned === "concept") {
+    return "true_false";
+  }
+  if (cleaned === "fill_blank" || cleaned === "fill_in_blank") {
+    return "fill_blank";
+  }
+  if (cleaned === "short_answer" || cleaned === "short" || cleaned === "open" || cleaned === "written" || cleaned === "free_response" || cleaned === "essay") {
+    return "short_answer";
+  }
+  return hasOpts ? "single_choice" : "short_answer";
+}
+
+function isChoiceType(kind: CanonicalType): boolean {
+  return kind === "single_choice" || kind === "multi_choice";
+}
+
+function cleanOptionsMap(raw: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const key = k.trim().toUpperCase();
+    const val = v.trim();
+    if (key && val) out[key] = val;
+  }
+  return out;
+}
+
+function sameOptions(a: Record<string, string>, b: Record<string, string>): boolean {
+  const ca = cleanOptionsMap(a);
+  const cb = cleanOptionsMap(b);
+  const ka = Object.keys(ca).sort();
+  const kb = Object.keys(cb).sort();
+  if (ka.length !== kb.length) return false;
+  return ka.every((k, i) => k === kb[i] && ca[k] === cb[k]);
+}
+
+function sameCauses(a: readonly ErrorCause[], b: readonly ErrorCause[]): boolean {
+  const sa = [...new Set(a)].sort();
+  const sb = [...new Set(b)].sort();
+  return sa.length === sb.length && sa.every((v, i) => v === sb[i]);
+}
+
+/**
+ * Edit a bank entry in place (stem, question type, options, reference answer,
+ * explanation, difficulty, and mistake diagnosis/error causes).
+ *
+ * Emits a minimal delta PATCH containing only the modified fields so existing
+ * review schedules and untouched metadata stay completely undisturbed.
+ */
+export default function QuestionEntryEditor({
+  question,
+  entry,
+  onClose,
+  onSave,
+  onSavePatch,
+}: {
+  question: string;
+  entry?: NotebookEntry;
+  onClose: () => void;
+  onSave?: (question: string) => Promise<boolean>;
+  onSavePatch?: (updates: NotebookEntryPatch) => Promise<boolean>;
+}) {
+  const { t } = useTranslation();
+
+  const initialOptions = useMemo(() => entry?.options ?? {}, [entry?.options]);
+  const initialHasOpts = Object.keys(initialOptions).length > 0;
+  const initialType = useMemo(
+    () => normalizeEditableType(entry?.question_type, initialHasOpts),
+    [entry?.question_type, initialHasOpts],
+  );
+  const initialDifficulty = (entry?.difficulty ?? "").trim().toLowerCase();
+  const initialAnswer = entry?.correct_answer ?? "";
+  const initialExplanation = entry?.explanation ?? "";
+  const initialJudgment = entry?.ai_judgment ?? "";
+  const initialCauses = useMemo(() => entry?.error_causes ?? [], [entry?.error_causes]);
+
+  const [draft, setDraft] = useState(question);
+  const [questionType, setQuestionType] = useState<CanonicalType>(initialType);
+  const [typeTouched, setTypeTouched] = useState(false);
+  const [difficulty, setDifficulty] = useState(initialDifficulty);
+  const [options, setOptions] = useState<Record<string, string>>(() =>
+    Object.keys(initialOptions).length > 0 ? { ...initialOptions } : { A: "", B: "" },
+  );
+  const [optionsTouched, setOptionsTouched] = useState(false);
+  const [correctAnswer, setCorrectAnswer] = useState(initialAnswer);
+  const [explanation, setExplanation] = useState(initialExplanation);
+  const [aiJudgment, setAiJudgment] = useState(initialJudgment);
+  const [errorCauses, setErrorCauses] = useState<ErrorCause[]>(initialCauses);
+  const [regradeCurrent, setRegradeCurrent] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const trimmed = draft.trim();
+  const empty = trimmed.length === 0;
+  const choiceActive = isChoiceType(questionType);
+  const filledOptions = cleanOptionsMap(options);
+  const invalidChoiceOptions =
+    Boolean(entry && onSavePatch) &&
+    (typeTouched || optionsTouched) &&
+    choiceActive &&
+    Object.keys(filledOptions).length < 2;
+
+  const answerOrOptionsChanged = Boolean(
+    entry &&
+      onSavePatch &&
+      (correctAnswer.trim() !== initialAnswer.trim() ||
+        (optionsTouched && !sameOptions(options, initialOptions)) ||
+        (typeTouched && questionType !== initialType)),
+  );
+  const canOfferRegrade = Boolean(answerOrOptionsChanged && entry?.user_answer?.trim());
+
+  const patch = useMemo<NotebookEntryPatch>(() => {
+    const delta: NotebookEntryPatch = {};
+    if (trimmed !== question.trim()) {
+      delta.question = editedPdfMarkdown(trimmed);
+    }
+    if (!entry || !onSavePatch) {
+      return delta;
+    }
+    if (typeTouched && questionType !== initialType) {
+      delta.question_type = questionType;
+    }
+    if (optionsTouched || (typeTouched && choiceActive !== isChoiceType(initialType))) {
+      const nextOpts = choiceActive ? filledOptions : {};
+      if (!sameOptions(nextOpts, initialOptions)) {
+        delta.options = nextOpts;
+      }
+    }
+    if (correctAnswer.trim() !== initialAnswer.trim()) {
+      delta.correct_answer = correctAnswer.trim();
+    }
+    if (explanation.trim() !== initialExplanation.trim()) {
+      delta.explanation = editedPdfMarkdown(explanation.trim());
+    }
+    if (difficulty !== initialDifficulty) {
+      delta.difficulty = difficulty;
+    }
+    if (aiJudgment.trim() !== initialJudgment.trim()) {
+      delta.ai_judgment = aiJudgment.trim();
+    }
+    if (!sameCauses(errorCauses, initialCauses)) {
+      delta.error_causes = errorCauses;
+    }
+    if (canOfferRegrade && regradeCurrent && Object.keys(delta).length > 0) {
+      delta.regrade_current = true;
+    }
+    return delta;
+  }, [
+    trimmed,
+    question,
+    entry,
+    onSavePatch,
+    typeTouched,
+    questionType,
+    initialType,
+    optionsTouched,
+    choiceActive,
+    filledOptions,
+    initialOptions,
+    correctAnswer,
+    initialAnswer,
+    explanation,
+    initialExplanation,
+    difficulty,
+    initialDifficulty,
+    aiJudgment,
+    initialJudgment,
+    errorCauses,
+    initialCauses,
+    canOfferRegrade,
+    regradeCurrent,
+  ]);
+
+  const changed = Object.keys(patch).length > 0;
+  const canSave = !saving && changed && !empty && !invalidChoiceOptions;
+  const nextOptionKey = OPTION_KEYS.find(k => !Object.prototype.hasOwnProperty.call(options, k));
+
+  const save = async () => {
+    if (!canSave) return;
+    setSaving(true);
+    try {
+      let ok = false;
+      if (onSavePatch) {
+        ok = await onSavePatch(patch);
+      } else if (onSave && patch.question !== undefined) {
+        ok = await onSave(patch.question);
+      }
+      if (ok) onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const fullMode = Boolean(entry && onSavePatch);
+  const startDetailsOpen = Boolean(
+    fullMode &&
+      (isChoiceType(initialType) ||
+        initialAnswer.trim() ||
+        initialExplanation.trim() ||
+        initialCauses.length > 0),
+  );
+
+  return (
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={t("Edit question stem")}
+      titleIcon={<Pencil className="h-[18px] w-[18px]" />}
+      width="xl"
+      closeOnBackdrop={!saving}
+      closeOnEscape={!saving}
+      showCloseButton={!saving}
+      footer={
+        <div className="flex items-center justify-end gap-2">
+          <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>
+            {t("Cancel")}
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => void save()}
+            disabled={!canSave}
+            loading={saving}
+          >
+            {t("Save changes")}
+          </Button>
+        </div>
+      }
+    >
+      <div className="max-h-[75vh] space-y-4 overflow-y-auto px-5 py-5">
+        <p className="text-[12px] leading-relaxed text-[var(--muted-foreground)]">
+          {t("Your original answer, diagnosis and review history stay unchanged.")}
+        </p>
+
+        <label className="block space-y-1 text-xs font-medium">
+          <span>{t("Question")}</span>
+          <textarea
+            data-autofocus
+            value={draft}
+            rows={6}
+            maxLength={MAX_STEM_LENGTH}
+            onChange={event => setDraft(event.target.value)}
+            aria-invalid={empty || undefined}
+            aria-describedby={empty ? "question-stem-error" : undefined}
+            className={field}
+          />
+        </label>
+        {empty && (
+          <p id="question-stem-error" role="alert" className="text-xs text-destructive">
+            {t("Question stem cannot be empty.")}
+          </p>
+        )}
+
+        {fullMode && (
+          <details
+            open={startDetailsOpen}
+            className="group rounded-xl border border-[var(--border)] bg-[var(--muted)]/15"
+          >
+            <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-medium text-[var(--foreground)]">
+              <span>{t("Answer key, options, explanation & mistake tags")}</span>
+              <ChevronDown className="h-4 w-4 text-[var(--muted-foreground)] transition-transform group-open:rotate-180" />
+            </summary>
+
+            <div className="space-y-3.5 border-t border-[var(--border)] p-3.5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block space-y-1 text-xs font-medium">
+                  <span>{t("Question type")}</span>
+                  <select
+                    value={questionType}
+                    onChange={event => {
+                      setQuestionType(event.target.value as CanonicalType);
+                      setTypeTouched(true);
+                    }}
+                    className={field}
+                  >
+                    <option value="single_choice">{t("Single Choice")}</option>
+                    <option value="multi_choice">{t("Multiple Select")}</option>
+                    <option value="true_false">{t("True or False")}</option>
+                    <option value="fill_blank">{t("Fill in the Blank")}</option>
+                    <option value="short_answer">{t("Short Answer")}</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1 text-xs font-medium">
+                  <span>{t("Difficulty")}</span>
+                  <select
+                    value={difficulty}
+                    onChange={event => setDifficulty(event.target.value)}
+                    className={field}
+                  >
+                    <option value="">{t("Unspecified")}</option>
+                    <option value="easy">{t("Easy")}</option>
+                    <option value="medium">{t("Medium")}</option>
+                    <option value="hard">{t("Hard")}</option>
+                  </select>
+                </label>
+              </div>
+
+              {choiceActive && (
+                <div className="space-y-2">
+                  <span className="block text-xs font-medium">{t("Options")}</span>
+                  {Object.entries(options)
+                    .sort(([a], [b]) => a.localeCompare(b))
+                    .map(([key, value]) => (
+                      <div key={key} className="flex items-center gap-2">
+                        <span className="w-5 shrink-0 text-center text-xs font-semibold text-[var(--muted-foreground)]">
+                          {key}.
+                        </span>
+                        <input
+                          aria-label={t("Option {{key}}", { key })}
+                          maxLength={MAX_STEM_LENGTH}
+                          value={value}
+                          onChange={event => {
+                            setOptions(prev => ({ ...prev, [key]: event.target.value }));
+                            setOptionsTouched(true);
+                          }}
+                          className={field}
+                        />
+                        <button
+                          type="button"
+                          aria-label={t("Remove option {{key}}", { key })}
+                          disabled={Object.keys(options).length <= 2}
+                          onClick={() => {
+                            setOptions(prev => {
+                              const next = { ...prev };
+                              delete next[key];
+                              return next;
+                            });
+                            setOptionsTouched(true);
+                          }}
+                          className="shrink-0 rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] disabled:opacity-40"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  {invalidChoiceOptions && (
+                    <p role="alert" className="text-xs text-destructive">
+                      {t("Choice questions need at least two non-empty options.")}
+                    </p>
+                  )}
+                  {nextOptionKey && Object.keys(options).length < 10 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOptions(prev => ({ ...prev, [nextOptionKey]: "" }));
+                        setOptionsTouched(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[var(--primary)] hover:bg-[var(--primary)]/10"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {t("Add option")}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <label className="block space-y-1 text-xs font-medium">
+                <span>{t("Reference Answer")}</span>
+                <textarea
+                  rows={2}
+                  maxLength={MAX_STEM_LENGTH}
+                  value={correctAnswer}
+                  onChange={event => setCorrectAnswer(event.target.value)}
+                  placeholder={
+                    choiceActive
+                      ? t("Enter option letter(s), e.g. B or A,C")
+                      : questionType === "true_false"
+                        ? t("Enter true or false")
+                        : t("Reference answer (supports LaTeX $...$)")
+                  }
+                  className={field}
+                />
+              </label>
+
+              {canOfferRegrade && (
+                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-amber-300/60 bg-amber-50/40 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200">
+                  <input
+                    type="checkbox"
+                    checked={regradeCurrent}
+                    onChange={event => setRegradeCurrent(event.target.checked)}
+                    className="accent-[var(--primary)]"
+                  />
+                  <span>
+                    {t("Re-grade my saved answer against the updated reference answer")}
+                  </span>
+                </label>
+              )}
+
+              <label className="block space-y-1 text-xs font-medium">
+                <span>{t("Explanation")}</span>
+                <textarea
+                  rows={4}
+                  maxLength={MAX_STEM_LENGTH}
+                  value={explanation}
+                  onChange={event => setExplanation(event.target.value)}
+                  placeholder={t("Worked solution or key takeaways…")}
+                  className={field}
+                />
+              </label>
+
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium">{t("Error cause")}</span>
+                <div role="group" aria-label={t("Error cause")} className="flex flex-wrap gap-1.5">
+                  {(Object.entries(ERROR_CAUSE_LABELS) as [ErrorCause, string][]).map(
+                    ([cause, labelText]) => {
+                      const active = errorCauses.includes(cause);
+                      return (
+                        <button
+                          key={cause}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            setErrorCauses(prev =>
+                              active ? prev.filter(item => item !== cause) : [...prev, cause],
+                            )
+                          }
+                          className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                            active
+                              ? "border-amber-600 bg-amber-500/15 font-medium text-amber-900 dark:text-amber-200"
+                              : "border-[var(--border)] bg-background text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                          }`}
+                        >
+                          {t(labelText)}
+                        </button>
+                      );
+                    },
+                  )}
+                </div>
+              </div>
+
+              <label className="block space-y-1 text-xs font-medium">
+                <span>{t("Mistake diagnosis")}</span>
+                <textarea
+                  rows={2}
+                  maxLength={MAX_STEM_LENGTH}
+                  value={aiJudgment}
+                  onChange={event => setAiJudgment(event.target.value)}
+                  placeholder={t("Optional diagnosis note for this mistake…")}
+                  className={field}
+                />
+              </label>
+            </div>
+          </details>
+        )}
+
+        <div>
+          <p className="mb-1 text-xs font-medium text-[var(--muted-foreground)]">
+            {t("Preview")}
+          </p>
+          <div className="min-h-[4rem] space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--muted)]/20 px-3 py-2.5">
+            {empty ? (
+              <p className="text-xs italic text-[var(--muted-foreground)]">—</p>
+            ) : (
+              <MarkdownRenderer
+                learningTextSize={16}
+                content={practiceMarkdown(editedPdfMarkdown(draft))}
+                variant="prose"
+                className="text-[14px] leading-relaxed [overflow-wrap:anywhere]"
+                allowHtml={false}
+                enableMath
+              />
+            )}
+            {fullMode && choiceActive && Object.keys(filledOptions).length > 0 && (
+              <div className="space-y-1 pt-1">
+                {Object.entries(filledOptions)
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .map(([key, text]) => {
+                    const right = optionIsAnswer(key, text, correctAnswer);
+                    return (
+                      <div
+                        key={key}
+                        className={`flex items-start gap-2 rounded-lg border px-2.5 py-1 text-xs ${
+                          right
+                            ? "border-green-200 bg-green-50/70 dark:border-green-900 dark:bg-green-950/25"
+                            : "border-transparent bg-background/70"
+                        }`}
+                      >
+                        <span className="font-semibold">{key}.</span>
+                        <div className="min-w-0 flex-1">
+                          <MarkdownRenderer
+                            learningTextSize={16}
+                            content={practiceMarkdown(text)}
+                            variant="compact"
+                            className="text-xs [&_p]:my-0"
+                            allowHtml={false}
+                            enableMath
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}

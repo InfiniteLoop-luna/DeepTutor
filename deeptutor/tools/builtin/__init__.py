@@ -1645,17 +1645,22 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
         return ToolDefinition(
             name="question_bank",
             description=(
-                "Read, organise, and record the learner's question bank — the "
-                "graded quiz questions saved under Learning Space → Question "
-                "Bank. This is where wrong answers and quiz history live; it is "
-                "NOT the notebook (`write_note`). Use it whenever the learner "
-                "asks to review, group, file, or tidy their questions or "
-                "mistakes, or when they own up to a mistake worth keeping. "
+                "Read, diagnose, organise, record, and generate practice variants in "
+                "the learner's question bank — the graded quiz questions saved under "
+                "Learning Space → Question Bank. This is where wrong answers and quiz "
+                "history live; it is NOT the notebook (`write_note`). Use it whenever "
+                "the learner asks to review, diagnose weaknesses, group, file, tidy, "
+                "or practice variants of their questions/mistakes, or when they own "
+                "up to a mistake worth keeping. "
                 "action='overview' for counts + existing categories; "
+                "action='diagnose' for weak textbook sections, error-cause breakdown, "
+                "stubborn mistakes, and due counts; "
                 "action='list' to see entries (each prefixed with its id); "
                 "action='record' to save one wrong question from this "
                 "conversation into the bank the learner reviews (add "
                 "`category` to file it in the same call); "
+                "action='generate_variants' to create same-skill variant questions for "
+                "an `entry_id` (set `save_to_bank=true` to file them under the mother question); "
                 "action='organize' to file entry_ids into a category by name "
                 "(the category is created if it does not exist); "
                 "action='unfile' to remove them; "
@@ -1666,8 +1671,8 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
                     name="action",
                     type="string",
                     description=(
-                        "'overview' (counts + categories, needs nothing else), "
-                        "'list', 'record', 'organize', 'unfile', or 'bookmark'."
+                        "'overview' (counts + categories), 'diagnose' (weaknesses + due + error causes), "
+                        "'list', 'record', 'generate_variants', 'organize', 'unfile', or 'bookmark'."
                     ),
                     enum=list(QB_ACTIONS),
                 ),
@@ -1803,6 +1808,31 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
                     description="For action='list'. Max entries to return (default 20, max 100).",
                     required=False,
                 ),
+                ToolParameter(
+                    name="entry_id",
+                    type="integer",
+                    description="For action='generate_variants'. The mother question id from `list` or `diagnose`.",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="count",
+                    type="integer",
+                    description="For action='generate_variants'. Number of tiered variants to generate (1–5, default 3).",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="save_to_bank",
+                    type="boolean",
+                    description="For action='generate_variants'. When true, saves generated variants into the bank linked to the mother question.",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="language",
+                    type="string",
+                    enum=["zh", "en"],
+                    description="For action='generate_variants'. Output language ('zh' or 'en').",
+                    required=False,
+                ),
             ],
         )
 
@@ -1816,7 +1846,11 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
             filter_mode=str(kwargs.get("filter") or "all"),
             category=str(kwargs.get("category") or ""),
             search=str(kwargs.get("search") or ""),
+            entry_id=kwargs.get("entry_id"),
             entry_ids=kwargs.get("entry_ids"),
+            count=int(kwargs.get("count") or 3),
+            save_to_bank=bool(kwargs.get("save_to_bank", False)),
+            language=str(kwargs.get("language") or "zh"),
             question=str(kwargs.get("question") or ""),
             user_answer=str(kwargs.get("user_answer") or ""),
             correct_answer=str(kwargs.get("correct_answer") or ""),

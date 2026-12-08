@@ -47,7 +47,16 @@ from deeptutor.core.context import Attachment
 
 logger = logging.getLogger(__name__)
 
-ACTIONS = ("overview", "list", "organize", "unfile", "bookmark", "record")
+ACTIONS = (
+    "overview",
+    "list",
+    "organize",
+    "unfile",
+    "bookmark",
+    "record",
+    "diagnose",
+    "generate_variants",
+)
 
 FILTERS = ("all", "wrong", "bookmarked", "uncategorized")
 
@@ -528,15 +537,279 @@ async def _save_turn_images(
     return records
 
 
+def _section_titles_map() -> dict[str, str]:
+    try:
+        from deeptutor.services.practice.curriculum import (
+            get_question_bank_catalog,
+            iter_textbook_sections,
+        )
+
+        mapping: dict[str, str] = {}
+        for subject in get_question_bank_catalog().subjects:
+            for section in iter_textbook_sections(subject.volumes):
+                mapping[section.id] = f"{subject.title} · {section.number} {section.title}"
+        return mapping
+    except Exception:
+        return {}
+
+
+def _diagnose_sync(db_path: Path) -> dict[str, Any]:
+    from deeptutor.services.practice.storage import PracticeStore
+
+    practice = PracticeStore(db_path)
+    overview = practice.overview("UTC")
+    section_titles = _section_titles_map()
+    with practice.connect() as conn:
+        section_rows = conn.execute(
+            """
+            SELECT n.textbook_section_id AS section_id,
+                   COUNT(*) AS total,
+                   SUM(CASE WHEN COALESCE(r.is_mistake, 0) = 1 OR (n.is_correct = 0 AND COALESCE(n.result, '') NOT IN ('', 'ungraded', 'voided')) THEN 1 ELSE 0 END) AS mistakes,
+                   SUM(CASE WHEN n.is_correct = 0 AND n.resolved = 0 AND COALESCE(n.result, '') NOT IN ('', 'ungraded', 'voided') THEN 1 ELSE 0 END) AS unresolved
+            FROM notebook_entries n
+            LEFT JOIN sessions s ON s.id = n.session_id
+            LEFT JOIN practice_review_state r ON r.entry_id = n.id
+            WHERE (n.session_id IS NULL OR s.deleted_at IS NULL)
+              AND COALESCE(n.textbook_section_id, '') != ''
+            GROUP BY n.textbook_section_id
+            HAVING mistakes > 0
+            ORDER BY unresolved DESC, mistakes DESC, total DESC
+            LIMIT 5
+            """
+        ).fetchall()
+
+        cause_rows = conn.execute(
+            """
+            SELECT j.value AS cause, COUNT(*) AS cnt
+            FROM notebook_entries n
+            LEFT JOIN sessions s ON s.id = n.session_id
+            JOIN json_each(n.error_causes_json) j
+            WHERE (n.session_id IS NULL OR s.deleted_at IS NULL)
+            GROUP BY j.value
+            ORDER BY cnt DESC
+            """
+        ).fetchall()
+
+        stubborn_rows = conn.execute(
+            """
+            SELECT n.id, substr(n.question, 1, 160) AS question,
+                   COALESCE(n.textbook_section_id, '') AS section_id,
+                   COALESCE(r.lapses, 0) AS lapses,
+                   COALESCE(r.review_count, 0) AS review_count,
+                   n.attempt_count
+            FROM notebook_entries n
+            LEFT JOIN sessions s ON s.id = n.session_id
+            LEFT JOIN practice_review_state r ON r.entry_id = n.id
+            WHERE (n.session_id IS NULL OR s.deleted_at IS NULL)
+              AND (COALESCE(r.lapses, 0) >= 2 OR (n.resolved = 0 AND n.attempt_count >= 2 AND n.is_correct = 0))
+            ORDER BY COALESCE(r.lapses, 0) DESC, n.attempt_count DESC, n.updated_at DESC
+            LIMIT 5
+            """
+        ).fetchall()
+
+    weak_sections = [
+        {
+            "section_id": str(row["section_id"]),
+            "title": section_titles.get(str(row["section_id"]), str(row["section_id"])),
+            "total": int(row["total"] or 0),
+            "mistakes": int(row["mistakes"] or 0),
+            "unresolved": int(row["unresolved"] or 0),
+        }
+        for row in section_rows
+    ]
+    error_causes = [
+        {"cause": str(row["cause"]), "count": int(row["cnt"] or 0)} for row in cause_rows
+    ]
+    stubborn = [
+        {
+            "id": int(row["id"]),
+            "question_preview": _truncate(str(row["question"] or ""), MAX_QUESTION_PREVIEW),
+            "section_id": str(row["section_id"] or ""),
+            "lapses": int(row["lapses"] or 0),
+            "attempt_count": int(row["attempt_count"] or 1),
+        }
+        for row in stubborn_rows
+    ]
+    return {
+        "practice": overview,
+        "weak_sections": weak_sections,
+        "error_causes": error_causes,
+        "stubborn_mistakes": stubborn,
+    }
+
+
+async def _diagnose(store: Any) -> QuestionBankOutcome:
+    stats = await store.question_bank_stats()
+    if not stats.get("total"):
+        return QuestionBankOutcome(
+            ok=True,
+            action="diagnose",
+            text="The question bank is empty — no diagnostic weaknesses or due reviews yet.",
+            summary={
+                "stats": stats,
+                "weak_sections": [],
+                "error_causes": [],
+                "stubborn_mistakes": [],
+            },
+        )
+    report = await asyncio.to_thread(_diagnose_sync, store.db_path)
+    prac = report["practice"]
+    lines = [
+        f"Question bank diagnosis: {stats['total']} total questions, "
+        f"{stats['wrong']} wrong ({stats['unresolved']} unresolved), "
+        f"{prac['due']} due today ({prac['overdue']} overdue, {prac.get('stubborn_due', 0)} stubborn due)."
+    ]
+    if report["weak_sections"]:
+        lines.append("\nTop weak textbook sections:")
+        for sec in report["weak_sections"]:
+            lines.append(
+                f"- {sec['title']} [{sec['section_id']}]: "
+                f"{sec['unresolved']} unresolved / {sec['mistakes']} mistakes (of {sec['total']})"
+            )
+    else:
+        lines.append("\nTop weak textbook sections: (no textbook sections assigned to mistakes yet)")
+
+    if report["error_causes"]:
+        causes_str = ", ".join(f"{c['cause']} ({c['count']})" for c in report["error_causes"])
+        lines.append(f"\nError-cause breakdown: {causes_str}")
+    else:
+        lines.append("\nError-cause breakdown: (no structured error causes recorded yet)")
+
+    if report["stubborn_mistakes"]:
+        lines.append("\nStubborn mistakes (high lapses / repeated errors):")
+        for item in report["stubborn_mistakes"]:
+            sec_tag = f" [{item['section_id']}]" if item["section_id"] else ""
+            lines.append(
+                f"- [{item['id']}]{sec_tag} (lapses={item['lapses']}, attempts={item['attempt_count']}) "
+                f"{item['question_preview']}"
+            )
+    summary = {
+        "stats": stats,
+        **report,
+    }
+    return QuestionBankOutcome(
+        ok=True,
+        action="diagnose",
+        text="\n".join(lines),
+        summary=summary,
+    )
+
+
+async def _generate_variants(
+    store: Any,
+    *,
+    entry_id: Any,
+    entry_ids: Any,
+    count: int,
+    language: str,
+    save_to_bank: bool,
+    category: str,
+) -> QuestionBankOutcome:
+    from deeptutor.services.practice.variants import (
+        MAX_VARIANTS,
+        QuestionVariantStore,
+        VariantsInvalid,
+        VariantsNeedsText,
+        generate_variants,
+        save_variants,
+    )
+
+    candidate_raw = entry_id
+    if candidate_raw is None and entry_ids is not None:
+        coerced, _ = _coerce_ids(entry_ids)
+        candidate_raw = coerced[0] if coerced else None
+    coerced_single, _ = _coerce_ids(candidate_raw)
+    if not coerced_single:
+        return QuestionBankOutcome(
+            ok=False,
+            action="generate_variants",
+            error="`entry_id` is required — pass a numeric question id from `list` or `diagnose`.",
+        )
+    target_id = coerced_single[0]
+    entry = await store.get_notebook_entry(target_id)
+    if entry is None:
+        return QuestionBankOutcome(
+            ok=False,
+            action="generate_variants",
+            error=f"Question [{target_id}] was not found in the question bank.",
+        )
+
+    clamped_count = max(1, min(int(count or 3), MAX_VARIANTS))
+    lang = "en" if str(language or "").strip().lower() == "en" else "zh"
+    plan_store = QuestionVariantStore(store.db_path)
+    cached_plan = await asyncio.to_thread(plan_store.get, entry)
+    try:
+        generated = await generate_variants(
+            entry,
+            clamped_count,
+            lang,
+            cached_plan=cached_plan,
+        )
+    except VariantsNeedsText:
+        return QuestionBankOutcome(
+            ok=False,
+            action="generate_variants",
+            error=f"Question [{target_id}] has no readable stem text to generate variants from.",
+        )
+    except VariantsInvalid as exc:
+        return QuestionBankOutcome(
+            ok=False,
+            action="generate_variants",
+            error=f"Could not generate valid variants for [{target_id}]: {exc}",
+        )
+
+    persisted = await asyncio.to_thread(plan_store.save, entry, generated)
+    variants = persisted["variants"]
+    saved_ids: list[int] = []
+    if save_to_bank and variants:
+        saved_res = await save_variants(store, entry, variants)
+        saved_ids = list(saved_res.get("ids") or [])
+        cat_name = (category or "").strip()[:MAX_CATEGORY_NAME]
+        if cat_name and saved_ids:
+            cat_row, _ = await _resolve_or_create_category(store, cat_name)
+            await store.link_entries_to_category(saved_ids, int(cat_row["id"]), link=True)
+
+    lines = [f"Generated {len(variants)} variant(s) for mother question [{target_id}]:"]
+    if persisted.get("summary"):
+        lines.append(f"Mother summary: {_truncate(persisted['summary'], 260)}")
+    for idx, var in enumerate(variants):
+        prefix_id = f" -> saved as [{saved_ids[idx]}]" if idx < len(saved_ids) else ""
+        tier_label = var.get("variation") or f"Variant {idx + 1}"
+        lines.append(
+            f"\n{idx + 1}. ({tier_label} | {var.get('difficulty') or 'medium'}){prefix_id}\n"
+            f"   Q: {_truncate(var.get('question', ''), 240)}\n"
+            f"   Answer: {_truncate(var.get('correct_answer', ''), 80)}"
+        )
+    if saved_ids:
+        lines.append(
+            f"\nSaved {len(saved_ids)} variant(s) into the Question Bank linked under mother [{target_id}]."
+        )
+    return QuestionBankOutcome(
+        ok=True,
+        action="generate_variants",
+        text="\n".join(lines),
+        summary={
+            "mother_entry_id": target_id,
+            "count": len(variants),
+            "saved_to_bank": bool(saved_ids),
+            "saved_ids": saved_ids,
+        },
+    )
+
+
 async def run_question_bank(
     *,
     action: str = "overview",
     filter_mode: str = "all",
     category: str = "",
     search: str = "",
+    entry_id: Any = None,
     entry_ids: Any = None,
     bookmarked: bool = True,
     limit: int = DEFAULT_LIST_LIMIT,
+    count: int = 3,
+    save_to_bank: bool = False,
+    language: str = "zh",
     question: str = "",
     user_answer: str = "",
     correct_answer: str = "",
@@ -566,6 +839,18 @@ async def run_question_bank(
         resolved = await _resolve_store(store)
         if verb == "overview":
             return await _overview(resolved)
+        if verb == "diagnose":
+            return await _diagnose(resolved)
+        if verb == "generate_variants":
+            return await _generate_variants(
+                resolved,
+                entry_id=entry_id,
+                entry_ids=entry_ids,
+                count=count,
+                language=language,
+                save_to_bank=save_to_bank,
+                category=category,
+            )
         if verb == "list":
             return await _list(
                 resolved,
