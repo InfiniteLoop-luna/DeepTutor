@@ -29,6 +29,7 @@ from deeptutor.services.rag.source_pages import (
     render_source_page,
     resolve_source,
 )
+from deeptutor.utils.legacy_math_glyphs import repair_legacy_math_glyphs
 
 SCHEMA = 1
 PREPARATION_VERSION = 2
@@ -122,6 +123,9 @@ def _enrich_pages(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 if not 0 <= ref.page_index < len(pdf):
                     raise SourcePageError("The retrieved physical page is unavailable.")
                 native = pdf[ref.page_index].get_text(sort=True).strip()
+            # Print-master textbooks may decode their italic math letters as
+            # rare CJK ideographs; repair before this page text reaches a model.
+            native = repair_legacy_math_glyphs(native)
         except SourcePageError as exc:
             raise LessonUnavailable(str(exc)) from exc
         except (RuntimeError, ValueError) as exc:

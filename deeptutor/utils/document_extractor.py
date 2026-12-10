@@ -43,6 +43,7 @@ from deeptutor.utils.document_images import (
     render_docx_text,
 )
 from deeptutor.utils.file_types import FileTypeRouter
+from deeptutor.utils.legacy_math_glyphs import repair_legacy_math_glyphs
 
 logger = logging.getLogger(__name__)
 
@@ -284,6 +285,9 @@ def extract_text_from_bytes(
 
     if not text.strip():
         raise EmptyDocumentError(f"{filename}: no extractable text", filename=filename)
+    # Some print-master textbook PDFs encode italic math letters as rare CJK
+    # ideographs (``狔＝犳（狓）`` for ``y=f(x)``); see legacy_math_glyphs.
+    text = repair_legacy_math_glyphs(text)
     return _truncate(text, max_chars) if max_chars is not None else text
 
 

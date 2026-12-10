@@ -13,6 +13,12 @@ from urllib.parse import quote, urlencode
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from deeptutor.utils.legacy_math_glyphs import (
+    MIN_LEGACY_GLYPHS,
+    count_legacy_math_glyphs,
+    translate_legacy_math_glyphs,
+)
+
 SOURCE_SCHEMA_VERSION = 1
 CATALOG_FILENAME = "source_pages.json"
 # MinerU content_list mixes body text with page chrome. These are the layout
@@ -177,7 +183,11 @@ def build_pdf_documents(path: Path, parsed: Any, kb_dir: Path) -> list[Any]:
             grouped.setdefault(index, []).append(text)
         elif text:
             unlocated.append(text)
-    documents = []
+    # Collect first: the text-only engine emits no blocks, so most pages fall
+    # back to native extraction below. Whether the file carries the legacy CJK
+    # math-glyph encoding is a property of the PDF, not of one page, so the
+    # evidence is counted across pages before any page text is rewritten.
+    pages: list[tuple[int, str, dict[str, Any]]] = []
     with pymupdf.open(path) as pdf:
         if pdf.needs_pass:
             raise SourcePageError("Password protected PDFs cannot supply teaching evidence.")
@@ -209,15 +219,22 @@ def build_pdf_documents(path: Path, parsed: Any, kb_dir: Path) -> list[Any]:
                 if page.get_images() or page.get_drawings()
                 else "unknown",
             }
-            documents.append(
-                Document(
-                    id_=f"pdf-{digest}-{index}",
-                    text=text or f"[Unsearchable PDF page {index + 1}]",
-                    metadata=metadata,
-                    excluded_embed_metadata_keys=list(metadata),
-                    excluded_llm_metadata_keys=["file_path"],
-                )
+            pages.append((index, text, metadata))
+    legacy_glyphs = sum(count_legacy_math_glyphs(text) for _index, text, _meta in pages)
+    repair_pages = legacy_glyphs >= MIN_LEGACY_GLYPHS
+    documents = []
+    for index, text, metadata in pages:
+        if repair_pages:
+            text = translate_legacy_math_glyphs(text)
+        documents.append(
+            Document(
+                id_=f"pdf-{digest}-{index}",
+                text=text or f"[Unsearchable PDF page {index + 1}]",
+                metadata=metadata,
+                excluded_embed_metadata_keys=list(metadata),
+                excluded_llm_metadata_keys=["file_path"],
             )
+        )
     for index in grouped:
         if index >= len(documents):
             unlocated.extend(grouped[index])

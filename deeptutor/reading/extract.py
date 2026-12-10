@@ -45,6 +45,11 @@ from deeptutor.utils.document_images import (
     find_markers,
     reading_image_budget,
 )
+from deeptutor.utils.legacy_math_glyphs import (
+    MIN_LEGACY_GLYPHS,
+    count_legacy_math_glyphs,
+    translate_legacy_math_glyphs,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -186,6 +191,11 @@ def _extract_pdf(source: Path) -> Extraction:
             if doc.is_encrypted and not doc.authenticate(""):
                 raise ReadingError(f"{source.name} is encrypted and cannot be read")
             units = tuple((page.get_text() or "") for page in doc)
+            # Print-master textbooks can decode italic math letters as rare CJK
+            # ideographs. The evidence is per document, so decide once across
+            # all pages and then rewrite every page's unit text.
+            if sum(count_legacy_math_glyphs(unit) for unit in units) >= MIN_LEGACY_GLYPHS:
+                units = tuple(translate_legacy_math_glyphs(unit) for unit in units)
             outline = _pdf_outline(doc, page_count=len(units))
             title = str((doc.metadata or {}).get("title") or "").strip()
     except ReadingError:

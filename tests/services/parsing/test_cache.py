@@ -112,3 +112,30 @@ def test_load_ir_handles_nested_auto_dir(tmp_path: Path) -> None:
     (auto / "exam.md").write_text("# nested", encoding="utf-8")
     markdown, _blocks, _assets = cache.load_ir(workdir)
     assert markdown == "# nested"
+
+
+def test_load_ir_repairs_legacy_cjk_math_glyphs(tmp_path: Path) -> None:
+    workdir = tmp_path / "wd"
+    workdir.mkdir()
+    (workdir / "doc.md").write_text(
+        "函数狔＝犳（狓）的零点．函数狔＝犳（狓）的零点就是方程犳（狓）＝０的实数解．",
+        encoding="utf-8",
+    )
+    (workdir / "doc_content_list.json").write_text(
+        json.dumps([{"type": "text", "text": "犪狓２＋犫狓＋犮"}]),
+        encoding="utf-8",
+    )
+
+    markdown, blocks, _assets = cache.load_ir(workdir)
+    assert "函数y＝f（x）的零点" in markdown
+    assert blocks == [{"type": "text", "text": "ax2＋bx＋c"}]
+
+
+def test_load_ir_leaves_ordinary_markdown_alone(tmp_path: Path) -> None:
+    workdir = tmp_path / "wd"
+    workdir.mkdir()
+    original = "物体的形状与状态：牛顿、爱因斯坦、独立性、特别之处。"
+    (workdir / "doc.md").write_text(original, encoding="utf-8")
+
+    markdown, _blocks, _assets = cache.load_ir(workdir)
+    assert markdown == original

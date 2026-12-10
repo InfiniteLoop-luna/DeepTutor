@@ -27,6 +27,12 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from deeptutor.services.file_io import atomic_write_json
+from deeptutor.utils.legacy_math_glyphs import (
+    MIN_LEGACY_GLYPHS,
+    count_legacy_math_glyphs,
+    has_legacy_math_glyphs,
+    translate_legacy_math_glyphs,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -159,6 +165,49 @@ def _absolutize_img_paths(blocks: list[dict], content_dir: Path) -> list[dict]:
     return blocks
 
 
+def _iter_strings(value: Any):
+    """Yield every string inside a content-list structure."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            yield from _iter_strings(item)
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _iter_strings(item)
+
+
+def _translate_strings(value: Any) -> Any:
+    """Rewrite every string inside a content-list structure."""
+    if isinstance(value, str):
+        return translate_legacy_math_glyphs(value)
+    if isinstance(value, list):
+        return [_translate_strings(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _translate_strings(item) for key, item in value.items()}
+    return value
+
+
+def _carries_legacy_math_glyphs(markdown: str, blocks: Optional[list[dict]]) -> bool:
+    """Whether a parsed document came from the legacy CJK math-glyph encoding.
+
+    The font substitution is a property of the *document*, so the decision is
+    made once: the markdown body usually carries the evidence, and engines that
+    emit only a content list are probed across their blocks. Repairing every
+    string afterwards is then safe even when a single block is short.
+    """
+    if has_legacy_math_glyphs(markdown):
+        return True
+    if not blocks:
+        return False
+    hits = 0
+    for text in _iter_strings(blocks):
+        hits += count_legacy_math_glyphs(text)
+        if hits >= MIN_LEGACY_GLYPHS:
+            return True
+    return False
+
+
 def load_ir(workdir: Path) -> tuple[str, Optional[list[dict]], Optional[Path]]:
     """Load ``(markdown, blocks, asset_dir)`` from a parsed/cached dir.
 
@@ -182,6 +231,13 @@ def load_ir(workdir: Path) -> tuple[str, Optional[list[dict]], Optional[Path]]:
                 blocks = _absolutize_img_paths(loaded, content_dir)
         except Exception as exc:
             logger.warning("Failed to read content_list %s: %s", json_files[0], exc)
+
+    if _carries_legacy_math_glyphs(markdown, blocks):
+        # Cached artifacts keep their original bytes; every consumer reads
+        # through this loader, so repair here repairs indexing, question
+        # extraction and previews at once.
+        markdown = translate_legacy_math_glyphs(markdown)
+        blocks = _translate_strings(blocks) if blocks else blocks
 
     images_dir = content_dir / "images"
     asset_dir = images_dir if images_dir.is_dir() else None
