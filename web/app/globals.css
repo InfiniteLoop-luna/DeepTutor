@@ -337,6 +337,20 @@
     font: inherit;
   }
 
+  /* A native select's popup is painted by the platform, and each row takes its
+     colours from the option itself — ancestors are not inherited into it. Left
+     unset, the row names no surface, so Chromium composites the control's own
+     background over the popup body: our glass palette's --card is 6% white, so
+     that landed on a white popup while the inherited option text stayed white,
+     and every option in the question-bank filters vanished. Naming an opaque
+     pair once, here, keeps native dropdowns readable in all four palettes
+     without per-call-site classes. */
+  option,
+  optgroup {
+    background-color: var(--background);
+    color: var(--foreground);
+  }
+
   summary::-webkit-details-marker {
     display: none;
   }
