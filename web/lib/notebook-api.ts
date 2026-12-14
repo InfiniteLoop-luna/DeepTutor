@@ -294,6 +294,7 @@ export interface NotebookEntry {
   categories?: NotebookCategory[];
   practice?: {
     is_mistake: boolean | number;
+    requires_transfer?: boolean;
     due_at: number;
     review_count: number;
     last_answer: string | null;
@@ -432,6 +433,7 @@ export interface NotebookEntryFilter {
   pdf_source_id?: string;
   resolved?: boolean;
   score_trend?: ScoreTrend;
+  similar_to?: number;
   search?: string;
   sort?: "recent" | "oldest";
   limit?: number;
@@ -446,6 +448,8 @@ export async function listNotebookEntries(
   if (filter.error_cause) params.set("error_cause", filter.error_cause);
   if (filter.family_root_id !== undefined)
     params.set("family_root_id", String(filter.family_root_id));
+  if (filter.similar_to !== undefined)
+    params.set("similar_to", String(filter.similar_to));
   if (filter.category_id !== undefined)
     params.set("category_id", String(filter.category_id));
   if (filter.uncategorized) params.set("uncategorized", "true");

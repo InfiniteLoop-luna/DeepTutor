@@ -53,11 +53,11 @@ export function ReviewHome() {
       window.removeEventListener('focus', refresh)
     }
   }, [refresh])
-  const start = async () => {
+  const start = async (limit = queueFilter.limit) => {
     if (starting) return
     setStarting(true)
     try {
-      const rows = await getPracticeQueue(queueFilter)
+      const rows = await getPracticeQueue({ ...queueFilter, limit })
       if (rows.length)
         setSession(
           rows.map(row => ({
@@ -159,9 +159,13 @@ export function ReviewHome() {
                 </p>
                 <TodayReviewFilters
                   value={queueFilter}
-                  stubbornDue={summary?.stubborn_due ?? 0}
+                  summary={summary}
                   onChange={setQueueFilter}
-                  onStart={() => void start()}
+                  onStart={start}
+                  onPlanChange={async () => {
+                    setRevision(value => value + 1)
+                    await refresh()
+                  }}
                   starting={starting}
                 />
               </div>

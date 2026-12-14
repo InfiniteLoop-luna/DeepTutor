@@ -9,15 +9,21 @@ import { QuestionBankImportWorkspace } from "./QuestionBankImportWorkspace";
 import { PracticeSets } from "@/components/space/question-bank/PracticeSets";
 import SpaceSectionHeader from "@/components/space/SpaceSectionHeader";
 import { practiceRoute, questionBankRoute } from "@/lib/learning-routes";
+import { randomUuid } from "@/lib/random-uuid";
+import { activeWorkspaceId, workspaceIdOf } from "@/lib/workspace-scope";
 import {
   getPracticeQueue,
   getPracticeSummary,
+  openPracticePaper,
+  startPracticeExam,
   type PracticeQueueFilter,
   type PracticeSummary,
 } from "@/lib/practice-api";
 import { LearningErrorState, LearningShell } from "../LearningShell";
 import { ReviewHome } from "./ReviewHome";
 import { PracticeSession } from "./PracticeSession";
+import { ExamSession } from "./ExamSession";
+import { OpenedPracticePapers, PracticePaperView } from "./PracticePaperView";
 import { PracticeInsights } from "./PracticeInsights";
 import { TodayReviewFilters } from "./TodayReviewFilters";
 import { LocalExerciseBank, LocalExerciseWorkspace } from "./LocalExerciseBank";
@@ -37,6 +43,16 @@ const VIEW_LABELS: Record<CollectionView, string> = {
 /** Shared collections and imports; both surfaces can start a manual practice session. */
 export function PracticePage({ mode = "practice" }: { mode?: "practice" | "library" }) {
   const search = useSearchParams();
+  const examId = search.get("exam");
+  if (mode === "practice" && examId) {
+    const workspaceId = workspaceIdOf(search) ?? activeWorkspaceId();
+    return <ExamSession key={JSON.stringify([workspaceId, examId])} id={examId} workspaceId={workspaceId} />;
+  }
+  const paperId = search.get("paper");
+  if (mode === "practice" && paperId) {
+    const workspaceId = workspaceIdOf(search) ?? activeWorkspaceId();
+    return <PracticePaperView key={JSON.stringify([workspaceId, paperId])} id={paperId} workspaceId={workspaceId} />;
+  }
   if (mode === "practice" && !search.has("question")) {
     return search.get("view") === "local" ? <LocalExerciseWorkspace /> : <ReviewHome />;
   }
@@ -55,6 +71,8 @@ function PracticeCollectionPage({
   const pageRoute = libraryOnly ? questionBankRoute : practiceRoute;
   const router = useRouter();
   const search = useSearchParams();
+  const workspaceId = workspaceIdOf(search) ?? activeWorkspaceId();
+  const paperRequest = useRef<{ key: string; id: string } | null>(null);
   const views = libraryOnly ? LIBRARY_VIEWS : PRACTICE_VIEWS;
   const tab = views.find(view => view === search.get("view")) ?? "bank";
   const pdfSourceId = tab === "bank" ? (search.get("pdf_source") ?? undefined) : undefined;
@@ -104,13 +122,28 @@ function PracticeCollectionPage({
     setRevision(value => value + 1);
     void refresh();
   }
-  async function startReview() {
+  async function openPaper(setId: string, version: number, minutes?: number) {
+    // Reuse the key if the server created the snapshot but the response was lost.
+    const key = JSON.stringify([workspaceId, setId, version, minutes]);
+    if (paperRequest.current?.key !== key)
+      paperRequest.current = { key, id: randomUuid() };
+    const paper = minutes === undefined
+      ? await openPracticePaper(setId, version, paperRequest.current.id, workspaceId)
+      : await startPracticeExam(setId, version, paperRequest.current.id, minutes, workspaceId);
+    const params = new URLSearchParams({
+      [minutes === undefined ? "paper" : "exam"]: paper.id,
+      dt_workspace: workspaceId,
+    });
+    router.push(practiceRoute(params, workspaceId));
+    paperRequest.current = null;
+  }
+  async function startReview(limit = queueFilter.limit) {
     if (pending.current) return;
     pending.current = true;
     setStarting(true);
     setNotice("");
     try {
-      const queue = await getPracticeQueue(queueFilter);
+      const queue = await getPracticeQueue({ ...queueFilter, limit });
       if (queue.length) setSession(queue.map(item => item.entry.id));
       else {
         setNotice(t("You are caught up. Come back when your next reviews are due."));
@@ -130,6 +163,8 @@ function PracticeCollectionPage({
     else next.delete("pdf_source");
     next.delete("create");
     next.delete("question");
+    next.delete("action");
+    next.delete("set");
     setImportOpen(false);
     router.replace(pageRoute(next), { scroll: false });
   }
@@ -244,9 +279,13 @@ function PracticeCollectionPage({
               </div>
               <TodayReviewFilters
                 value={queueFilter}
-                stubbornDue={summary?.stubborn_due ?? 0}
+                summary={summary}
                 onChange={setQueueFilter}
-                onStart={() => void startReview()}
+                onStart={startReview}
+                onPlanChange={async () => {
+                  setRevision(value => value + 1);
+                  await refresh();
+                }}
                 starting={starting}
               />
               <p className="mt-4 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
@@ -300,7 +339,23 @@ function PracticeCollectionPage({
                 onBrowseSource={id => switchTab("bank", id)}
               />
             ) : tab === "sets" ? (
-              <PracticeSets onStart={setSession} />
+              <>
+                <PracticeSets
+                  key={workspaceId}
+                  onStart={setSession}
+                  onOpenPaper={openPaper}
+                  onStartExam={openPaper}
+                  focusId={search.get("set")}
+                  requestedAction={search.get("action")}
+                  onActionHandled={() => {
+                    const next = new URLSearchParams(search.toString());
+                    next.delete("action");
+                    router.replace(pageRoute(next), { scroll: false });
+                  }}
+                />
+                <OpenedPracticePapers key={`exam-${workspaceId}`} workspaceId={workspaceId} exams />
+                <OpenedPracticePapers key={workspaceId} workspaceId={workspaceId} />
+              </>
             ) : (
               <QuestionBankSection
                 key={`${tab}:${revision}:${pdfSourceId ?? ""}`}

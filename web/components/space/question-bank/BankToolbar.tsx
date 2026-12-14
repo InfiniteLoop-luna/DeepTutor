@@ -70,6 +70,34 @@ export default function BankToolbar({
 }: BankToolbarProps) {
   const { t } = useTranslation();
 
+  if (filters.familyRootId) {
+    return (
+      <Tooltip label={t("Back")}>
+        <button
+          type="button"
+          onClick={() => onFiltersChange({ ...filters, familyRootId: undefined })}
+          className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300"
+        >
+          {t("Question family #{{id}}", { id: filters.familyRootId })} <X size={13} />
+        </button>
+      </Tooltip>
+    );
+  }
+
+  if (filters.similarToId) {
+    return (
+      <Tooltip label={t("Back")}>
+        <button
+          type="button"
+          onClick={() => onFiltersChange({ ...filters, similarToId: undefined })}
+          className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-primary"
+        >
+          {t("Similar to #{{id}}", { id: filters.similarToId })} <X size={13} />
+        </button>
+      </Tooltip>
+    );
+  }
+
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center gap-2">
@@ -192,15 +220,6 @@ export default function BankToolbar({
             className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-primary"
           >
             {t("Selected source")} <X size={13} />
-          </button>
-        )}
-        {filters.familyRootId && (
-          <button
-            type="button"
-            onClick={() => onFiltersChange({ ...filters, familyRootId: undefined })}
-            className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300"
-          >
-            {t("Question family #{{id}}", { id: filters.familyRootId })} <X size={13} />
           </button>
         )}
       </div>

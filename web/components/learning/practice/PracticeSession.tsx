@@ -73,6 +73,7 @@ export function PracticeSession({
   const [index, setIndex] = useState(0)
   const [saved, setSaved] = useState(0)
   const [saving, setSaving] = useState(false)
+  const [transferNotice, setTransferNotice] = useState('')
   const [nextDue, setNextDue] = useState<number | null>(null)
   const dueDates = useRef(new Map<string, number>())
   const complete = index >= queue.length
@@ -99,6 +100,11 @@ export function PracticeSession({
         aria-label={t('Practice progress')}
         className="mb-6 h-1.5 w-full accent-primary"
       />
+      {transferNotice && (
+        <p role="status" className="mb-4 rounded-xl border border-border bg-muted/40 p-3 text-sm">
+          {transferNotice}
+        </p>
+      )}
       {complete ? (
         <div className="rounded-2xl border border-border bg-card px-6 py-12 text-center">
           <CheckCircle2 className="mx-auto mb-4 text-emerald-600" size={32} />
@@ -131,19 +137,18 @@ export function PracticeSession({
           key={`${index}:${queue[index].content_workspace_id}:${queue[index].id}`}
           id={queue[index].id}
           workspaceId={queue[index].content_workspace_id}
-          existingQueueIds={queue.map(item => item.id)}
+          existingQueueIds={queue
+            .filter(item => item.content_workspace_id === queue[index].content_workspace_id)
+            .map(item => item.id)}
           onBusy={setSaving}
+          onTransfer={setTransferNotice}
           onAppendVariant={variantId => {
-            setQueue(current => {
-              if (current.some((item, pos) => pos > index && item.id === variantId)) {
-                return current
-              }
-              setTotal(prev => prev + 1)
-              return [
-                ...current,
-                { id: variantId, content_workspace_id: queue[index].content_workspace_id },
-              ]
-            })
+            const workspace = queue[index].content_workspace_id
+            if (queue.some((item, pos) =>
+              pos > index && item.id === variantId && item.content_workspace_id === workspace
+            )) return
+            setTotal(prev => prev + 1)
+            setQueue(current => [...current, { id: variantId, content_workspace_id: workspace }])
           }}
           onSaved={(due, rating) => {
             if (rating === 'again') {
@@ -161,6 +166,7 @@ export function PracticeSession({
             setIndex(value => value + 1)
           }}
           onSkip={() => {
+            setTransferNotice('')
             setSkipped(value => value + 1)
             setIndex(value => value + 1)
           }}
@@ -174,6 +180,7 @@ function PracticeTurn({
   id,
   workspaceId,
   existingQueueIds,
+  onTransfer,
   onSaved,
   onAppendVariant,
   onSkip,
@@ -182,6 +189,7 @@ function PracticeTurn({
   id: number
   workspaceId?: string
   existingQueueIds: number[]
+  onTransfer: (message: string) => void
   onSaved: (due: number | null, rating: PracticeRating) => void
   onAppendVariant: (variantId: number) => void
   onSkip: () => void
@@ -210,6 +218,7 @@ function PracticeTurn({
     due: number | null
     rating: PracticeRating
     variant: UnmasteredVariantCandidate
+    required?: boolean
   } | null>(null)
 
   const [busy, setBusy] = useState(false)
@@ -417,6 +426,28 @@ function PracticeTurn({
     }
     try {
       const result = await savePracticeReview(id, submission.current, workspaceId)
+      onTransfer('')
+      if (result.transfer === 'pending' && result.verification_variant) {
+        setTransferCandidate({
+          due: result.due_at,
+          rating: result.rating,
+          variant: result.verification_variant,
+          required: true,
+        })
+        return
+      }
+      if (result.transfer) {
+        const message = {
+          passed: t('Variant passed. The original question is now resolved.'),
+          failed: t('Variant check incomplete. The original question still needs review.'),
+          retry_parent: t('First solve the original question without hints and rate it Mastered or Easy.'),
+          no_variant: t('No linked variant yet. Create one in the question bank to finish verification.'),
+          pending: t('Variant check required'),
+        }
+        onTransfer(message[result.transfer])
+        onSaved(result.due_at, result.rating)
+        return
+      }
       const candidates = (result.unmastered_variants ?? []).filter(
         item => !existingQueueIds.includes(item.id)
       )
@@ -469,7 +500,7 @@ function PracticeTurn({
   const cappedAtHard = hintsUsed > 0 || verdict === 'partial'
 
   if (transferCandidate) {
-    const { variant, due, rating } = transferCandidate
+    const { variant, due, rating, required } = transferCandidate
     return (
       <div className="rounded-2xl border border-indigo-300/60 bg-card p-6 sm:p-8 dark:border-indigo-900/60">
         <div className="flex items-start gap-3">
@@ -478,12 +509,12 @@ function PracticeTurn({
           </div>
           <div className="min-w-0 flex-1">
             <h3 className="text-base font-semibold">
-              {t('Verify transfer with a linked variant?')}
+              {required ? t('Variant check required') : t('Verify transfer with a linked variant?')}
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              {t(
-                'You solved the mother question. Add 1 unmastered variant to the end of this session to confirm real transfer.'
-              )}
+              {required
+                ? t('Solve a linked variant without hints and rate it Mastered or Easy to resolve the original question.')
+                : t('You solved the mother question. Add 1 unmastered variant to the end of this session to confirm real transfer.')}
             </p>
             <div className="mt-3 rounded-xl border border-border bg-muted/30 p-3 text-xs">
               <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 font-medium text-indigo-700 dark:text-indigo-300">

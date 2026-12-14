@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Flame, Loader2, SlidersHorizontal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { ReviewPlanPanel } from './ReviewPlanPanel'
 import {
   ERROR_CAUSE_LABELS,
   getTextbookCatalog,
@@ -11,33 +12,36 @@ import {
   type NotebookCategory,
   type TextbookCatalog,
 } from '@/lib/notebook-api'
-import { getPracticeQueue, type PracticePriority, type PracticeQueueFilter } from '@/lib/practice-api'
+import { getPracticeQueueCount, type PracticePriority, type PracticeQueueCount, type PracticeQueueFilter, type PracticeSummary } from '@/lib/practice-api'
 
 const SELECT =
   'h-8 max-w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground outline-none focus:border-primary'
 
-const PREVIEW_LIMIT = 100
-
 export function TodayReviewFilters({
   value,
-  stubbornDue = 0,
+  summary,
   onChange,
   onStart,
+  onPlanChange,
   starting = false,
 }: {
   value: PracticeQueueFilter
-  stubbornDue?: number
+  summary?: PracticeSummary | null
   onChange: (next: PracticeQueueFilter) => void
   /** Start a review round using the current filter (one-click practice). */
-  onStart?: () => void
+  onStart?: (roundCount: number) => void
+  onPlanChange?: () => Promise<void>
   starting?: boolean
 }) {
   const { t } = useTranslation()
   const [categories, setCategories] = useState<NotebookCategory[]>([])
   const [catalog, setCatalog] = useState<TextbookCatalog | null>(null)
   const [expanded, setExpanded] = useState(false)
-  const [matched, setMatched] = useState<number | null>(null)
-  const [previewing, setPreviewing] = useState(false)
+  const [response, setResponse] = useState<{
+    key: string
+    summary?: PracticeSummary | null
+    count: PracticeQueueCount | null
+  } | null>(null)
 
   useEffect(() => {
     let active = true
@@ -53,37 +57,29 @@ export function TodayReviewFilters({
     }
   }, [])
 
-  const scopeKey = JSON.stringify([
-    value.category_id ?? null,
-    value.textbook_section_id ?? '',
-    value.error_cause ?? '',
-    value.priority ?? 'overdue',
-  ])
-
+  const { category_id, textbook_section_id, error_cause, difficulty, limit } = value
+  const key = JSON.stringify([category_id, textbook_section_id, error_cause, difficulty, limit])
+  const previewing = response?.key !== key || response.summary !== summary
+  const preview = previewing ? null : response.count
   useEffect(() => {
     let active = true
-    setPreviewing(true)
     const timer = setTimeout(() => {
-      void getPracticeQueue({ ...value, limit: PREVIEW_LIMIT })
-        .then(rows => {
-          if (active) setMatched(rows.length)
+      void getPracticeQueueCount({ category_id, textbook_section_id, error_cause, difficulty, limit })
+        .then(count => {
+          if (active) setResponse({ key, summary, count })
         })
         .catch(() => {
-          if (active) setMatched(null)
-        })
-        .finally(() => {
-          if (active) setPreviewing(false)
+          if (active) setResponse({ key, summary, count: null })
         })
     }, 180)
     return () => {
       active = false
       clearTimeout(timer)
     }
-    // ``scopeKey`` captures every filter input; ``value`` object identity changes per render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey])
+  }, [key, category_id, textbook_section_id, error_cause, difficulty, limit, summary])
 
   const priority: PracticePriority = value.priority ?? 'overdue'
+  const stubbornDue = summary?.stubborn_due ?? 0
   const hasScopeFilter = Boolean(
     value.category_id !== undefined || value.textbook_section_id || value.error_cause
   )
@@ -98,7 +94,7 @@ export function TodayReviewFilters({
         for (const ch of vol.chapters) {
           chapterOptions.push({
             id: ch.id,
-            label: `${vol.title} · ${ch.number} ${ch.title}`,
+            label: `${t(sub.title)} · ${vol.title} · ${ch.number} ${ch.title}`,
           })
         }
       }
@@ -167,20 +163,20 @@ export function TodayReviewFilters({
               <Loader2 size={12} className="animate-spin" />
               {t('Checking matching questions…')}
             </>
-          ) : matched === null ? (
+          ) : preview === null ? (
             t('Unable to preview this focus')
           ) : (
-            t('{{count}} matching questions', { count: matched })
+            t('Matching questions: {{total}}', { total: preview.total })
           )}
         </span>
-        {onStart && matched !== null && matched > 0 && (
+        {onStart && preview && preview.round_count > 0 && (
           <button
             type="button"
             disabled={starting || previewing}
-            onClick={onStart}
+            onClick={() => onStart(preview.round_count)}
             className="rounded-lg bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
           >
-            {starting ? t('Starting…') : t('Practice {{count}} matching', { count: matched })}
+            {starting ? t('Starting…') : t('Practice this round ({{count}})', { count: preview.round_count })}
           </button>
         )}
       </div>
@@ -259,6 +255,15 @@ export function TodayReviewFilters({
             </button>
           )}
         </div>
+      )}
+      {summary?.plan && onPlanChange && (
+        <ReviewPlanPanel
+          plan={summary.plan}
+          remainingNew={summary.remaining_new}
+          remainingSprint={summary.sprint_remaining}
+          chapters={chapterOptions}
+          onRefresh={onPlanChange}
+        />
       )}
     </div>
   )

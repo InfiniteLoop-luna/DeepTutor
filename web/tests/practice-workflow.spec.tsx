@@ -98,6 +98,47 @@ it("hides reference answers, waits for the server, and only counts saved reviews
   );
 });
 
+async function answerIndependently() {
+  fireEvent.click(await screen.findByRole("radio", { name: "B Atlantic" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check and reveal answer" }));
+  const rate = await screen.findByRole("button", { name: "Mastered · Next question" });
+  await act(async () => { fireEvent.click(rate); });
+}
+
+it.each([[8], [8, 9]].map(ids => ({ ids })))(
+  "offers a required variant exactly once in queue $ids and confirms resolution", async ({ ids }) => {
+    const result = { due_at: 200000, is_mistake: true, correct: true, rating: "good" as const };
+    vi.mocked(api.savePracticeReview).mockResolvedValueOnce({
+      ...result, transfer: "pending", unmastered_variants: [],
+      verification_variant: { id: 9, question_preview: "Linked variant", difficulty: "", variant_tier: "" },
+    }).mockResolvedValueOnce({ ...result, transfer: "passed" });
+    render(<PracticeSession ids={ids} onClose={vi.fn()} />);
+    await answerIndependently();
+    expect(await screen.findByRole("heading", { name: "Variant check required" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Add variant to this round" }));
+    expect(screen.getByRole("progressbar")).toHaveAttribute("max", "2");
+    await answerIndependently();
+    expect(await screen.findByText("Practice complete")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("The original question is now resolved.");
+    expect(vi.mocked(api.savePracticeReview).mock.calls.map(call => call[0])).toEqual([8, 9]);
+  },
+);
+
+it.each([
+  ["no_variant", "No linked variant yet."],
+  ["failed", "The original question still needs review."],
+  ["retry_parent", "First solve the original question without hints"],
+] as const)("explains incomplete verification for %s", async (transfer, notice) => {
+  vi.mocked(api.savePracticeReview).mockResolvedValueOnce({
+    due_at: 200000, is_mistake: true, correct: null, rating: "good", transfer,
+  });
+  render(<PracticeSession ids={[8]} onClose={vi.fn()} />);
+  await answerIndependently();
+  expect(await screen.findByText("Practice complete")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent(notice);
+  expect(api.savePracticeReview).toHaveBeenCalledTimes(1);
+});
+
 it("reveals the original photo, handwriting and diagnosis only after the learner answers", async () => {
   const question = await api.getPracticeQuestion(8);
   const id = "a".repeat(32);

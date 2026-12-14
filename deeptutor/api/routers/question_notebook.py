@@ -452,6 +452,7 @@ async def list_entries(
     mistakes_only: bool = Query(default=False),
     error_cause: ErrorCause | Literal[""] = Query(default=""),
     family_root_id: int | None = Query(default=None, ge=1),
+    similar_to: int | None = Query(default=None, ge=1),
     uncategorized: bool = Query(
         default=False,
         description="Only entries filed under no category — the triage inbox. "
@@ -491,6 +492,7 @@ async def list_entries(
         mistakes_only=mistakes_only,
         error_cause=error_cause,
         family_root_id=family_root_id,
+        similar_to=similar_to,
         uncategorized=uncategorized,
         bookmarked=bookmarked,
         is_correct=is_correct,
@@ -568,6 +570,7 @@ async def get_entry(entry_id: int) -> NotebookEntryItem:
 async def update_entry(entry_id: int, payload: EntryUpdateRequest):
     from deeptutor.services.practice.answers import evaluate_answer
     from deeptutor.services.practice.importing import TYPES, normalize_question
+    from deeptutor.services.practice.transfer import TransferRequired
 
     store = get_sqlite_session_store()
     regrade_requested = bool(payload.regrade_current)
@@ -707,7 +710,14 @@ async def update_entry(entry_id: int, payload: EntryUpdateRequest):
 
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
-    updated = await store.update_notebook_entry(entry_id, updates)
+    try:
+        updated = await store.update_notebook_entry(entry_id, updates)
+    except TransferRequired as exc:
+        if payload.resolved is True or not regrade_requested:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        # Regrading fixes the source answer but cannot bypass the transfer check.
+        updates.pop("resolved", None)
+        updated = await store.update_notebook_entry(entry_id, updates)
     if not updated:
         raise HTTPException(status_code=404, detail="Entry not found")
     return {"updated": True, "id": entry_id}

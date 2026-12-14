@@ -554,6 +554,7 @@ RESERVED_ARGUMENT_NAMES = frozenset(
         "_solve_session_id",
         "_subagent",
         "_teaching_delivery",
+        "_timezone",
         "_tool_loader",
         "_tutoring_path_id",
         "_turn_id",

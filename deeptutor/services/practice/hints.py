@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -64,12 +65,23 @@ def _ensure_hint_table(conn: sqlite3.Connection) -> None:
     conn.executescript(_HINT_TABLE_SQL)
 
 
-class PracticeHintStore(PracticeStore):
-    """Persist two-step Socratic hints keyed by entry ID and stem/options digest."""
+def _hint_digest(entry: dict[str, Any], mother_context: dict[str, str] | None) -> str:
+    payload = json.dumps([question_variant_digest(entry), mother_context or {}], sort_keys=True)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
-    def get(self, entry: dict[str, Any], language: str = "zh") -> dict[str, Any] | None:
+
+class PracticeHintStore(PracticeStore):
+    """Match hints to the entry, language and mother analysis used to write them."""
+
+    def get(
+        self,
+        entry: dict[str, Any],
+        language: str = "zh",
+        *,
+        mother_context: dict[str, str] | None = None,
+    ) -> dict[str, Any] | None:
         entry_id = int(entry["id"])
-        digest = question_variant_digest(entry)
+        digest = _hint_digest(entry, mother_context)
         lang = "en" if language == "en" else "zh"
         with self.connect() as conn:
             _ensure_hint_table(conn)
@@ -102,9 +114,10 @@ class PracticeHintStore(PracticeStore):
         hint_1: str,
         hint_2: str,
         language: str = "zh",
+        mother_context: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         entry_id = int(entry["id"])
-        digest = question_variant_digest(entry)
+        digest = _hint_digest(entry, mother_context)
         lang = "en" if language == "en" else "zh"
         clean_1 = hint_1.strip()[:1200]
         clean_2 = hint_2.strip()[:1500]
@@ -159,8 +172,15 @@ async def generate_question_hints(
     """Return cached hints or generate and persist a fresh two-step hint pair."""
     lang: Literal["zh", "en"] = "en" if language == "en" else "zh"
     hint_store = PracticeHintStore(db_path) if db_path is not None else None
+    mother_context: dict[str, str] = {}
     if hint_store is not None:
-        cached = hint_store.get(entry, lang)
+        saved_plan = QuestionVariantStore(db_path).get(entry)
+        if saved_plan:
+            if saved_plan.get("core_method"):
+                mother_context["core_method"] = saved_plan["core_method"][:800]
+            if saved_plan.get("analysis"):
+                mother_context["mother_analysis"] = saved_plan["analysis"][:1200]
+        cached = hint_store.get(entry, lang, mother_context=mother_context)
         if cached is not None:
             return cached
 
@@ -175,14 +195,8 @@ async def generate_question_hints(
         "correct_answer": str(entry.get("correct_answer") or "")[:1000],
         "explanation": str(entry.get("explanation") or "")[:2500],
         "language": lang,
+        **mother_context,
     }
-    if db_path is not None:
-        saved_plan = QuestionVariantStore(db_path).get(entry)
-        if saved_plan:
-            if saved_plan.get("core_method"):
-                payload["core_method"] = saved_plan["core_method"][:800]
-            if saved_plan.get("analysis"):
-                payload["mother_analysis"] = saved_plan["analysis"][:1200]
 
     system_prompt = _HINT_PROMPT_EN if lang == "en" else _HINT_PROMPT_ZH
     prompt_text = json.dumps(payload, ensure_ascii=False)
@@ -217,7 +231,9 @@ async def generate_question_hints(
 
     hint_1, hint_2 = pair
     if hint_store is not None:
-        return hint_store.save(entry, hint_1=hint_1, hint_2=hint_2, language=lang)
+        return hint_store.save(
+            entry, hint_1=hint_1, hint_2=hint_2, language=lang, mother_context=mother_context
+        )
     return {
         "hint_1": hint_1[:1200],
         "hint_2": hint_2[:1500],

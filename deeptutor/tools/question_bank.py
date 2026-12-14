@@ -9,8 +9,7 @@ correct answer. Before this tool existed the agent had no way to touch
 the bank, so "file my wrong answers into my new question set" landed in
 a notebook instead: the only writable surface it could see.
 
-One tool, six actions, because the useful sequence is short and always
-the same — look, then file:
+Question-bank actions:
 
 * ``overview``  — counts + the existing category names (one call, no ids
   needed; the natural first step).
@@ -22,6 +21,9 @@ the same — look, then file:
   create-then-file is one more place for the model to drop the ball.
 * ``unfile``    — take entries back out of a category.
 * ``bookmark``  — star / unstar entries for later review.
+* ``diagnose``  — review progress and weak sections.
+* ``assemble_set`` — preview or save a blueprint-based practice set.
+* ``generate_variants`` — make linked exercises for a chosen question.
 * ``record``    — write one wrong question the learner just owned up to
   in conversation (source ``partner_chat``). Partner turns are the main
   caller (#1244): the tutor coaches a photographed homework mistake and
@@ -39,9 +41,11 @@ import asyncio
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 import hashlib
+import json
 import logging
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from deeptutor.core.context import Attachment
 
@@ -55,6 +59,7 @@ ACTIONS = (
     "bookmark",
     "record",
     "diagnose",
+    "assemble_set",
     "generate_variants",
 )
 
@@ -228,7 +233,7 @@ async def _list(
         category_id=category_id,
         uncategorized=mode == "uncategorized",
         bookmarked=True if mode == "bookmarked" else None,
-        is_correct=False if mode == "wrong" else None,
+        mistakes_only=mode == "wrong",
         search=search or "",
         limit=capped,
     )
@@ -553,24 +558,26 @@ def _section_titles_map() -> dict[str, str]:
         return {}
 
 
-def _diagnose_sync(db_path: Path) -> dict[str, Any]:
+def _diagnose_sync(db_path: Path, timezone: str) -> dict[str, Any]:
+    import time
+
+    from deeptutor.services.practice.review_plan import DUE_AT_SQL, REVIEW_JOINS
     from deeptutor.services.practice.storage import PracticeStore
 
     practice = PracticeStore(db_path)
-    overview = practice.overview("UTC")
-    section_titles = _section_titles_map()
+    overview = practice.overview(timezone)
     with practice.connect() as conn:
         section_rows = conn.execute(
             """
             SELECT n.textbook_section_id AS section_id,
                    COUNT(*) AS total,
-                   SUM(CASE WHEN COALESCE(r.is_mistake, 0) = 1 OR (n.is_correct = 0 AND COALESCE(n.result, '') NOT IN ('', 'ungraded', 'voided')) THEN 1 ELSE 0 END) AS mistakes,
-                   SUM(CASE WHEN n.is_correct = 0 AND n.resolved = 0 AND COALESCE(n.result, '') NOT IN ('', 'ungraded', 'voided') THEN 1 ELSE 0 END) AS unresolved
+                   SUM(CASE WHEN r.is_mistake = 1 THEN 1 ELSE 0 END) AS mistakes,
+                   SUM(CASE WHEN r.is_mistake = 1 AND n.resolved = 0 THEN 1 ELSE 0 END) AS unresolved
             FROM notebook_entries n
             LEFT JOIN sessions s ON s.id = n.session_id
             LEFT JOIN practice_review_state r ON r.entry_id = n.id
             WHERE (n.session_id IS NULL OR s.deleted_at IS NULL)
-              AND COALESCE(n.textbook_section_id, '') != ''
+              AND COALESCE(n.textbook_section_id, '') != '' AND COALESCE(n.result, '') != 'voided'
             GROUP BY n.textbook_section_id
             HAVING mistakes > 0
             ORDER BY unresolved DESC, mistakes DESC, total DESC
@@ -585,28 +592,31 @@ def _diagnose_sync(db_path: Path) -> dict[str, Any]:
             LEFT JOIN sessions s ON s.id = n.session_id
             JOIN json_each(n.error_causes_json) j
             WHERE (n.session_id IS NULL OR s.deleted_at IS NULL)
+              AND COALESCE(n.result, '') != 'voided'
             GROUP BY j.value
             ORDER BY cnt DESC
             """
         ).fetchall()
 
         stubborn_rows = conn.execute(
-            """
+            f"""
             SELECT n.id, substr(n.question, 1, 160) AS question,
                    COALESCE(n.textbook_section_id, '') AS section_id,
                    COALESCE(r.lapses, 0) AS lapses,
-                   COALESCE(r.review_count, 0) AS review_count,
                    n.attempt_count
             FROM notebook_entries n
             LEFT JOIN sessions s ON s.id = n.session_id
-            LEFT JOIN practice_review_state r ON r.entry_id = n.id
+            {REVIEW_JOINS}
             WHERE (n.session_id IS NULL OR s.deleted_at IS NULL)
-              AND (COALESCE(r.lapses, 0) >= 2 OR (n.resolved = 0 AND n.attempt_count >= 2 AND n.is_correct = 0))
-            ORDER BY COALESCE(r.lapses, 0) DESC, n.attempt_count DESC, n.updated_at DESC
+              AND COALESCE(n.result, '') != 'voided'
+              AND r.lapses >= 2
+            ORDER BY r.lapses DESC, {DUE_AT_SQL} ASC, n.id ASC
             LIMIT 5
-            """
+            """,  # nosec B608
+            (time.time(),),
         ).fetchall()
 
+    section_titles = _section_titles_map() if section_rows else {}
     weak_sections = [
         {
             "section_id": str(row["section_id"]),
@@ -638,21 +648,16 @@ def _diagnose_sync(db_path: Path) -> dict[str, Any]:
     }
 
 
-async def _diagnose(store: Any) -> QuestionBankOutcome:
+async def _diagnose(store: Any, timezone: str) -> QuestionBankOutcome:
     stats = await store.question_bank_stats()
+    report = await asyncio.to_thread(_diagnose_sync, store.db_path, timezone)
     if not stats.get("total"):
         return QuestionBankOutcome(
             ok=True,
             action="diagnose",
             text="The question bank is empty — no diagnostic weaknesses or due reviews yet.",
-            summary={
-                "stats": stats,
-                "weak_sections": [],
-                "error_causes": [],
-                "stubborn_mistakes": [],
-            },
+            summary={"stats": stats, **report},
         )
-    report = await asyncio.to_thread(_diagnose_sync, store.db_path)
     prac = report["practice"]
     lines = [
         f"Question bank diagnosis: {stats['total']} total questions, "
@@ -676,7 +681,7 @@ async def _diagnose(store: Any) -> QuestionBankOutcome:
         lines.append("\nError-cause breakdown: (no structured error causes recorded yet)")
 
     if report["stubborn_mistakes"]:
-        lines.append("\nStubborn mistakes (high lapses / repeated errors):")
+        lines.append("\nStubborn mistakes (at least two review lapses):")
         for item in report["stubborn_mistakes"]:
             sec_tag = f" [{item['section_id']}]" if item["section_id"] else ""
             lines.append(
@@ -692,6 +697,121 @@ async def _diagnose(store: Any) -> QuestionBankOutcome:
         action="diagnose",
         text="\n".join(lines),
         summary=summary,
+    )
+
+
+def _assembly_sections(locators: list[str]) -> list[str]:
+    """Resolve textbook names used in conversation to the web editor's stable IDs."""
+    from deeptutor.services.practice.curriculum import (
+        get_question_bank_catalog,
+        iter_textbook_sections,
+    )
+
+    nodes = {}
+    for subject in get_question_bank_catalog().subjects:
+        nodes[subject.id] = subject.title
+        for volume in subject.volumes:
+            nodes[volume.id] = volume.title
+        for section in iter_textbook_sections(subject.volumes):
+            nodes[section.id] = section.title
+
+    result = []
+    for raw in locators:
+        locator = raw.strip()
+        if locator in nodes:
+            result.append(locator)
+            continue
+        matches = [key for key, title in nodes.items() if title == locator]
+        if not matches and locator:
+            matches = [key for key, title in nodes.items() if locator in title]
+            # "导数" matches its chapter as well as sections within that chapter.
+            matches = [
+                key for key in matches
+                if not any(key.startswith(parent + ".") for parent in matches)
+            ]
+        if len(matches) != 1:
+            choices = ", ".join(f"{nodes[key]} [{key}]" for key in matches[:8])
+            raise ValueError(
+                f"Specify a unique textbook section for {locator!r}. "
+                + (f"Choices: {choices}" if choices else "No matching textbook section.")
+            )
+        result.append(matches[0])
+    return list(dict.fromkeys(result))
+
+
+async def _assemble_set(
+    store: Any,
+    *,
+    blueprint: dict[str, Any] | None,
+    save_to_bank: bool,
+    language: str,
+    timezone: str,
+    session_id: str,
+    turn_id: str,
+) -> QuestionBankOutcome:
+    from deeptutor.services.practice.assembler import assemble_set
+    from deeptutor.services.workspace.context import current_workspace_id
+
+    if not isinstance(blueprint, dict) or not blueprint:
+        return QuestionBankOutcome(
+            ok=False,
+            action="assemble_set",
+            error="Provide a `blueprint` object with a name and preset for the practice set.",
+        )
+    sections = blueprint.get("section_ids")
+    if isinstance(sections, list) and sections and all(isinstance(s, str) for s in sections):
+        blueprint = {**blueprint, "section_ids": await asyncio.to_thread(_assembly_sections, sections)}
+
+    # Replayed tool calls in the same turn must not create another copy. Two
+    # distinct blueprints in one message are separate requests.
+    request_id = None
+    if turn_id and save_to_bank:
+        identity = json.dumps([session_id, turn_id, blueprint], sort_keys=True)
+        request_id = hashlib.sha256(identity.encode()).hexdigest()
+    result = await assemble_set(
+        store, blueprint, timezone=timezone, save=save_to_bank, request_id=request_id,
+        language="en" if language == "en" else "zh",
+    )
+    selected = len(result["items"])
+    set_id = result["id"]
+    href = None
+    workspace_id = "" if _partner_turn() else current_workspace_id()
+    if set_id:
+        query = urlencode({"view": "sets", "set": set_id, "dt_workspace": workspace_id})
+        href = f"/space/questions?{query}"
+        status = "Saved"
+    else:
+        status = "No practice set saved" if save_to_bank else "Preview only"
+    lines = [
+        f"{status} — {result['name']} ({selected}/{result['requested']} questions).",
+        f"Missing: {result['missing']}. Generated: {result['generated_count']}.",
+    ]
+    for label, key in (("type", "missing_types"), ("difficulty", "missing_difficulties")):
+        deficits = result[key]
+        if deficits:
+            lines.append(f"Missing by {label}: " + ", ".join(f"{k}={n}" for k, n in deficits.items()))
+    lines.extend(result["warnings"])
+    if href:
+        label = "Open practice set" if language == "en" else "打开练习单"
+        lines.append(f"[{label}]({href})")
+    return QuestionBankOutcome(
+        ok=True,
+        action="assemble_set",
+        text="\n".join(lines),
+        summary={
+            "action": "assemble_set",
+            "set_id": set_id,
+            "workspace_id": workspace_id,
+            "href": href,
+            "name": result["name"],
+            "requested": result["requested"],
+            "selected": selected,
+            "missing": result["missing"],
+            "missing_types": result["missing_types"],
+            "missing_difficulties": result["missing_difficulties"],
+            "generated_count": result["generated_count"],
+            "warnings": result["warnings"],
+        },
     )
 
 
@@ -808,8 +928,10 @@ async def run_question_bank(
     bookmarked: bool = True,
     limit: int = DEFAULT_LIST_LIMIT,
     count: int = 3,
+    blueprint: dict[str, Any] | None = None,
     save_to_bank: bool = False,
     language: str = "zh",
+    timezone: str = "UTC",
     question: str = "",
     user_answer: str = "",
     correct_answer: str = "",
@@ -840,7 +962,17 @@ async def run_question_bank(
         if verb == "overview":
             return await _overview(resolved)
         if verb == "diagnose":
-            return await _diagnose(resolved)
+            return await _diagnose(resolved, timezone)
+        if verb == "assemble_set":
+            return await _assemble_set(
+                resolved,
+                blueprint=blueprint,
+                save_to_bank=save_to_bank,
+                language=language,
+                timezone=timezone,
+                session_id=session_id,
+                turn_id=turn_id,
+            )
         if verb == "generate_variants":
             return await _generate_variants(
                 resolved,

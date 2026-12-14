@@ -125,7 +125,14 @@ function mockBank({
     }
     if (path.endsWith("/entries")) {
       state.refreshes += 1;
-      return Response.json({ items: state.entries, total: state.entries.length });
+      const query = new URL(String(input), "http://localhost").searchParams;
+      const visible = state.entries.filter(item =>
+        (!query.has("difficulty") || item.difficulty === query.get("difficulty")) &&
+        (!query.has("mistakes_only") || item.result === "incorrect") &&
+        (!query.has("family_root_id") ||
+          item.id === Number(query.get("family_root_id")) || item.parent_entry_id === Number(query.get("family_root_id")))
+      );
+      return Response.json({ items: visible, total: visible.length });
     }
     if (path.endsWith("/curriculum")) {
       return Response.json({ edition: "", volumes: [] });
@@ -146,6 +153,28 @@ function mockBank({
   });
   return state;
 }
+
+it("keeps the resolution button locked while the parent needs a variant", async () => {
+  mockBank({
+    entries: [{
+      ...entry(7, "Source question?"),
+      result: "correct",
+      is_correct: true,
+      practice: {
+        is_mistake: true,
+        requires_transfer: true,
+        due_at: 200,
+        review_count: 4,
+        last_answer: "A",
+        last_rating: "good",
+      },
+    }],
+  });
+  render(<QuestionBankSection embedded />);
+  expect(await screen.findByRole("button", { name: "Variant check required" })).toBeDisabled();
+  expect(screen.getByText("Variant check required", { selector: "span:not([role=tooltip])" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Mark Resolved" })).toBeNull();
+});
 
 it("generates same-skill variants and files only the reviewed picks", async () => {
   const state = mockBank();
@@ -309,22 +338,26 @@ it("saves the picked variants and starts practising them immediately", async () 
   );
 });
 
-it("badges a saved variant and links it back to the mother question family", async () => {
+it("opens the full family from filtered mistakes and restores the previous view", async () => {
   const child = entry(31, "Child variant?");
+  child.difficulty = "hard";
   child.parent_entry_id = 7;
   child.lineage_relation = "variant";
   child.variant_tier = "reverse";
-  mockBank({ entries: [entry(7, "Source question?"), child] });
-  render(<QuestionBankSection embedded />);
+  const mother = { ...entry(7, "Source question?"), difficulty: "medium", result: "correct" as const, is_correct: true };
+  mockBank({ entries: [mother, child] });
+  render(<QuestionBankSection embedded mistakesOnly />);
 
+  fireEvent.change(screen.getByRole("combobox", { name: "Difficulty" }), { target: { value: "hard" } });
   const badge = await screen.findByRole("button", { name: /Variant · Reverse Condition \(#7\)/ });
+  expect(screen.queryByText(mother.question)).toBeNull();
   fireEvent.click(badge);
 
-  expect(await screen.findByRole("button", { name: "Question family #7" })).toBeInTheDocument();
-  await waitFor(() => {
-    const urls = vi.mocked(globalThis.fetch).mock.calls.map(call => String(call[0]));
-    expect(urls.some(url => url.includes("family_root_id=7"))).toBe(true);
-  });
+  expect(await screen.findByText(mother.question)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Question family #7" }));
+  await waitFor(() => expect(screen.queryByText(mother.question)).toBeNull());
+  expect(screen.getByRole("combobox", { name: "Difficulty" })).toHaveValue("hard");
+  expect(screen.getByText(child.question)).toBeInTheDocument();
 });
 
 it("shows mastered-variant progress in the mother card drawer", async () => {

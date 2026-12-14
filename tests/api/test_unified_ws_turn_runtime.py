@@ -171,6 +171,7 @@ async def test_turn_runtime_replays_events_and_materializes_messages(
     class FakeOrchestrator:
         async def handle(self, context):
             captured["consult_partner_id"] = context.runtime.consult_partner_id
+            captured["timezone"] = context.timezone
             captured["partner_discussion_group_id"] = context.runtime.partner_discussion_group_id
             assert "consult_partner_id" not in context.config_overrides
             assert "partner_discussion_group_id" not in context.config_overrides
@@ -221,6 +222,7 @@ async def test_turn_runtime_replays_events_and_materializes_messages(
             "type": "start_turn",
             "content": "hello, i'm frank",
             "client_submission_id": "browser-submission-123",
+            "timezone": "Asia/Shanghai",
             "session_id": None,
             "capability": None,
             "tools": [],
@@ -277,6 +279,7 @@ async def test_turn_runtime_replays_events_and_materializes_messages(
         "text": "B",
     }
     snapshot = detail["messages"][0]["metadata"]["request_snapshot"]
+    assert captured["timezone"] == snapshot["timezone"] == "Asia/Shanghai"
     assert snapshot.get("consultPartnerId") == requested.get("consult_partner_id")
     assert snapshot.get("partnerDiscussionGroupId") == requested.get("partner_discussion_group_id")
 
@@ -1025,12 +1028,14 @@ async def test_regenerate_reuses_snapshot_or_override_llm_selection(tmp_path) ->
             "request_snapshot": {
                 "content": "again",
                 "llmSelection": {"profile_id": "p-alt", "model_id": "m-alt"},
+                "timezone": "Asia/Shanghai",
                 "masteryAnswer": {"question_id": "question-1", "text": "B"},
             }
         },
     )
 
     await runtime.regenerate_last_turn(session["id"])
+    assert captured_payloads[-1]["timezone"] == "Asia/Shanghai"
     assert captured_payloads[-1]["llm_selection"] == {
         "profile_id": "p-alt",
         "model_id": "m-alt",

@@ -16,6 +16,14 @@ test("media-only turns are valid while a completely empty turn is rejected", () 
   assert.throws(() => buildStartTurnInput({ content: "", attachments: [] }), /must not be empty/);
 });
 
+test("a chat turn carries the browser's IANA time zone for local-day practice statistics", (t) => {
+  const options = Intl.DateTimeFormat().resolvedOptions();
+  t.mock.method(Intl.DateTimeFormat.prototype, "resolvedOptions", () => ({
+    ...options, timeZone: "Asia/Shanghai",
+  }));
+  assert.equal(buildStartTurnInput({ content: "How is my practice going?" }).timezone, "Asia/Shanghai");
+});
+
 test("plain, quiz, research, and visualize turns use one typed mapper", () => {
   const matrix: StartTurnInput[] = [
     { content: "hello", capability: "chat" },

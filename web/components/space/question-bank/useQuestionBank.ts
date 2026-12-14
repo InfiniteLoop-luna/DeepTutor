@@ -56,6 +56,7 @@ export interface ReviewFilters {
   difficulty?: string;
   errorCause?: ErrorCause | "";
   familyRootId?: number;
+  similarToId?: number;
   pdfSourceId?: string;
   reviewStatus?: "wrong" | "unresolved" | "bookmarked" | "";
 }
@@ -67,6 +68,12 @@ export function buildQuestionBankFilter(
   search: string,
   sort: BankSort,
 ) {
+  if (filters.familyRootId) {
+    return { family_root_id: filters.familyRootId, sort: "oldest" as const, limit: PAGE_SIZE };
+  }
+  if (filters.similarToId) {
+    return { similar_to: filters.similarToId, sort: "recent" as const, limit: PAGE_SIZE };
+  }
   return {
     category_id: scope.kind === "category" ? scope.categoryId : undefined,
     uncategorized: scope.kind === "uncategorized" || undefined,
@@ -89,7 +96,6 @@ export function buildQuestionBankFilter(
     question_type: filters.questionType || undefined,
     difficulty: filters.difficulty || undefined,
     error_cause: filters.errorCause || undefined,
-    ...(filters.familyRootId ? { family_root_id: filters.familyRootId } : {}),
     pdf_source_id: filters.pdfSourceId || undefined,
     search: search || undefined,
     sort,
@@ -195,6 +201,7 @@ export function useQuestionBank(
   const [error, setError] = useState<string | null>(null);
   const [pendingIds, setPendingIds] = useState<ReadonlySet<number>>(new Set());
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(new Set());
+  const pageBeforeFamily = useRef(0);
 
   const loadedOnce = useRef(false);
   // Guards against an older in-flight list response overwriting a newer one
@@ -217,7 +224,10 @@ export function useQuestionBank(
       const filter = buildQuestionBankFilter(scope, reviewFilters, search, sort);
       const response = await listNotebookEntries({
         ...filter,
-        mistakes_only: mistakesOnly || filter.mistakes_only,
+        mistakes_only:
+          filter.family_root_id || filter.similar_to
+            ? undefined
+            : mistakesOnly || filter.mistakes_only,
         offset: page * PAGE_SIZE,
       });
       if (seq !== requestSeq.current) return;
@@ -289,9 +299,12 @@ export function useQuestionBank(
 
   const setReviewFilters = useCallback((next: ReviewFilters) => {
     setSelectedIds(new Set());
-    setPage(0);
+    const wasFocused = Boolean(reviewFilters.familyRootId || reviewFilters.similarToId);
+    const willFocus = Boolean(next.familyRootId || next.similarToId);
+    if (!wasFocused && willFocus) pageBeforeFamily.current = page;
+    setPage(wasFocused && !willFocus ? pageBeforeFamily.current : 0);
     setReviewFiltersState(next);
-  }, []);
+  }, [page, reviewFilters.familyRootId, reviewFilters.similarToId]);
 
   const refresh = useCallback(async () => {
     await Promise.all([loadEntries(), loadMeta()]);

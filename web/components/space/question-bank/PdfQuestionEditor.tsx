@@ -7,7 +7,13 @@ import MarkdownRenderer from "@/components/common/MarkdownRenderer";
 import { ERROR_CAUSE_LABELS, type ErrorCause, type TextbookCatalog } from "@/lib/notebook-api";
 import { editedPdfMarkdown, hasOriginalPdfQuestion, practiceMarkdown } from "@/lib/practice-content";
 import { optionIsAnswer } from "@/lib/question-bank-answers";
-import { pdfCropUrl, type PdfImportQuestion, type PdfQuestionType } from "@/lib/question-bank-pdf-api";
+import {
+  pdfCropUrl,
+  type ImportTarget,
+  type PdfDedupAction,
+  type PdfImportQuestion,
+  type PdfQuestionType,
+} from "@/lib/question-bank-pdf-api";
 import { TextbookSectionPicker } from "./BankCurriculum";
 
 const OPTION_KEYS = "ABCDEFGHIJ".split("");
@@ -57,6 +63,7 @@ export default function PdfQuestionEditor({
   question,
   pageCount,
   isPhoto = false,
+  importTarget = "bank",
   mistakeSourceId,
   onSolve,
   solving,
@@ -67,6 +74,7 @@ export default function PdfQuestionEditor({
   question: PdfImportQuestion;
   pageCount: number;
   isPhoto?: boolean;
+  importTarget?: ImportTarget;
   mistakeSourceId?: string;
   onSolve?: () => void;
   solving?: boolean;
@@ -86,8 +94,56 @@ export default function PdfQuestionEditor({
     onChange({ options: next, question: editedPdfMarkdown(question.question) });
   };
 
+  const dedupMatch = question.status === "pending" ? question.dedup_match : null;
+  const resolvedDedupAction =
+    !question.dedup_action || question.dedup_action === "auto"
+      ? dedupMatch?.suggested_action ??
+        (importTarget === "mistakes" ? "merge_mistake" : "merge_existing")
+      : question.dedup_action;
+
   return (
     <div className="min-w-0 space-y-3">
+      {dedupMatch && (
+        <div
+          role="region"
+          aria-label={t("Duplicate handling")}
+          className="space-y-1.5 rounded-xl border border-amber-300/60 bg-amber-50/40 p-3 text-xs dark:border-amber-900/60 dark:bg-amber-950/20"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-amber-900 dark:text-amber-200">
+              {dedupMatch.match_kind === "exact"
+                ? t("Same question found in bank (#{{id}})", { id: dedupMatch.entry_id })
+                : t("Similar question found in bank (#{{id}} · {{percent}}%)", {
+                    id: dedupMatch.entry_id,
+                    percent: Math.round(dedupMatch.similarity * 100),
+                  })}
+            </span>
+            <select
+              aria-label={t("Duplicate handling")}
+              disabled={disabled}
+              value={resolvedDedupAction}
+              onChange={event =>
+                onChange({
+                  dedup_action: event.target.value as PdfDedupAction,
+                  dedup_target_id: dedupMatch.entry_id,
+                })
+              }
+              className="rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"
+            >
+              <option value="merge_mistake">{t("Merge as new mistake attempt")}</option>
+              <option value="save_as_variant">{t("Save as variant")}</option>
+              <option value="merge_existing">{t("Merge into existing question")}</option>
+              <option value="save_new">{t("Save as separate new question")}</option>
+            </select>
+          </div>
+          <p className="line-clamp-2 text-muted-foreground">
+            {t("Matched #{{id}}: {{preview}}", {
+              id: dedupMatch.entry_id,
+              preview: dedupMatch.question_preview,
+            })}
+          </p>
+        </div>
+      )}
       <div
         aria-label={t("Rendered preview")}
         className="space-y-3 rounded-xl border border-border bg-muted/20 p-3.5"

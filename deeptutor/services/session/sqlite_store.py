@@ -113,8 +113,12 @@ SCORE_TRENDS = frozenset({"new", "improved", "declined", "unchanged"})
 # lists do not swallow ungraded spectacle rows, and old incorrect rows stay
 # in the wrong filter.
 _GRADED_RESULT_SQL = "COALESCE(NULLIF(n.result,''),'graded') NOT IN ('ungraded','voided','')"
-_GRADED_RESULT_SQL_UNALIASED = (
-    "COALESCE(NULLIF(result,''),'graded') NOT IN ('ungraded','voided','')"
+# Practice and exams preserve the original grade. Use the same membership
+# as the wrong-question list even when the source answer was correct.
+_MISTAKE_SQL = (
+    "EXISTS (SELECT 1 FROM practice_review_state r "
+    "WHERE r.entry_id = {entries}.id AND r.is_mistake = 1) "
+    "AND COALESCE({entries}.result, '') != 'voided'"
 )
 # An entry whose session sits in the recycle bin is hidden from the question
 # bank until the session is restored. ``{entries}`` names the notebook_entries
@@ -215,6 +219,7 @@ class QuestionBankQuery:
     score_trend: str = ""
     error_cause: str = ""
     family_root_id: int | None = None
+    similar_to: int | None = None
     search: str = ""
     session_id: str | None = None
     session_ids: Sequence[str] | None = None
@@ -257,6 +262,9 @@ class QuestionBankQuery:
             else "",
             family_root_id=int(self.family_root_id)
             if self.family_root_id is not None and int(self.family_root_id) > 0
+            else None,
+            similar_to=int(self.similar_to)
+            if self.similar_to is not None and int(self.similar_to) > 0
             else None,
             search=(self.search or "").strip()[:200],
             session_id=self.session_id,
@@ -2823,9 +2831,8 @@ class SQLiteSessionStore:
         ).fetchone()
         # Preview queries stay bounded even for a very long agentic turn. The
         # critical query reserves older terminal/result/card state; the
-        # semantic query fills the remaining tail with tool activity. Both card
-        # channels are named: the generic ask_user one and the mastery course's
-        # own question card, which a settled message cannot render without.
+        # semantic query fills the remaining tail with tool activity. Include
+        # the interactive cards a settled message needs, including saved sets.
         columns = "turn_id, seq, type, source, stage, content, metadata_json, timestamp"
         cards = """
             json_extract(metadata_json, '$.ask_user') IS NOT NULL
@@ -2833,6 +2840,7 @@ class SQLiteSessionStore:
             OR json_extract(metadata_json, '$.tool_metadata.ask_user') IS NOT NULL
             OR json_extract(metadata_json, '$.mastery_question') IS NOT NULL
             OR json_extract(metadata_json, '$.tool_metadata.mastery_question') IS NOT NULL
+            OR json_extract(metadata_json, '$.tool_metadata.question_bank.set_id') IS NOT NULL
             OR json_extract(metadata_json, '$.trace_kind') = 'user_input'
         """
         conditions = (
@@ -3579,6 +3587,10 @@ class SQLiteSessionStore:
     ) -> int:
         if not items:
             return 0
+        from deeptutor.services.practice.transfer import requires_transfer
+
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
         now = time.time()
         upserted = 0
         for item in items:
@@ -3611,13 +3623,16 @@ class SQLiteSessionStore:
             is_correct = 1 if item.get("is_correct") else 0
             existing = conn.execute(
                 """
-                SELECT is_correct FROM notebook_entries
+                SELECT id, is_correct FROM notebook_entries
                 WHERE origin_type = ? AND origin_ref = ?
                   AND turn_id = ? AND question_id = ?
                 """,
                 (origin_type, origin_ref, turn_id, question_id),
             ).fetchone()
             previous = bool(existing["is_correct"]) if existing is not None else None
+            allow_resolution = not (
+                existing and is_correct and requires_transfer(conn, existing["id"])
+            )
             if previous is None or previous == bool(is_correct):
                 score_trend = "new" if previous is None else "unchanged"
             else:
@@ -3699,7 +3714,7 @@ class SQLiteSessionStore:
                     resolved = CASE
                         WHEN excluded.result = 'ungraded' THEN notebook_entries.resolved
                         WHEN excluded.result = 'voided' THEN 1
-                        WHEN excluded.is_correct = 1 THEN 1
+                        WHEN excluded.is_correct = 1 THEN ?
                         WHEN excluded.is_correct = 0 AND notebook_entries.is_correct = 1 THEN 0
                         ELSE notebook_entries.resolved
                     END,
@@ -3742,6 +3757,7 @@ class SQLiteSessionStore:
                     textbook_section_id,
                     images_json is None,
                     causes_json,
+                    int(allow_resolution),
                 ),
             )
             upserted += 1
@@ -3761,6 +3777,70 @@ class SQLiteSessionStore:
         items: list[dict[str, Any]],
     ) -> int:
         return await self._run(self._upsert_notebook_entries_sync, session_id, items)
+
+    async def save_notebook_variants(
+        self, parent_id: int, items: list[dict[str, Any]]
+    ) -> tuple[list[int], int]:
+        """Insert missing variants, preserving any attempts on previously filed ones."""
+        origin_ref = f"variants:{parent_id}"
+
+        def save() -> tuple[list[int], int]:
+            ids: list[int] = []
+            created = 0
+            with self._connect() as conn:
+                # Hold the writer lock across lookup, insert, and filing. Separate
+                # requests (even on different workers) may propose the same row.
+                conn.execute("BEGIN IMMEDIATE")
+                parent = conn.execute(
+                    """SELECT n.material_id, n.material_title, n.section_id, n.section_title,
+                              n.textbook_section_id FROM notebook_entries n
+                       LEFT JOIN sessions s ON s.id=n.session_id
+                       WHERE n.id=? AND s.deleted_at IS NULL""",
+                    (parent_id,),
+                ).fetchone()
+                if not parent:
+                    return [], 0
+                for item in items:
+                    existing = conn.execute(
+                        """SELECT id, parent_entry_id FROM notebook_entries
+                           WHERE origin_type='external_import' AND origin_ref=?
+                             AND turn_id='' AND question_id=?""",
+                        (origin_ref, item["question_id"]),
+                    ).fetchone()
+                    if existing:
+                        entry_id = existing["id"]
+                        if not existing["parent_entry_id"]:
+                            conn.execute(
+                                """UPDATE notebook_entries SET parent_entry_id=?,
+                                      lineage_relation='variant',
+                                      variant_tier=COALESCE(NULLIF(variant_tier, ''), ?)
+                                   WHERE id=?""",
+                                (parent_id, item["variant_tier"], entry_id),
+                            )
+                    else:
+                        entry = {
+                            **item,
+                            **dict(parent),
+                            "origin_type": "external_import",
+                            "origin_ref": origin_ref,
+                            "parent_entry_id": parent_id,
+                            "lineage_relation": "variant",
+                            "result": "ungraded",
+                            "attempt_count": 0,
+                        }
+                        if not self._upsert_notebook_entries_in_conn(conn, None, [entry]):
+                            raise ValueError("A saved variant needs a question and identifier")
+                        entry_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+                        conn.execute(
+                            """INSERT INTO notebook_entry_categories(entry_id, category_id)
+                               SELECT ?, category_id FROM notebook_entry_categories WHERE entry_id=?""",
+                            (entry_id, parent_id),
+                        )
+                        created += 1
+                    ids.append(entry_id)
+            return ids, created
+
+        return await self._run(save)
 
     async def record_mistake(self, session_id: str | None, item: dict[str, Any]) -> tuple[int, bool]:
         """Count a chat mistake once per distinct turn, preserving its source."""
@@ -4429,7 +4509,9 @@ class SQLiteSessionStore:
     # ---- question bank (notebook_entries) queries -----------------------
 
     @staticmethod
-    def _question_bank_filters(query: QuestionBankQuery) -> tuple[str, str, list[Any]]:
+    def _question_bank_filters(
+        query: QuestionBankQuery, *, include_literal_search: bool = True
+    ) -> tuple[str, str, list[Any]]:
         """Build the ``(join, where, params)`` triple shared by list + count.
 
         Kept apart from the SELECT so the row query and the COUNT query can
@@ -4448,9 +4530,7 @@ class SQLiteSessionStore:
             conditions.append("(n.id = ? OR n.parent_entry_id = ?)")
             params.extend([query.family_root_id, query.family_root_id])
         if query.mistakes_only:
-            conditions.append(
-                "EXISTS (SELECT 1 FROM practice_review_state r WHERE r.entry_id = n.id AND r.is_mistake = 1)"
-            )
+            conditions.append(_MISTAKE_SQL.format(entries="n"))
         if query.category_id is not None:
             joins.append(" INNER JOIN notebook_entry_categories ec ON ec.entry_id = n.id")
             conditions.append("ec.category_id = ?")
@@ -4531,7 +4611,7 @@ class SQLiteSessionStore:
             placeholders = ",".join("?" for _ in query.session_ids) or "NULL"
             conditions.append(f"n.session_id IN ({placeholders})")
             params.extend(query.session_ids)
-        if query.search:
+        if include_literal_search and query.search:
             # ESCAPE so a learner searching for "50%" or "a_b" gets literal
             # matches instead of the wildcards those characters would be.
             needle = f"%{_escape_like(query.search)}%"
@@ -4576,17 +4656,28 @@ class SQLiteSessionStore:
     ) -> dict[int, dict[str, Any]]:
         if not entry_ids:
             return {}
+        from deeptutor.services.practice.review_plan import DUE_AT_SQL, REVIEW_JOINS, load_plan
+        from deeptutor.services.practice.transfer import TRANSFER_REQUIRED_SQL
+
+        verify = load_plan(conn).verify_stubborn
         placeholders = ",".join("?" for _ in entry_ids)
         rows = conn.execute(
-            f"""SELECT r.*,
+            f"""SELECT r.*, {DUE_AT_SQL} AS effective_due,
+                (? AND {TRANSFER_REQUIRED_SQL}) AS requires_transfer,
                 (SELECT e.answer FROM practice_review_events e WHERE e.entry_id=r.entry_id
                  ORDER BY e.reviewed_at DESC, e.rowid DESC LIMIT 1) AS last_answer,
                 (SELECT e.rating FROM practice_review_events e WHERE e.entry_id=r.entry_id
                  ORDER BY e.reviewed_at DESC, e.rowid DESC LIMIT 1) AS last_rating
-                FROM practice_review_state r WHERE r.entry_id IN ({placeholders})""",  # nosec B608
-            entry_ids,
+                FROM notebook_entries n {REVIEW_JOINS} WHERE r.entry_id IN ({placeholders})""",  # nosec B608
+            [verify, time.time(), *entry_ids],
         ).fetchall()
-        return {int(row["entry_id"]): dict(row) for row in rows}
+        result = {}
+        for row in rows:
+            state = dict(row)
+            state["due_at"] = state.pop("effective_due")
+            state["requires_transfer"] = bool(state["requires_transfer"])
+            result[int(row["entry_id"])] = state
+        return result
 
     @staticmethod
     def _load_lineage_for(
@@ -4676,11 +4767,20 @@ class SQLiteSessionStore:
 
     def _list_notebook_entries_sync(self, query: QuestionBankQuery) -> dict[str, Any]:
         from deeptutor.services.practice.pdf_import import pdf_sources_for_entries
+        from deeptutor.services.practice.search_index import (
+            find_similar_entry_ids,
+            hybrid_search_entry_ids,
+        )
         from deeptutor.services.practice.variants import variant_plans_for_entries
 
         query = query.normalized()
-        join_sql, where_sql, params = self._question_bank_filters(query)
+        use_hybrid = bool(query.search) or query.similar_to is not None
+        join_sql, where_sql, params = self._question_bank_filters(
+            query, include_literal_search=not use_hybrid
+        )
         order = "ASC" if query.sort == "oldest" else "DESC"
+        family_order = "(n.id = ?) DESC, " if query.family_root_id is not None else ""
+        order_params = (query.family_root_id,) if query.family_root_id is not None else ()
         base = f"""
             SELECT
                 n.id, n.session_id, COALESCE(s.title, '') AS session_title,
@@ -4704,16 +4804,73 @@ class SQLiteSessionStore:
             f"SELECT COUNT(*) AS cnt FROM notebook_entries n{join_sql}{where_sql}"  # nosec B608
         )
         with self._connect() as conn:
-            total_row = conn.execute(count_sql, tuple(params)).fetchone()
-            total = int(total_row["cnt"]) if total_row else 0
-            rows = conn.execute(
-                base
-                + where_sql
-                # ``n.id`` breaks ties: a batch upserted in one call shares a
-                # created_at, and an unstable order duplicates/drops rows across pages.
-                + f" ORDER BY n.created_at {order}, n.id {order} LIMIT ? OFFSET ?",
-                tuple(params) + (query.limit, query.offset),
-            ).fetchall()
+            if use_hybrid:
+                if query.similar_to is not None:
+                    ranked_ids = find_similar_entry_ids(
+                        conn, query.similar_to, limit=200, db_path=self.db_path
+                    )
+                    if query.search and ranked_ids:
+                        search_hits = set(
+                            hybrid_search_entry_ids(conn, query.search, db_path=self.db_path)
+                        )
+                        ranked_ids = [eid for eid in ranked_ids if eid in search_hits]
+                else:
+                    ranked_ids = hybrid_search_entry_ids(
+                        conn, query.search, db_path=self.db_path
+                    )
+                if not ranked_ids:
+                    return {"items": [], "total": 0}
+                id_placeholders = ",".join("?" for _ in ranked_ids)
+                id_filter = f"{where_sql} AND n.id IN ({id_placeholders})" if where_sql else f" WHERE n.id IN ({id_placeholders})"
+                surviving_rows = conn.execute(
+                    f"SELECT n.id, n.created_at FROM notebook_entries n{join_sql}{id_filter}",  # nosec B608
+                    (*params, *ranked_ids),
+                ).fetchall()
+                if not surviving_rows:
+                    return {"items": [], "total": 0}
+                rank_pos = {eid: idx for idx, eid in enumerate(ranked_ids)}
+                if query.similar_to is not None or query.sort != "oldest":
+                    ordered_ids = [
+                        int(r["id"])
+                        for r in sorted(
+                            surviving_rows,
+                            key=lambda r: (
+                                rank_pos.get(int(r["id"]), 10**9),
+                                -float(r["created_at"]),
+                                -int(r["id"]),
+                            ),
+                        )
+                    ]
+                else:
+                    ordered_ids = [
+                        int(r["id"])
+                        for r in sorted(
+                            surviving_rows,
+                            key=lambda r: (float(r["created_at"]), int(r["id"])),
+                        )
+                    ]
+                total = len(ordered_ids)
+                page_ids = ordered_ids[query.offset : query.offset + query.limit]
+                if not page_ids:
+                    return {"items": [], "total": total}
+                page_placeholders = ",".join("?" for _ in page_ids)
+                fetched = conn.execute(
+                    base + f" WHERE n.id IN ({page_placeholders})",  # nosec B608
+                    tuple(page_ids),
+                ).fetchall()
+                by_id = {int(r["id"]): r for r in fetched}
+                rows = [by_id[eid] for eid in page_ids if eid in by_id]
+            else:
+                total_row = conn.execute(count_sql, tuple(params)).fetchone()
+                total = int(total_row["cnt"]) if total_row else 0
+                rows = conn.execute(
+                    base
+                    + where_sql
+                    # ``n.id`` breaks ties: a batch upserted in one call shares a
+                    # created_at, and an unstable order duplicates/drops rows across pages.
+                    + f" ORDER BY {family_order}n.created_at {order}, n.id {order} LIMIT ? OFFSET ?",
+                    (*params, *order_params, query.limit, query.offset),
+                ).fetchall()
             items = [self._serialize_notebook_entry(r) for r in rows]
             entry_ids = [int(item["id"]) for item in items]
             grouped = self._load_categories_for(conn, entry_ids)
@@ -4789,6 +4946,7 @@ class SQLiteSessionStore:
         mistakes_only: bool = False,
         error_cause: str = "",
         family_root_id: int | None = None,
+        similar_to: int | None = None,
         sort: str = "recent",
     ) -> dict[str, Any]:
         """List question-bank entries. Every row carries its categories."""
@@ -4799,6 +4957,7 @@ class SQLiteSessionStore:
                 mistakes_only=mistakes_only,
                 error_cause=error_cause,
                 family_root_id=family_root_id,
+                similar_to=similar_to,
                 uncategorized=uncategorized,
                 bookmarked=bookmarked,
                 is_correct=is_correct,
@@ -4841,8 +5000,8 @@ class SQLiteSessionStore:
                 f"""
                 SELECT
                     COUNT(*) AS total,
-                    COALESCE(SUM(CASE WHEN is_correct = 0 AND {_GRADED_RESULT_SQL_UNALIASED} THEN 1 ELSE 0 END), 0) AS wrong,
-                    COALESCE(SUM(CASE WHEN is_correct = 0 AND resolved = 0 AND {_GRADED_RESULT_SQL_UNALIASED} THEN 1 ELSE 0 END), 0) AS unresolved,
+                    COALESCE(SUM(CASE WHEN {_MISTAKE_SQL.format(entries="notebook_entries")} THEN 1 ELSE 0 END), 0) AS wrong,
+                    COALESCE(SUM(CASE WHEN resolved = 0 AND {_MISTAKE_SQL.format(entries="notebook_entries")} THEN 1 ELSE 0 END), 0) AS unresolved,
                     COALESCE(SUM(CASE WHEN bookmarked = 1 THEN 1 ELSE 0 END), 0) AS bookmarked,
                     COALESCE(SUM(
                         CASE WHEN NOT EXISTS (
@@ -4915,7 +5074,7 @@ class SQLiteSessionStore:
                     material_id,
                     COALESCE(NULLIF(MAX(material_title), ''), material_id, 'Unnamed material') AS material_title,
                     COUNT(*) AS entry_count,
-                    COALESCE(SUM(CASE WHEN is_correct = 0 AND resolved = 0 AND {_GRADED_RESULT_SQL_UNALIASED} THEN 1 ELSE 0 END), 0) AS unresolved_count
+                    COALESCE(SUM(CASE WHEN resolved = 0 AND {_MISTAKE_SQL.format(entries="notebook_entries")} THEN 1 ELSE 0 END), 0) AS unresolved_count
                 FROM notebook_entries
                 WHERE {where}
                 GROUP BY source, material_id
@@ -5062,8 +5221,7 @@ class SQLiteSessionStore:
             "textbook_section_id",
             # Correcting a mis-transcribed stem, options, answer or explanation
             # keeps the same row, so the answer and review schedule survive.
-            # The practice triggers reset the content hash and open-review
-            # version on stem / options / correct_answer changes.
+            # Practice storage owns the content hash and open-review version.
             "question",
             "question_type",
             "options",
@@ -5110,6 +5268,12 @@ class SQLiteSessionStore:
         set_clause = ", ".join(f"{k} = ?" for k in fields)
         values = list(fields.values()) + [entry_id]
         with self._connect() as conn:
+            if fields.get("resolved"):
+                from deeptutor.services.practice.transfer import TransferRequired, requires_transfer
+
+                conn.execute("BEGIN IMMEDIATE")
+                if requires_transfer(conn, entry_id):
+                    raise TransferRequired("Pass a linked variant before resolving this question.")
             cur = conn.execute(
                 f"UPDATE notebook_entries SET {set_clause} WHERE id = ?",  # nosec B608
                 tuple(values),

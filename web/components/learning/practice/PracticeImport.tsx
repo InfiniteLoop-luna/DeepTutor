@@ -7,6 +7,7 @@ import {
   commitPracticeImport,
   downloadPracticeTemplate,
   previewPracticeImport,
+  type ImportDedupAction,
   type ImportPreview,
 } from "@/lib/practice-api";
 
@@ -22,6 +23,7 @@ export function PracticeImport({
   const { t } = useTranslation();
   const [target, setTarget] = useState(initialTarget);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [resolutions, setResolutions] = useState<Record<string, ImportDedupAction>>({});
   const [filename, setFilename] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -32,6 +34,7 @@ export function PracticeImport({
     setBusy(true);
     setError("");
     setPreview(null);
+    setResolutions({});
     setFilename(file.name);
     try {
       setPreview(await previewPracticeImport(file, target));
@@ -48,7 +51,9 @@ export function PracticeImport({
     setBusy(true);
     setError("");
     try {
-      const result = await commitPracticeImport(preview.token);
+      const result = Object.keys(resolutions).length
+        ? await commitPracticeImport(preview.token, resolutions)
+        : await commitPracticeImport(preview.token);
       onImported(result.updated_mistakes === undefined
         ? t("Imported {{created}} questions; skipped {{duplicates}} duplicates.", result)
         : t("Added {{created}} mistakes and updated {{updated}} existing questions.", { created: result.created, updated: result.updated_mistakes }));
@@ -93,6 +98,7 @@ export function PracticeImport({
             onChange={event => {
               setTarget(event.target.value as typeof target);
               setPreview(null);
+              setResolutions({});
               setFilename("");
             }}
             className="rounded-lg border border-border bg-background p-2"
@@ -167,6 +173,75 @@ export function PracticeImport({
                   {t("Row {{row}}", { row: error.row })}: {error.message}
                 </p>
               ))}
+            </div>
+          )}
+          {preview.dedup_matches && preview.dedup_matches.length > 0 && (
+            <div className="space-y-2.5 rounded-xl border border-amber-300/60 bg-amber-50/40 p-3.5 dark:border-amber-900/60 dark:bg-amber-950/20">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+                  {t("{{count}} matched or similar questions detected", {
+                    count: preview.dedup_matches.length,
+                  })}
+                </p>
+                <span className="text-[11px] text-muted-foreground">
+                  {t("Choose whether to merge as a mistake attempt or save as a variant.")}
+                </span>
+              </div>
+              <ul className="divide-y divide-border/60 rounded-lg border border-border bg-card px-3">
+                {preview.dedup_matches.map(item => {
+                  const selectedAction =
+                    resolutions[String(item.index)] ?? item.dedup_action;
+                  return (
+                    <li key={item.index} className="space-y-1.5 py-2.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium text-foreground">
+                          {item.match.match_kind === "exact"
+                            ? t("Same question found in bank (#{{id}})", {
+                                id: item.match.entry_id,
+                              })
+                            : t("Similar question found in bank (#{{id}} · {{percent}}%)", {
+                                id: item.match.entry_id,
+                                percent: Math.round(item.match.similarity * 100),
+                              })}
+                        </span>
+                        <select
+                          aria-label={t("Duplicate handling")}
+                          value={selectedAction}
+                          disabled={busy}
+                          onChange={event =>
+                            setResolutions(current => ({
+                              ...current,
+                              [String(item.index)]: event.target
+                                .value as ImportDedupAction,
+                            }))
+                          }
+                          className="rounded-md border border-border bg-background px-2 py-1 text-xs"
+                        >
+                          <option value="merge_mistake">
+                            {t("Merge as new mistake attempt")}
+                          </option>
+                          <option value="save_as_variant">
+                            {t("Save as variant")}
+                          </option>
+                          <option value="merge_existing">
+                            {t("Merge into existing question")}
+                          </option>
+                          <option value="save_new">
+                            {t("Save as separate new question")}
+                          </option>
+                        </select>
+                      </div>
+                      <p className="line-clamp-1 text-foreground">{item.question}</p>
+                      <p className="line-clamp-1 text-muted-foreground">
+                        {t("Matched #{{id}}: {{preview}}", {
+                          id: item.match.entry_id,
+                          preview: item.match.question_preview,
+                        })}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           )}
           <ol className="divide-y divide-border rounded-lg border border-border px-3">

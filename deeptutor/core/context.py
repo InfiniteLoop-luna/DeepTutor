@@ -164,6 +164,8 @@ class UnifiedContext:
     capability_output: CapabilityOutput = field(default_factory=CapabilityOutput)
     extension_state: dict[str, dict[str, Any]] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
+    # IANA time zone reported by the client for local-day learning statistics.
+    timezone: str = "UTC"
 
     def extension(self, namespace: str) -> dict[str, Any]:
         """Return an isolated mutable namespace for a loop extension."""

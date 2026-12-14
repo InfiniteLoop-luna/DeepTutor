@@ -566,6 +566,11 @@
             "maxLength": 20000,
             "title": "Answer",
             "type": "string"
+          },
+          "include_verdict": {
+            "default": false,
+            "title": "Include Verdict",
+            "type": "boolean"
           }
         },
         "title": "AnswerRequest",
@@ -668,6 +673,85 @@
           }
         },
         "title": "ApproveCreationRequest",
+        "type": "object"
+      },
+      "AssemblyItem": {
+        "properties": {
+          "difficulty": {
+            "title": "Difficulty",
+            "type": "string"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "is_variant": {
+            "title": "Is Variant",
+            "type": "boolean"
+          },
+          "points": {
+            "title": "Points",
+            "type": "number"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "question_type": {
+            "title": "Question Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id",
+          "points",
+          "question",
+          "question_type",
+          "difficulty",
+          "is_variant"
+        ],
+        "title": "AssemblyItem",
+        "type": "object"
+      },
+      "AssemblyRequest": {
+        "properties": {
+          "blueprint": {
+            "$ref": "#/components/schemas/PracticeBlueprint"
+          },
+          "language": {
+            "default": "zh",
+            "maxLength": 32,
+            "title": "Language",
+            "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "save": {
+            "default": false,
+            "title": "Save",
+            "type": "boolean"
+          },
+          "timezone": {
+            "default": "UTC",
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "blueprint"
+        ],
+        "title": "AssemblyRequest",
         "type": "object"
       },
       "AssetAddRequest": {
@@ -3069,6 +3153,20 @@
       },
       "CommitRequest": {
         "properties": {
+          "resolutions": {
+            "additionalProperties": {
+              "enum": [
+                "auto",
+                "merge_existing",
+                "merge_mistake",
+                "save_as_variant",
+                "save_new"
+              ],
+              "type": "string"
+            },
+            "title": "Resolutions",
+            "type": "object"
+          },
           "token": {
             "maxLength": 32,
             "minLength": 32,
@@ -4127,6 +4225,7 @@
           "entry_ids": {
             "items": {
               "exclusiveMinimum": 0.0,
+              "maximum": 9.223372036854776e+18,
               "type": "integer"
             },
             "maxItems": 200,
@@ -4492,6 +4591,66 @@
           "features"
         ],
         "title": "DataMigrationPayload",
+        "type": "object"
+      },
+      "DedupMatchItem": {
+        "properties": {
+          "correct_answer": {
+            "default": "",
+            "title": "Correct Answer",
+            "type": "string"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "match_kind": {
+            "enum": [
+              "exact",
+              "similar"
+            ],
+            "title": "Match Kind",
+            "type": "string"
+          },
+          "parameters_differ": {
+            "default": false,
+            "title": "Parameters Differ",
+            "type": "boolean"
+          },
+          "question_preview": {
+            "title": "Question Preview",
+            "type": "string"
+          },
+          "root_entry_id": {
+            "title": "Root Entry Id",
+            "type": "integer"
+          },
+          "similarity": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Similarity",
+            "type": "number"
+          },
+          "suggested_action": {
+            "enum": [
+              "merge_existing",
+              "merge_mistake",
+              "save_as_variant",
+              "save_new"
+            ],
+            "title": "Suggested Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id",
+          "root_entry_id",
+          "question_preview",
+          "match_kind",
+          "similarity",
+          "suggested_action"
+        ],
+        "title": "DedupMatchItem",
         "type": "object"
       },
       "DedupRequest": {
@@ -5083,6 +5242,30 @@
             "title": "Correct Answer",
             "type": "string"
           },
+          "dedup_action": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "merge_existing",
+              "merge_mistake",
+              "save_as_variant",
+              "save_new"
+            ],
+            "title": "Dedup Action",
+            "type": "string"
+          },
+          "dedup_target_id": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dedup Target Id"
+          },
           "difficulty": {
             "default": "",
             "maxLength": 100,
@@ -5438,6 +5621,7 @@
           "ai_judgment": {
             "anyOf": [
               {
+                "maxLength": 20000,
                 "type": "string"
               },
               {
@@ -5456,6 +5640,30 @@
               }
             ],
             "title": "Bookmarked"
+          },
+          "correct_answer": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correct Answer"
+          },
+          "difficulty": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difficulty"
           },
           "error_causes": {
             "anyOf": [
@@ -5479,6 +5687,18 @@
             ],
             "title": "Error Causes"
           },
+          "explanation": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          },
           "followup_session_id": {
             "anyOf": [
               {
@@ -5489,6 +5709,20 @@
               }
             ],
             "title": "Followup Session Id"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
           },
           "question": {
             "anyOf": [
@@ -5501,6 +5735,23 @@
               }
             ],
             "title": "Question"
+          },
+          "question_type": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Type"
+          },
+          "regrade_current": {
+            "default": false,
+            "title": "Regrade Current",
+            "type": "boolean"
           },
           "resolved": {
             "anyOf": [
@@ -5909,6 +6160,416 @@
         "title": "EventPatchRequest",
         "type": "object"
       },
+      "ExamAnswer": {
+        "properties": {
+          "answer": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Answer",
+            "type": "string"
+          },
+          "answer_images": {
+            "items": {
+              "$ref": "#/components/schemas/ExamImage"
+            },
+            "maxItems": 4,
+            "title": "Answer Images",
+            "type": "array"
+          },
+          "entry_id": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9.223372036854776e+18,
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "flagged": {
+            "default": false,
+            "title": "Flagged",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entry_id"
+        ],
+        "title": "ExamAnswer",
+        "type": "object"
+      },
+      "ExamBatchGrade": {
+        "properties": {
+          "language": {
+            "default": "zh",
+            "maxLength": 32,
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "title": "ExamBatchGrade",
+        "type": "object"
+      },
+      "ExamChanges": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/ExamAnswer"
+            },
+            "maxItems": 200,
+            "title": "Answers",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "ExamChanges",
+        "type": "object"
+      },
+      "ExamGrade": {
+        "properties": {
+          "earned_points": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earned Points"
+          },
+          "language": {
+            "default": "zh",
+            "maxLength": 32,
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "required": [
+          "earned_points"
+        ],
+        "title": "ExamGrade",
+        "type": "object"
+      },
+      "ExamHistory": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExamHistoryItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "items"
+        ],
+        "title": "ExamHistory",
+        "type": "object"
+      },
+      "ExamHistoryItem": {
+        "properties": {
+          "deadline_at": {
+            "title": "Deadline At",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "question_count": {
+            "title": "Question Count",
+            "type": "integer"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "number"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "started_at",
+          "deadline_at",
+          "submitted_at",
+          "question_count"
+        ],
+        "title": "ExamHistoryItem",
+        "type": "object"
+      },
+      "ExamImage": {
+        "properties": {
+          "base64": {
+            "maxLength": 5592408,
+            "minLength": 1,
+            "title": "Base64",
+            "type": "string"
+          },
+          "filename": {
+            "maxLength": 512,
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Id",
+            "type": "string"
+          },
+          "mime_type": {
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ],
+            "title": "Mime Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "mime_type",
+          "base64"
+        ],
+        "title": "ExamImage",
+        "type": "object"
+      },
+      "ExamMistakeCounts": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "skipped"
+        ],
+        "title": "ExamMistakeCounts",
+        "type": "object"
+      },
+      "ExamMistakes": {
+        "properties": {
+          "entry_ids": {
+            "items": {
+              "exclusiveMinimum": 0.0,
+              "maximum": 9.223372036854776e+18,
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Entry Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entry_ids"
+        ],
+        "title": "ExamMistakes",
+        "type": "object"
+      },
+      "ExamQuestion": {
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "answer_images": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Answer Images",
+            "type": "array"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "flagged": {
+            "title": "Flagged",
+            "type": "boolean"
+          },
+          "multiple_select": {
+            "title": "Multiple Select",
+            "type": "boolean"
+          },
+          "options": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "object"
+          },
+          "points": {
+            "title": "Points",
+            "type": "number"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "question_type": {
+            "title": "Question Type",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExamResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "entry_id",
+          "points",
+          "question",
+          "question_type",
+          "options",
+          "multiple_select",
+          "answer",
+          "flagged",
+          "answer_images",
+          "result"
+        ],
+        "title": "ExamQuestion",
+        "type": "object"
+      },
+      "ExamResult": {
+        "properties": {
+          "correct_answer": {
+            "title": "Correct Answer",
+            "type": "string"
+          },
+          "earned_points": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earned Points"
+          },
+          "error_causes": {
+            "items": {
+              "enum": [
+                "careless_reading",
+                "concept_confusion",
+                "strategy_stuck",
+                "formula_misuse",
+                "calculation_slip",
+                "incomplete_cases"
+              ],
+              "type": "string"
+            },
+            "title": "Error Causes",
+            "type": "array"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "feedback": {
+            "default": "",
+            "title": "Feedback",
+            "type": "string"
+          },
+          "matched_blanks": {
+            "title": "Matched Blanks",
+            "type": "integer"
+          },
+          "points": {
+            "title": "Points",
+            "type": "number"
+          },
+          "total_blanks": {
+            "title": "Total Blanks",
+            "type": "integer"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "correct",
+                  "partial",
+                  "incorrect"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "verdict",
+          "matched_blanks",
+          "total_blanks",
+          "points",
+          "earned_points",
+          "correct_answer",
+          "explanation",
+          "error_causes"
+        ],
+        "title": "ExamResult",
+        "type": "object"
+      },
+      "ExamSaved": {
+        "properties": {
+          "submitted_at": {
+            "title": "Submitted At",
+            "type": "null"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "submitted_at"
+        ],
+        "title": "ExamSaved",
+        "type": "object"
+      },
       "ExportDocxRequest": {
         "properties": {
           "content": {
@@ -6134,6 +6795,11 @@
             ],
             "title": "Language",
             "type": "string"
+          },
+          "reuse_analysis": {
+            "default": true,
+            "title": "Reuse Analysis",
+            "type": "boolean"
           }
         },
         "title": "GenerateVariantsRequest",
@@ -6406,6 +7072,58 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HintRequest": {
+        "properties": {
+          "language": {
+            "default": "zh",
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "title": "HintRequest",
+        "type": "object"
+      },
+      "HintResponse": {
+        "properties": {
+          "cached": {
+            "default": false,
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "hint_1": {
+            "title": "Hint 1",
+            "type": "string"
+          },
+          "hint_2": {
+            "title": "Hint 2",
+            "type": "string"
+          },
+          "language": {
+            "default": "zh",
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "updated_at": {
+            "default": 0.0,
+            "title": "Updated At",
+            "type": "number"
+          }
+        },
+        "required": [
+          "hint_1",
+          "hint_2"
+        ],
+        "title": "HintResponse",
         "type": "object"
       },
       "ImaConfigUpdate": {
@@ -9580,6 +10298,11 @@
             "title": "Knowledge Point Id",
             "type": "string"
           },
+          "lineage_relation": {
+            "default": "",
+            "title": "Lineage Relation",
+            "type": "string"
+          },
           "mastery_path_id": {
             "default": "",
             "title": "Mastery Path Id",
@@ -9617,6 +10340,27 @@
             ],
             "title": "Origin Type",
             "type": "string"
+          },
+          "parent_entry_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Entry Id"
+          },
+          "parent_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParentEntrySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "pdf_sources": {
             "items": {
@@ -9768,6 +10512,28 @@
             },
             "title": "User Answer Images",
             "type": "array"
+          },
+          "variant_children": {
+            "items": {
+              "$ref": "#/components/schemas/VariantChildSummary"
+            },
+            "title": "Variant Children",
+            "type": "array"
+          },
+          "variant_plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VariantPlanSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "variant_tier": {
+            "default": "",
+            "title": "Variant Tier",
+            "type": "string"
           }
         },
         "required": [
@@ -10024,6 +10790,28 @@
         "title": "OccurrenceList",
         "type": "object"
       },
+      "OpenPracticePaper": {
+        "properties": {
+          "request_id": {
+            "maxLength": 100,
+            "minLength": 16,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_id",
+          "version"
+        ],
+        "title": "OpenPracticePaper",
+        "type": "object"
+      },
       "OrganizeNotesRequest": {
         "properties": {
           "material_ids": {
@@ -10196,6 +10984,210 @@
           "device_kind"
         ],
         "title": "PairResponse",
+        "type": "object"
+      },
+      "PaperAnswerRequest": {
+        "properties": {
+          "answer": {
+            "maxLength": 20000,
+            "title": "Answer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "PaperAnswerRequest",
+        "type": "object"
+      },
+      "PaperAnswerResult": {
+        "properties": {
+          "correct_answer": {
+            "title": "Correct Answer",
+            "type": "string"
+          },
+          "earned_points": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earned Points"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "matched_blanks": {
+            "title": "Matched Blanks",
+            "type": "integer"
+          },
+          "points": {
+            "title": "Points",
+            "type": "number"
+          },
+          "total_blanks": {
+            "title": "Total Blanks",
+            "type": "integer"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "correct",
+                  "partial",
+                  "incorrect"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "verdict",
+          "matched_blanks",
+          "total_blanks",
+          "points",
+          "earned_points",
+          "correct_answer",
+          "explanation"
+        ],
+        "title": "PaperAnswerResult",
+        "type": "object"
+      },
+      "PaperHistory": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PaperHistoryItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "items"
+        ],
+        "title": "PaperHistory",
+        "type": "object"
+      },
+      "PaperHistoryItem": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "question_count": {
+            "title": "Question Count",
+            "type": "integer"
+          },
+          "set_id": {
+            "title": "Set Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "set_id",
+          "name",
+          "created_at",
+          "question_count"
+        ],
+        "title": "PaperHistoryItem",
+        "type": "object"
+      },
+      "PaperQuestion": {
+        "properties": {
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "multiple_select": {
+            "title": "Multiple Select",
+            "type": "boolean"
+          },
+          "options": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "object"
+          },
+          "points": {
+            "title": "Points",
+            "type": "number"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "question_type": {
+            "title": "Question Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id",
+          "points",
+          "question",
+          "question_type",
+          "options",
+          "multiple_select"
+        ],
+        "title": "PaperQuestion",
+        "type": "object"
+      },
+      "ParentEntrySummary": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_correct": {
+            "default": false,
+            "title": "Is Correct",
+            "type": "boolean"
+          },
+          "question_preview": {
+            "default": "",
+            "title": "Question Preview",
+            "type": "string"
+          },
+          "resolved": {
+            "default": false,
+            "title": "Resolved",
+            "type": "boolean"
+          },
+          "result": {
+            "default": "",
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ParentEntrySummary",
         "type": "object"
       },
       "PartnerGroupMessageRequest": {
@@ -10830,6 +11822,24 @@
       },
       "PracticeAnalytics": {
         "properties": {
+          "average_retention": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Retention"
+          },
+          "curriculum_mastery": {
+            "items": {
+              "$ref": "#/components/schemas/PracticeCurriculumSubjectNode"
+            },
+            "title": "Curriculum Mastery",
+            "type": "array"
+          },
           "daily": {
             "items": {
               "$ref": "#/components/schemas/PracticeDailyCounts"
@@ -10845,6 +11855,31 @@
             "title": "End Date",
             "type": "string"
           },
+          "error_cause_trend": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PracticeErrorCauseTrend"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "first_attempt_coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PracticeFirstAttemptCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retention_count": {
+            "default": 0,
+            "title": "Retention Count",
+            "type": "integer"
+          },
           "sources": {
             "items": {
               "$ref": "#/components/schemas/PracticeSourceCounts"
@@ -10856,12 +11891,24 @@
             "title": "Start Date",
             "type": "string"
           },
+          "stubborn_questions": {
+            "items": {
+              "$ref": "#/components/schemas/PracticeStubbornQuestion"
+            },
+            "title": "Stubborn Questions",
+            "type": "array"
+          },
           "timezone": {
             "title": "Timezone",
             "type": "string"
           },
           "totals": {
             "$ref": "#/components/schemas/PracticeCounts"
+          },
+          "unassigned_section_questions": {
+            "default": 0,
+            "title": "Unassigned Section Questions",
+            "type": "integer"
           },
           "updated_at": {
             "title": "Updated At",
@@ -10879,6 +11926,201 @@
           "totals"
         ],
         "title": "PracticeAnalytics",
+        "type": "object"
+      },
+      "PracticeAssembly": {
+        "properties": {
+          "generated_count": {
+            "title": "Generated Count",
+            "type": "integer"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AssemblyItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "missing_difficulties": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Missing Difficulties",
+            "type": "object"
+          },
+          "missing_types": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Missing Types",
+            "type": "object"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "requested": {
+            "title": "Requested",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "requested",
+          "items",
+          "missing",
+          "missing_types",
+          "missing_difficulties",
+          "generated_count",
+          "warnings"
+        ],
+        "title": "PracticeAssembly",
+        "type": "object"
+      },
+      "PracticeBlueprint": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "difficulty_weights": {
+            "additionalProperties": {
+              "maximum": 1000.0,
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "easy",
+                "medium",
+                "hard"
+              ]
+            },
+            "title": "Difficulty Weights",
+            "type": "object"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "error_causes": {
+            "items": {
+              "enum": [
+                "careless_reading",
+                "concept_confusion",
+                "strategy_stuck",
+                "formula_misuse",
+                "calculation_slip",
+                "incomplete_cases"
+              ],
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Error Causes",
+            "type": "array"
+          },
+          "generate_variants": {
+            "default": false,
+            "title": "Generate Variants",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "preset": {
+            "default": "custom",
+            "enum": [
+              "weekly",
+              "weakness",
+              "chapter",
+              "custom"
+            ],
+            "title": "Preset",
+            "type": "string"
+          },
+          "section_ids": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Section Ids",
+            "type": "array"
+          },
+          "type_counts": {
+            "additionalProperties": {
+              "maximum": 200.0,
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "single_choice",
+                "multi_choice",
+                "fill_blank",
+                "short_answer",
+                "true_false"
+              ]
+            },
+            "title": "Type Counts",
+            "type": "object"
+          },
+          "use_variants": {
+            "default": false,
+            "title": "Use Variants",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PracticeBlueprint",
         "type": "object"
       },
       "PracticeCounts": {
@@ -10902,6 +12144,260 @@
           "reviews"
         ],
         "title": "PracticeCounts",
+        "type": "object"
+      },
+      "PracticeCurriculumChapterNode": {
+        "properties": {
+          "average_retention": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Retention"
+          },
+          "covered": {
+            "title": "Covered",
+            "type": "integer"
+          },
+          "due": {
+            "title": "Due",
+            "type": "integer"
+          },
+          "first_attempt_accuracy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Attempt Accuracy"
+          },
+          "first_correct": {
+            "title": "First Correct",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mistakes": {
+            "title": "Mistakes",
+            "type": "integer"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "retention_count": {
+            "default": 0,
+            "title": "Retention Count",
+            "type": "integer"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/PracticeCurriculumSectionNode"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unresolved": {
+            "title": "Unresolved",
+            "type": "integer"
+          },
+          "volume_title": {
+            "default": "",
+            "title": "Volume Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "title",
+          "total",
+          "covered",
+          "first_correct",
+          "mistakes",
+          "unresolved",
+          "due"
+        ],
+        "title": "PracticeCurriculumChapterNode",
+        "type": "object"
+      },
+      "PracticeCurriculumSectionNode": {
+        "properties": {
+          "average_retention": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Retention"
+          },
+          "covered": {
+            "title": "Covered",
+            "type": "integer"
+          },
+          "due": {
+            "title": "Due",
+            "type": "integer"
+          },
+          "first_attempt_accuracy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Attempt Accuracy"
+          },
+          "first_correct": {
+            "title": "First Correct",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mistakes": {
+            "title": "Mistakes",
+            "type": "integer"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "retention_count": {
+            "default": 0,
+            "title": "Retention Count",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unresolved": {
+            "title": "Unresolved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "title",
+          "total",
+          "covered",
+          "first_correct",
+          "mistakes",
+          "unresolved",
+          "due"
+        ],
+        "title": "PracticeCurriculumSectionNode",
+        "type": "object"
+      },
+      "PracticeCurriculumSubjectNode": {
+        "properties": {
+          "average_retention": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Retention"
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/PracticeCurriculumChapterNode"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "covered": {
+            "title": "Covered",
+            "type": "integer"
+          },
+          "due": {
+            "title": "Due",
+            "type": "integer"
+          },
+          "first_attempt_accuracy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Attempt Accuracy"
+          },
+          "first_correct": {
+            "title": "First Correct",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mistakes": {
+            "title": "Mistakes",
+            "type": "integer"
+          },
+          "retention_count": {
+            "default": 0,
+            "title": "Retention Count",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unresolved": {
+            "title": "Unresolved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "total",
+          "covered",
+          "first_correct",
+          "mistakes",
+          "unresolved",
+          "due"
+        ],
+        "title": "PracticeCurriculumSubjectNode",
         "type": "object"
       },
       "PracticeDailyCounts": {
@@ -10932,6 +12428,293 @@
         "title": "PracticeDailyCounts",
         "type": "object"
       },
+      "PracticeErrorCauseDay": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "careless_reading",
+                "concept_confusion",
+                "strategy_stuck",
+                "formula_misuse",
+                "calculation_slip",
+                "incomplete_cases"
+              ]
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "total",
+          "counts"
+        ],
+        "title": "PracticeErrorCauseDay",
+        "type": "object"
+      },
+      "PracticeErrorCauseSummary": {
+        "properties": {
+          "all_time_questions": {
+            "default": 0,
+            "title": "All Time Questions",
+            "type": "integer"
+          },
+          "cause": {
+            "enum": [
+              "careless_reading",
+              "concept_confusion",
+              "strategy_stuck",
+              "formula_misuse",
+              "calculation_slip",
+              "incomplete_cases"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "count_30d": {
+            "title": "Count 30D",
+            "type": "integer"
+          },
+          "previous_30d": {
+            "default": 0,
+            "title": "Previous 30D",
+            "type": "integer"
+          },
+          "share_30d": {
+            "default": 0.0,
+            "title": "Share 30D",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cause",
+          "count_30d"
+        ],
+        "title": "PracticeErrorCauseSummary",
+        "type": "object"
+      },
+      "PracticeErrorCauseTrend": {
+        "properties": {
+          "causes": {
+            "items": {
+              "$ref": "#/components/schemas/PracticeErrorCauseSummary"
+            },
+            "title": "Causes",
+            "type": "array"
+          },
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/PracticeErrorCauseDay"
+            },
+            "title": "Daily",
+            "type": "array"
+          },
+          "end_date": {
+            "title": "End Date",
+            "type": "string"
+          },
+          "start_date": {
+            "title": "Start Date",
+            "type": "string"
+          },
+          "total_events": {
+            "title": "Total Events",
+            "type": "integer"
+          },
+          "unannotated_events": {
+            "default": 0,
+            "title": "Unannotated Events",
+            "type": "integer"
+          },
+          "window_days": {
+            "default": 30,
+            "title": "Window Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date",
+          "total_events",
+          "causes",
+          "daily"
+        ],
+        "title": "PracticeErrorCauseTrend",
+        "type": "object"
+      },
+      "PracticeExam": {
+        "properties": {
+          "deadline_at": {
+            "title": "Deadline At",
+            "type": "number"
+          },
+          "duration_minutes": {
+            "title": "Duration Minutes",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExamQuestion"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "server_now": {
+            "title": "Server Now",
+            "type": "number"
+          },
+          "set_id": {
+            "title": "Set Id",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "number"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "set_id",
+          "name",
+          "duration_minutes",
+          "started_at",
+          "deadline_at",
+          "server_now",
+          "submitted_at",
+          "version",
+          "items"
+        ],
+        "title": "PracticeExam",
+        "type": "object"
+      },
+      "PracticeFirstAttemptCoverage": {
+        "properties": {
+          "covered_questions": {
+            "title": "Covered Questions",
+            "type": "integer"
+          },
+          "first_attempt_accuracy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Attempt Accuracy"
+          },
+          "first_attempt_correct": {
+            "title": "First Attempt Correct",
+            "type": "integer"
+          },
+          "legacy_overwritten_questions": {
+            "default": 0,
+            "title": "Legacy Overwritten Questions",
+            "type": "integer"
+          },
+          "total_questions": {
+            "title": "Total Questions",
+            "type": "integer"
+          },
+          "unattempted_questions": {
+            "default": 0,
+            "title": "Unattempted Questions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_questions",
+          "covered_questions",
+          "first_attempt_correct"
+        ],
+        "title": "PracticeFirstAttemptCoverage",
+        "type": "object"
+      },
+      "PracticePaper": {
+        "properties": {
+          "blueprint": {
+            "additionalProperties": true,
+            "title": "Blueprint",
+            "type": "object"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PaperQuestion"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "set_id": {
+            "title": "Set Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "set_id",
+          "name",
+          "duration_minutes",
+          "blueprint",
+          "items"
+        ],
+        "title": "PracticePaper",
+        "type": "object"
+      },
       "PracticeQuestion": {
         "properties": {
           "content_workspace_id": {
@@ -10958,6 +12741,127 @@
           "state"
         ],
         "title": "PracticeQuestion",
+        "type": "object"
+      },
+      "PracticeQueueCount": {
+        "properties": {
+          "round_count": {
+            "title": "Round Count",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "round_count"
+        ],
+        "title": "PracticeQueueCount",
+        "type": "object"
+      },
+      "PracticeSetDetail": {
+        "properties": {
+          "blueprint": {
+            "additionalProperties": true,
+            "title": "Blueprint",
+            "type": "object"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "entry_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Entry Ids",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PracticeSetItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "id",
+          "entry_ids",
+          "version",
+          "duration_minutes",
+          "blueprint",
+          "items"
+        ],
+        "title": "PracticeSetDetail",
+        "type": "object"
+      },
+      "PracticeSetItem": {
+        "properties": {
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "points": {
+            "title": "Points",
+            "type": "number"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id",
+          "points",
+          "question"
+        ],
+        "title": "PracticeSetItem",
+        "type": "object"
+      },
+      "PracticeSetItemInput": {
+        "properties": {
+          "entry_id": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9.223372036854776e+18,
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "points": {
+            "default": 1,
+            "exclusiveMinimum": 0.0,
+            "title": "Points",
+            "type": "number"
+          }
+        },
+        "required": [
+          "entry_id"
+        ],
+        "title": "PracticeSetItemInput",
         "type": "object"
       },
       "PracticeSetName": {
@@ -11003,6 +12907,91 @@
         "title": "PracticeSourceCounts",
         "type": "object"
       },
+      "PracticeStubbornQuestion": {
+        "properties": {
+          "difficulty": {
+            "default": "",
+            "title": "Difficulty",
+            "type": "string"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "error_causes": {
+            "items": {
+              "enum": [
+                "careless_reading",
+                "concept_confusion",
+                "strategy_stuck",
+                "formula_misuse",
+                "calculation_slip",
+                "incomplete_cases"
+              ],
+              "type": "string"
+            },
+            "title": "Error Causes",
+            "type": "array"
+          },
+          "has_variant_plan": {
+            "default": false,
+            "title": "Has Variant Plan",
+            "type": "boolean"
+          },
+          "lapses": {
+            "minimum": 3.0,
+            "title": "Lapses",
+            "type": "integer"
+          },
+          "question_preview": {
+            "title": "Question Preview",
+            "type": "string"
+          },
+          "question_type": {
+            "default": "",
+            "title": "Question Type",
+            "type": "string"
+          },
+          "resolved": {
+            "default": false,
+            "title": "Resolved",
+            "type": "boolean"
+          },
+          "review_count": {
+            "default": 0,
+            "title": "Review Count",
+            "type": "integer"
+          },
+          "textbook_section_id": {
+            "default": "",
+            "title": "Textbook Section Id",
+            "type": "string"
+          },
+          "textbook_section_title": {
+            "default": "",
+            "title": "Textbook Section Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id",
+          "question_preview",
+          "lapses"
+        ],
+        "title": "PracticeStubbornQuestion",
+        "type": "object"
+      },
       "PracticeSummary": {
         "properties": {
           "day_end": {
@@ -11032,8 +13021,31 @@
             "title": "Overdue",
             "type": "integer"
           },
+          "plan": {
+            "$ref": "#/components/schemas/ReviewPlan"
+          },
+          "remaining_new": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining New"
+          },
           "reviewed_today": {
             "title": "Reviewed Today",
+            "type": "integer"
+          },
+          "sprint_remaining": {
+            "title": "Sprint Remaining",
+            "type": "integer"
+          },
+          "stubborn_due": {
+            "default": 0,
+            "title": "Stubborn Due",
             "type": "integer"
           },
           "timezone": {
@@ -11046,6 +13058,9 @@
           }
         },
         "required": [
+          "plan",
+          "remaining_new",
+          "sprint_remaining",
           "total",
           "mistakes",
           "due",
@@ -11056,6 +13071,39 @@
           "timezone"
         ],
         "title": "PracticeSummary",
+        "type": "object"
+      },
+      "PracticeWorksheet": {
+        "properties": {
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorksheetQuestion"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "duration_minutes",
+          "items"
+        ],
+        "title": "PracticeWorksheet",
         "type": "object"
       },
       "ProbeFolderRequest": {
@@ -11470,12 +13518,17 @@
         "type": "object"
       },
       "QuestionVariantList": {
-        "description": "The generated set plus the teacher's read of the source question.\n\n``analysis`` is the 母题拆解 Markdown (考点 / 题眼 / 易错) and\n``method_table`` the 通法总结 table. Both are preview-only teaching aids:\nthey are not filed into the bank when the learner keeps the variants.",
+        "description": "The generated set plus the persisted mother-question analysis & SOP.",
         "properties": {
           "analysis": {
             "default": "",
             "title": "Analysis",
             "type": "string"
+          },
+          "cached": {
+            "default": false,
+            "title": "Cached",
+            "type": "boolean"
           },
           "method_table": {
             "default": "",
@@ -11487,6 +13540,17 @@
             "title": "Summary",
             "type": "string"
           },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
           "variants": {
             "items": {
               "$ref": "#/components/schemas/QuestionVariantItem"
@@ -11495,9 +13559,6 @@
             "type": "array"
           }
         },
-        "required": [
-          "variants"
-        ],
         "title": "QuestionVariantList",
         "type": "object"
       },
@@ -12492,13 +14553,139 @@
         "title": "ReviewPathCount",
         "type": "object"
       },
+      "ReviewPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "balance": {
+            "default": true,
+            "title": "Balance",
+            "type": "boolean"
+          },
+          "daily_new_limit": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily New Limit"
+          },
+          "desired_retention": {
+            "default": 0.9,
+            "maximum": 0.99,
+            "minimum": 0.7,
+            "title": "Desired Retention",
+            "type": "number"
+          },
+          "exam_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exam Date"
+          },
+          "section_ids": {
+            "items": {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Section Ids",
+            "type": "array"
+          },
+          "timezone": {
+            "default": "UTC",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Timezone",
+            "type": "string"
+          },
+          "verify_stubborn": {
+            "default": false,
+            "title": "Verify Stubborn",
+            "type": "boolean"
+          },
+          "version": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "title": "ReviewPlan",
+        "type": "object"
+      },
       "ReviewRequest": {
         "properties": {
+          "ai_judgment": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Ai Judgment",
+            "type": "string"
+          },
           "answer": {
             "default": "",
             "maxLength": 20000,
             "title": "Answer",
             "type": "string"
+          },
+          "answer_images": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AnswerImageUpload"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Images"
+          },
+          "error_causes": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "careless_reading",
+                    "concept_confusion",
+                    "strategy_stuck",
+                    "formula_misuse",
+                    "calculation_slip",
+                    "incomplete_cases"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Causes"
+          },
+          "hints_used": {
+            "default": 0,
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Hints Used",
+            "type": "integer"
+          },
+          "include_verdict": {
+            "default": false,
+            "title": "Include Verdict",
+            "type": "boolean"
           },
           "rating": {
             "enum": [
@@ -12521,6 +14708,29 @@
             "default": false,
             "title": "Self Report",
             "type": "boolean"
+          },
+          "timezone": {
+            "default": "UTC",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Timezone",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "correct",
+                  "partial",
+                  "incorrect"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
           },
           "version": {
             "minimum": 0.0,
@@ -12684,6 +14894,40 @@
             "maxLength": 20000,
             "title": "Correct Answer",
             "type": "string"
+          },
+          "dedup_action": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "merge_existing",
+              "merge_mistake",
+              "save_as_variant",
+              "save_new"
+            ],
+            "title": "Dedup Action",
+            "type": "string"
+          },
+          "dedup_match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DedupMatchItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dedup_target_id": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dedup Target Id"
           },
           "difficulty": {
             "default": "",
@@ -13867,6 +16111,41 @@
           "content"
         ],
         "title": "SoulUpdateBody",
+        "type": "object"
+      },
+      "StartExam": {
+        "properties": {
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "request_id": {
+            "maxLength": 100,
+            "minLength": 16,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_id",
+          "version"
+        ],
+        "title": "StartExam",
         "type": "object"
       },
       "StarterPrompt": {
@@ -15557,6 +17836,20 @@
             ],
             "default": null
           },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Client IANA time zone for calendar-day statistics.",
+            "title": "Timezone"
+          },
           "tools": {
             "anyOf": [
               {
@@ -16569,6 +18862,56 @@
         "title": "UpdatePersonaRequest",
         "type": "object"
       },
+      "UpdatePracticeSet": {
+        "properties": {
+          "blueprint": {
+            "additionalProperties": true,
+            "title": "Blueprint",
+            "type": "object"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9.223372036854776e+18,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PracticeSetItemInput"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "items"
+        ],
+        "title": "UpdatePracticeSet",
+        "type": "object"
+      },
       "UpdateProfileRequest": {
         "description": "Payload for the PUT /profile endpoint.",
         "properties": {
@@ -17423,6 +19766,116 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "VariantChildSummary": {
+        "properties": {
+          "difficulty": {
+            "default": "",
+            "title": "Difficulty",
+            "type": "string"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_correct": {
+            "default": false,
+            "title": "Is Correct",
+            "type": "boolean"
+          },
+          "lineage_relation": {
+            "default": "variant",
+            "title": "Lineage Relation",
+            "type": "string"
+          },
+          "mastered": {
+            "default": false,
+            "title": "Mastered",
+            "type": "boolean"
+          },
+          "parent_entry_id": {
+            "title": "Parent Entry Id",
+            "type": "integer"
+          },
+          "question_preview": {
+            "default": "",
+            "title": "Question Preview",
+            "type": "string"
+          },
+          "question_type": {
+            "default": "",
+            "title": "Question Type",
+            "type": "string"
+          },
+          "resolved": {
+            "default": false,
+            "title": "Resolved",
+            "type": "boolean"
+          },
+          "result": {
+            "default": "",
+            "title": "Result",
+            "type": "string"
+          },
+          "review_count": {
+            "default": 0,
+            "title": "Review Count",
+            "type": "integer"
+          },
+          "variant_tier": {
+            "default": "",
+            "title": "Variant Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "parent_entry_id"
+        ],
+        "title": "VariantChildSummary",
+        "type": "object"
+      },
+      "VariantPlanSummary": {
+        "properties": {
+          "analysis": {
+            "default": "",
+            "title": "Analysis",
+            "type": "string"
+          },
+          "method_table": {
+            "default": "",
+            "title": "Method Table",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "updated_at": {
+            "default": 0.0,
+            "title": "Updated At",
+            "type": "number"
+          },
+          "variant_count": {
+            "default": 0,
+            "title": "Variant Count",
+            "type": "integer"
+          }
+        },
+        "title": "VariantPlanSummary",
+        "type": "object"
+      },
       "VideoLearningSettingsRequest": {
         "properties": {
           "default_provider": {
@@ -17785,6 +20238,47 @@
           "event_id"
         ],
         "title": "WhiteboardPinRequest",
+        "type": "object"
+      },
+      "WorksheetQuestion": {
+        "properties": {
+          "correct_answer": {
+            "title": "Correct Answer",
+            "type": "string"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "options": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "object"
+          },
+          "points": {
+            "title": "Points",
+            "type": "number"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "points",
+          "question",
+          "options",
+          "correct_answer",
+          "explanation"
+        ],
+        "title": "WorksheetQuestion",
         "type": "object"
       },
       "WorkspaceCreateRequest": {
@@ -49732,6 +52226,40 @@
             }
           },
           {
+            "in": "query",
+            "name": "family_root_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Family Root Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "similar_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Similar To"
+            }
+          },
+          {
             "description": "Only entries filed under no category — the triage inbox. Ignored when category_id is set.",
             "in": "query",
             "name": "uncategorized",
@@ -50724,8 +53252,81 @@
       }
     },
     "/api/question-notebook/entries/{entry_id}/variants": {
+      "get": {
+        "description": "Return any previously generated mother-question analysis, SOP, and variants.",
+        "operationId": "get_entry_variants_api_question_notebook_entries__entry_id__variants_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionVariantList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Entry Variants",
+        "tags": [
+          "question-notebook"
+        ]
+      },
       "post": {
-        "description": "Generate practice variants of one bank question without saving them.",
+        "description": "Generate practice variants of one bank question and persist the mother analysis + plan.",
         "operationId": "generate_entry_variants_api_question_notebook_entries__entry_id__variants_post",
         "parameters": [
           {
@@ -51043,6 +53644,615 @@
           }
         },
         "summary": "Practice Analytics",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/exams": {
+      "get": {
+        "operationId": "list_exams_api_question_notebook_practice_exams_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExamHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Exams",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/exams/{exam_id}": {
+      "get": {
+        "operationId": "get_exam_api_question_notebook_practice_exams__exam_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exam_id",
+            "required": true,
+            "schema": {
+              "title": "Exam Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeExam"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Exam",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/exams/{exam_id}/grade": {
+      "post": {
+        "operationId": "grade_pending_questions_api_question_notebook_practice_exams__exam_id__grade_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exam_id",
+            "required": true,
+            "schema": {
+              "title": "Exam Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExamBatchGrade"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeExam"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Grade Pending Questions",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/exams/{exam_id}/mistakes": {
+      "post": {
+        "operationId": "import_exam_mistakes_api_question_notebook_practice_exams__exam_id__mistakes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exam_id",
+            "required": true,
+            "schema": {
+              "title": "Exam Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExamMistakes"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExamMistakeCounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Exam Mistakes",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/exams/{exam_id}/questions/{entry_id}/grade": {
+      "post": {
+        "operationId": "grade_exam_api_question_notebook_practice_exams__exam_id__questions__entry_id__grade_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exam_id",
+            "required": true,
+            "schema": {
+              "title": "Exam Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExamGrade"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeExam"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Grade Exam",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/exams/{exam_id}/save": {
+      "post": {
+        "operationId": "save_exam_api_question_notebook_practice_exams__exam_id__save_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exam_id",
+            "required": true,
+            "schema": {
+              "title": "Exam Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "compact",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Compact",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExamChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PracticeExam"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ExamSaved"
+                    }
+                  ],
+                  "title": "Response Save Exam Api Question Notebook Practice Exams  Exam Id  Save Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Exam",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/exams/{exam_id}/submit": {
+      "post": {
+        "operationId": "submit_exam_api_question_notebook_practice_exams__exam_id__submit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exam_id",
+            "required": true,
+            "schema": {
+              "title": "Exam Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExamChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeExam"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Exam",
         "tags": [
           "practice"
         ]
@@ -51381,6 +54591,261 @@
           }
         },
         "summary": "Local Exercises",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/papers": {
+      "get": {
+        "operationId": "list_papers_api_question_notebook_practice_papers_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Papers",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/papers/{paper_id}": {
+      "get": {
+        "operationId": "get_paper_api_question_notebook_practice_papers__paper_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "title": "Paper Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticePaper"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Paper",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/papers/{paper_id}/questions/{entry_id}/check": {
+      "post": {
+        "operationId": "check_paper_answer_api_question_notebook_practice_papers__paper_id__questions__entry_id__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "title": "Paper Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaperAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperAnswerResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Paper Answer",
         "tags": [
           "practice"
         ]
@@ -52661,6 +56126,81 @@
         ]
       }
     },
+    "/api/question-notebook/practice/plan": {
+      "put": {
+        "operationId": "update_review_plan_api_question_notebook_practice_plan_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewPlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Review Plan",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
     "/api/question-notebook/practice/question-lessons/solve": {
       "post": {
         "description": "Give pasted questions an ordinary notebook entry once a solution is ready.",
@@ -53497,6 +57037,90 @@
         ]
       }
     },
+    "/api/question-notebook/practice/questions/{entry_id}/hints": {
+      "post": {
+        "operationId": "hints_api_question_notebook_practice_questions__entry_id__hints_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HintRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HintResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hints",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
     "/api/question-notebook/practice/questions/{entry_id}/review": {
       "post": {
         "operationId": "review_api_question_notebook_practice_questions__entry_id__review_post",
@@ -53585,6 +57209,32 @@
         "parameters": [
           {
             "in": "query",
+            "name": "priority",
+            "required": false,
+            "schema": {
+              "default": "overdue",
+              "enum": [
+                "overdue",
+                "stubborn"
+              ],
+              "title": "Priority",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
             "name": "timezone",
             "required": false,
             "schema": {
@@ -53611,14 +57261,50 @@
           },
           {
             "in": "query",
-            "name": "limit",
+            "name": "textbook_section_id",
             "required": false,
             "schema": {
-              "default": 20,
-              "maximum": 100,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
+              "default": "",
+              "maxLength": 80,
+              "title": "Textbook Section Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error_cause",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "careless_reading",
+                    "concept_confusion",
+                    "strategy_stuck",
+                    "formula_misuse",
+                    "calculation_slip",
+                    "incomplete_cases"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "",
+                  "type": "string"
+                }
+              ],
+              "default": "",
+              "title": "Error Cause"
+            }
+          },
+          {
+            "in": "query",
+            "name": "difficulty",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 50,
+              "title": "Difficulty",
+              "type": "string"
             }
           },
           {
@@ -53681,6 +57367,157 @@
           }
         },
         "summary": "Queue",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/queue/count": {
+      "get": {
+        "operationId": "queue_count_api_question_notebook_practice_queue_count_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "timezone",
+            "required": false,
+            "schema": {
+              "default": "UTC",
+              "title": "Timezone",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "textbook_section_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 80,
+              "title": "Textbook Section Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error_cause",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "careless_reading",
+                    "concept_confusion",
+                    "strategy_stuck",
+                    "formula_misuse",
+                    "calculation_slip",
+                    "incomplete_cases"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "",
+                  "type": "string"
+                }
+              ],
+              "default": "",
+              "title": "Error Cause"
+            }
+          },
+          {
+            "in": "query",
+            "name": "difficulty",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 50,
+              "title": "Difficulty",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeQueueCount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Queue Count",
         "tags": [
           "practice"
         ]
@@ -53828,6 +57665,81 @@
         ]
       }
     },
+    "/api/question-notebook/practice/sets/assemble": {
+      "post": {
+        "operationId": "assemble_practice_set_api_question_notebook_practice_sets_assemble_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssemblyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeAssembly"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Assemble Practice Set",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
     "/api/question-notebook/practice/sets/{set_id}": {
       "delete": {
         "operationId": "delete_set_api_question_notebook_practice_sets__set_id__delete",
@@ -53895,6 +57807,78 @@
           }
         },
         "summary": "Delete Set",
+        "tags": [
+          "practice"
+        ]
+      },
+      "get": {
+        "operationId": "get_set_api_question_notebook_practice_sets__set_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "title": "Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeSetDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Set",
         "tags": [
           "practice"
         ]
@@ -53975,6 +57959,330 @@
           }
         },
         "summary": "Rename Set",
+        "tags": [
+          "practice"
+        ]
+      },
+      "put": {
+        "operationId": "update_set_api_question_notebook_practice_sets__set_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "title": "Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePracticeSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeSetDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Set",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/sets/{set_id}/exams": {
+      "post": {
+        "operationId": "start_exam_api_question_notebook_practice_sets__set_id__exams_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "title": "Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartExam"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeExam"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Exam",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/sets/{set_id}/papers": {
+      "post": {
+        "operationId": "open_paper_api_question_notebook_practice_sets__set_id__papers_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "title": "Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenPracticePaper"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticePaper"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Paper",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/sets/{set_id}/print": {
+      "get": {
+        "operationId": "print_practice_set_api_question_notebook_practice_sets__set_id__print_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "title": "Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeWorksheet"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Print Practice Set",
         "tags": [
           "practice"
         ]

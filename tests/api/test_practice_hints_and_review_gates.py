@@ -2,8 +2,101 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+
+import pytest
+
 from deeptutor.api.routers.quiz_judge import extract_judge_verdict
 from deeptutor.services.practice.scheduler import DAY
+from deeptutor.services.practice.variants import QuestionVariantStore
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"question_type": "multi_choice"},
+        {"correct_answer": "B"},
+        {"explanation": "Use a different derivation"},
+    ],
+    ids=lambda change: next(iter(change)),
+)
+def test_hints_use_current_key_solution_and_mother_analysis(
+    phase1_app, seed_entry, monkeypatch, change
+):
+    store, _repo, client = phase1_app
+    entry = seed_entry(store)
+    eid = entry["id"]
+    plans = QuestionVariantStore(store.db_path)
+    plans.save(
+        entry,
+        {
+            "analysis": "Original analysis",
+            "core_method": "Original method",
+            "reference_answer": "C",
+        },
+    )
+    prompts = []
+
+    async def complete(prompt, **kwargs):
+        prompts.append(json.loads(prompt))
+        return json.dumps({"hint_1": f"Direction {len(prompts)}", "hint_2": "Try the first step"})
+
+    monkeypatch.setattr("deeptutor.services.practice.hints.complete", complete)
+    hints_url = f"/practice/questions/{eid}/hints"
+    assert client.post(hints_url, json={}).json()["hint_1"] == "Direction 1"
+    assert prompts[0]["core_method"] == "Original method"
+    # A different method for the same mother question also changes the hints.
+    plans.save(entry, {"analysis": "Second analysis", "core_method": "Second method"})
+    assert client.post(hints_url, json={}).json()["hint_1"] == "Direction 2"
+    assert prompts[1]["mother_analysis"] == "Second analysis"
+    assert client.patch(f"/bank/entries/{eid}", json={"difficulty": "hard"}).is_success
+    assert client.post(hints_url, json={}).json()["cached"] is True
+
+    assert client.patch(f"/bank/entries/{eid}", json=change).is_success
+    updated = client.get(f"/bank/entries/{eid}").json()
+    assert updated["variant_plan"] is None
+    assert plans.get(updated) is None
+    assert client.post(hints_url, json={}).json()["hint_1"] == "Direction 3"
+    assert all(prompts[-1][field] == value for field, value in change.items())
+    assert "mother_analysis" not in prompts[-1] and "core_method" not in prompts[-1]
+    assert client.post(hints_url, json={}).json()["cached"] is True
+    assert len(prompts) == 3
+    # A partial new plan cannot inherit the old solution or method.
+    plans.save(updated, {"analysis": "New content"})
+    assert plans.get(updated)["core_method"] == ""
+    assert plans.get(updated)["reference_answer"] == ""
+
+
+def test_legacy_stem_only_cache_is_not_used_after_upgrade(phase1_app, seed_entry, monkeypatch):
+    store, repo, client = phase1_app
+    entry = seed_entry(store)
+    legacy_digest = hashlib.sha256(
+        json.dumps(
+            {"q": entry["question"], "o": entry["options"]},
+            sort_keys=True,
+            ensure_ascii=False,
+        ).encode()
+    ).hexdigest()
+    with repo.connect() as conn:
+        conn.execute(
+            """INSERT INTO question_variant_plans (entry_id, question_digest, analysis, updated_at)
+               VALUES (?, ?, 'unverified old solution', 0)""",
+            (entry["id"], legacy_digest),
+        )
+        conn.execute(
+            """INSERT INTO practice_question_hints VALUES (?, ?, 'old hint', 'old method', 'zh', 0)""",
+            (entry["id"], legacy_digest),
+        )
+
+    async def complete(prompt, **kwargs):
+        assert "unverified old solution" not in prompt
+        return '{"hint_1":"New direction","hint_2":"New first step"}'
+
+    monkeypatch.setattr("deeptutor.services.practice.hints.complete", complete)
+    assert QuestionVariantStore(store.db_path).get(entry) is None
+    fresh = client.post(f"/practice/questions/{entry['id']}/hints", json={}).json()
+    assert fresh["cached"] is False and fresh["hint_1"] == "New direction"
 
 
 def test_hints_cache_invalidate_on_stem_edit(phase1_app, seed_entry, monkeypatch) -> None:

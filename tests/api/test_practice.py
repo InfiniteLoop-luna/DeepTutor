@@ -219,6 +219,96 @@ def test_timezone_due_order_and_resolved_entries(bank):
     )
 
 
+@pytest.mark.parametrize("total", [21, 101])
+def test_due_queue_count_matches_capped_filtered_round_without_loading_entries(
+    bank, monkeypatch, total
+):
+    store, repo, client = bank
+    asyncio.run(store.ensure_notebook_session("lesson", "Lesson"))
+    asyncio.run(
+        store.upsert_notebook_entries(
+            "lesson",
+            [
+                {
+                    "question_id": f"q{i}",
+                    "question": f"Question {i}",
+                    "result": "incorrect",
+                    "textbook_section_id": "b1-4.3.2",
+                    "difficulty": "medium",
+                    "error_causes": ["careless_reading"],
+                }
+                for i in range(total + 2)
+            ],
+        )
+    )
+    category = asyncio.run(store.create_category("Revision"))
+    with repo.connect() as conn:
+        conn.execute("UPDATE practice_review_state SET due_at=0")
+        conn.execute(
+            "INSERT INTO notebook_entry_categories (entry_id, category_id) "
+            "SELECT id, ? FROM notebook_entries WHERE question_id != ?",
+            (category["id"], f"q{total}"),
+        )
+        conn.execute(
+            "UPDATE practice_review_state SET due_at=9999999999 WHERE entry_id IN "
+            "(SELECT id FROM notebook_entries WHERE question_id=?)",
+            (f"q{total + 1}",),
+        )
+
+    scope = {
+        "category_id": category["id"],
+        "textbook_section_id": "b1-4",
+        "difficulty": "medium",
+        "error_cause": "careless_reading",
+        "timezone": "Asia/Shanghai",
+    }
+    queue = client.get("/practice/queue", params={**scope, "priority": "stubborn"})
+    assert queue.status_code == 200 and len(queue.json()) == 20
+
+    async def fail_if_hydrated(*args, **kwargs):
+        pytest.fail("Queue counts must not fetch individual notebook entries")
+
+    monkeypatch.setattr(store, "get_notebook_entry", fail_if_hydrated)
+    endpoint = "/practice/queue/count"
+    assert client.get(endpoint, params=scope).json() == {"total": total, "round_count": 20}
+    assert client.get(endpoint, params={**scope, "limit": 100}).json() == {
+        "total": total,
+        "round_count": min(total, 100),
+    }
+    for restriction in [
+        {"difficulty": "hard"},
+        {"error_cause": "incomplete_cases"},
+        {"category_id": -1},
+        {"textbook_section_id": "x2-5"},
+    ]:
+        assert client.get(endpoint, params={**scope, **restriction}).json() == {
+            "total": 0,
+            "round_count": 0,
+        }
+    assert client.get(endpoint, params={"textbook_section_id": "unknown"}).status_code == 422
+
+
+def test_queue_never_pairs_old_question_text_with_a_newer_review_version(bank, monkeypatch):
+    store, repo, client = bank
+    entry = seed(store)
+    entry_id = entry["id"]
+    with repo.connect() as conn:
+        conn.execute("UPDATE practice_review_state SET due_at=0 WHERE entry_id=?", (entry_id,))
+    previous_version = repo.state(entry_id)["version"]
+    get_entry = store.get_notebook_entry
+
+    async def edit_after_read(entry_id):
+        snapshot = await get_entry(entry_id)
+        await store.update_notebook_entry(entry_id, {"question": "Revised question"})
+        return snapshot
+
+    monkeypatch.setattr(store, "get_notebook_entry", edit_after_read)
+    (queued,) = client.get("/practice/queue").json()
+    assert queued["entry"]["question"] == entry["question"]
+    assert queued["state"]["version"] == previous_version
+    assert repo.state(entry_id)["version"] > previous_version
+
+
 def test_first_mistake_timestamp_follows_first_failed_practice(bank):
     store, repo, _ = bank
     entry = seed(store, result="ungraded")
@@ -360,7 +450,7 @@ def test_cross_origin_photo_and_chat_mistakes_reactivate_the_same_question(bank,
     assert again["user_answer"] == "3 again" and again["user_answer_images"] == [image]
     assert again["correct_answer"] == "B" and again["explanation"] == "Add two pairs."
     state = again["practice"]
-    assert state["lapses"] == reviewed["lapses"] + 1 and state["version"] == reviewed["version"] + 1
+    assert state["lapses"] == reviewed["lapses"] and state["version"] == reviewed["version"] + 1
     assert state["first_wrong_at"] == first["practice"]["first_wrong_at"]
     assert state["due_at"] == again["updated_at"] + DAY
     assert state["streak"] == 0 and state["interval_days"] == 1
@@ -385,11 +475,17 @@ def test_concurrent_chat_retries_count_once_per_turn(bank):
     assert updated["score_trend"] == "declined" and updated["attempt_count"] == 2
     assert repo.state(entry["id"])["lapses"] == 0
     asyncio.run(store.record_mistake("lesson", {**chat, "turn_id": "turn-2"}))
-    assert repo.state(entry["id"])["lapses"] == 1
+    assert repo.state(entry["id"])["lapses"] == 0
     archive = {**chat, "mistake_request_id": "archive:photographed-problem"}
     for retry_turn in ["shortcut-1", "shortcut-2"]:
         asyncio.run(store.record_mistake("lesson", {**archive, "turn_id": retry_turn}))
-    assert repo.state(entry["id"])["lapses"] == 2
+    asyncio.run(store.record_mistake("lesson", {**chat, "turn_id": "turn-3"}))
+    state = repo.state(entry["id"])
+    assert state["lapses"] == state["review_count"] == 0
+    assert not repo.analytics("UTC")["stubborn_questions"]
+    with repo.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM practice_mistake_events").fetchone()[0] == 3
+    assert repo.review(entry["id"], "retry", state["version"], "again", "A")["lapses"] == 1
 
 
 def test_error_cause_upsert_filter_patch_and_migration(bank):
@@ -418,6 +514,7 @@ def test_error_cause_upsert_filter_patch_and_migration(bank):
         "error_causes"
     ] == ["formula_misuse"]
     with repo.connect() as conn:
+        conn.execute("DROP TRIGGER practice_invalidate_question")
         conn.execute("ALTER TABLE notebook_entries DROP COLUMN error_causes_json")
     migrated = SQLiteSessionStore(store.db_path)
     assert asyncio.run(migrated.get_notebook_entry(entry_id))["error_causes"] == []
@@ -472,13 +569,13 @@ def test_additive_migration_is_idempotent(bank):
             (entry["id"], category.lastrowid),
         )
         conn.execute("DROP INDEX idx_notebook_entries_textbook")
-        conn.execute("ALTER TABLE notebook_entries DROP COLUMN textbook_section_id")
         for trigger in (
             "practice_capture_insert",
             "practice_capture_update",
             "practice_invalidate_question",
         ):
             conn.execute(f"DROP TRIGGER {trigger}")
+        conn.execute("ALTER TABLE notebook_entries DROP COLUMN textbook_section_id")
         conn.execute("DROP TABLE practice_review_state")
     upgraded = SQLiteSessionStore(store.db_path)
     state = repo.state(entry["id"])

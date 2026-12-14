@@ -2,6 +2,14 @@ import type { AppLanguage } from "@/i18n/languages";
 
 export type Language = AppLanguage;
 
+export function browserTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
 export function getLocale(lang: Language): string {
   if (lang === "zh") return "zh-CN";
   if (lang === "fr") return "fr-FR";

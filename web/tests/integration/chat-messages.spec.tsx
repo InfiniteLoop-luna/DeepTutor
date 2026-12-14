@@ -3,12 +3,46 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { ChatMessageList } from '@/features/chat/messages'
 import type { StreamEvent } from '@/features/chat/model/protocol'
+import { compactTracePreview } from '@/features/chat/trace/memory'
 import type { SessionSummary } from '@/lib/session-api'
 import { initI18n } from '@/i18n/init'
 
 initI18n('en')
 
 describe('chat message feature', () => {
+  it('keeps a saved practice set actionable on replay and hides previews and duplicate calls', () => {
+    function result(set_id: string | null): StreamEvent {
+      return {
+        type: 'tool_result', source: 'chat', stage: 'responding', content: '', timestamp: 1,
+        metadata: {
+          tool_metadata: {
+            question_bank: {
+              action: 'assemble_set', name: set_id ? 'Friday quiz' : 'Preview',
+              set_id, workspace_id: 'ws_a', selected: 3, requested: 5,
+            },
+          },
+        },
+      }
+    }
+    const events = [result('quiz-1'), result('quiz-1'), result(null), result(null)]
+    const compacted = compactTracePreview(events, 2).events
+    const props = { isStreaming: false, onCopyAssistantMessage: vi.fn(), onRegenerateMessage: vi.fn() }
+    for (const rows of [events, compacted]) {
+      const { unmount } = render(
+        <ChatMessageList
+          {...props}
+          messages={[{ id: 1, parentMessageId: null, role: 'assistant', content: 'The set is ready.', events: rows }]}
+        />
+      )
+      const url = '/space/questions?view=sets&set=quiz-1&dt_workspace=ws_a'
+      expect(screen.getByRole('link', { name: 'Friday quiz' })).toHaveAttribute('href', url)
+      expect(screen.getByRole('link', { name: 'Start practice set' })).toHaveAttribute('href', url + '&action=practice')
+      expect(screen.getByRole('link', { name: 'Print questions' })).toHaveAttribute('href', url + '&action=print')
+      expect(screen.getByText('Questions (3/5)')).toBeVisible()
+      expect(screen.queryByRole('link', { name: 'Preview' })).toBeNull()
+      unmount()
+    }
+  })
   it('sends a photo and its paired explanation for archiving only until recorded', async () => {
     const archive = vi.fn()
     const photo = { type: 'image', filename: 'paper.png', url: '/files/attachments/s1/a/paper.png' }

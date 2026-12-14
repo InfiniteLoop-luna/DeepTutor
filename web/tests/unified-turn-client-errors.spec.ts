@@ -2,12 +2,24 @@ import { expect, it, vi } from 'vitest'
 import { UnifiedTurnClient } from '@/features/chat/transport/UnifiedTurnClient'
 import type { ServerEvent } from '@/contracts/generated/turn-protocol'
 
-const fixture = vi.hoisted(() => ({ receive: (_event: ServerEvent) => {} }))
+const fixture = vi.hoisted(() => ({ receive: (_event: ServerEvent) => {}, send: vi.fn() }))
 vi.mock('@/features/chat/transport/TurnRuntimeClient', () => ({
   TurnRuntimeClient: class {
     constructor(options: { onEvent: (event: ServerEvent) => void }) { fixture.receive = options.onEvent }
+    send = fixture.send
   },
 }))
+
+it('sends the browser time zone on a direct start or regenerate and preserves a replay snapshot', () => {
+  const client = new UnifiedTurnClient(() => {})
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  client.send({ type: 'start_turn', content: 'hello' })
+  expect(fixture.send).toHaveBeenLastCalledWith(expect.objectContaining({ timezone }))
+  client.send({ type: 'regenerate', session_id: 'chat' })
+  expect(fixture.send).toHaveBeenLastCalledWith(expect.objectContaining({ overrides: { timezone } }))
+  client.send({ type: 'regenerate', session_id: 'chat', overrides: { replay_snapshot: true } })
+  expect(fixture.send).toHaveBeenLastCalledWith(expect.objectContaining({ overrides: { replay_snapshot: true } }))
+})
 
 it('surfaces a rejected start as a terminal error instead of leaving the composer streaming', () => {
   const onEvent = vi.fn()

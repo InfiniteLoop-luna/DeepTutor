@@ -27,6 +27,7 @@ export type PrintableQuestionEntry = Pick<NotebookEntry, "id" | "question" | "op
     focus?: string;
     type_summary?: string;
     variation?: string;
+    points?: number;
   };
 
 export interface PrintableStudyGuide {
@@ -137,12 +138,16 @@ function EntryPositioningMeta({
 export default function QuestionPrintPreview({
   entries,
   onClose,
+  worksheetTitle,
+  durationMinutes,
   initialMode = "worksheet",
   showAnswerToggle = true,
   studyGuide,
 }: {
   entries: readonly PrintableQuestionEntry[];
   onClose: () => void;
+  worksheetTitle?: string;
+  durationMinutes?: number | null;
   /** Open straight on one sheet; the footer still lets the learner switch. */
   initialMode?: QuestionPrintMode;
   /** Hide the "include answers" checkbox when the sheets are printed separately. */
@@ -359,7 +364,15 @@ export default function QuestionPrintPreview({
         }
       >
         <article ref={sheet} className={styles.sheet}>
-          <h1 className={styles.title}>{sheetTitle}</h1>
+          <h1 className={styles.title}>
+            {worksheetTitle && worksheet ? worksheetTitle : sheetTitle}
+          </h1>
+          {worksheetTitle && worksheet && (
+            <p className="mb-4 text-sm">
+              {t("paper.points", { points: Number(entries.reduce((sum, entry) => sum + (entry.points ?? 0), 0).toPrecision(12)) })}
+              {durationMinutes && ` · ${t("paper.duration", { minutes: durationMinutes })}`}
+            </p>
+          )}
 
           {showSummary && hasTopGuide && (
             <StudyGuideSection
@@ -419,6 +432,11 @@ export default function QuestionPrintPreview({
                       {index + 1}.
                     </span>
                     {showSummary && <EntryPositioningMeta entry={entry} t={t} />}
+                    {entry.points !== undefined && (
+                      <span className="float-end ms-3 text-sm">
+                        {t("paper.points", { points: entry.points })}
+                      </span>
+                    )}
                     <PrintMarkdown content={entry.question} />
                     {options.length > 0 && (
                       <ul className={styles.options}>

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
+from fractions import Fraction
 import json
 import math
 import operator
@@ -80,11 +81,6 @@ _FULLWIDTH_TRANS = str.maketrans(
 )
 
 _ALLOWED_VARS = frozenset({"x", "y", "z", "a", "b", "c", "m", "n", "t", "k"})
-_TEST_POINTS: tuple[dict[str, float], ...] = (
-    {"x": 1.37, "y": 2.19, "z": -0.83, "a": 1.71, "b": 2.43, "c": 0.61, "m": 2.0, "n": 3.0, "t": 1.13, "k": 1.91},
-    {"x": 2.63, "y": -1.41, "z": 1.57, "a": 0.79, "b": 1.31, "c": 2.29, "m": 3.0, "n": 4.0, "t": 2.07, "k": -1.23},
-    {"x": -0.91, "y": 0.73, "z": 2.11, "a": 2.37, "b": -0.67, "c": 1.49, "m": 4.0, "n": 2.0, "t": 0.53, "k": 2.81},
-)
 
 
 def _strip_math_delimiters(raw: str) -> str:
@@ -129,7 +125,12 @@ def _normalize_latex_surface(raw: str) -> str:
 
 
 def _latex_to_python_expr(norm: str) -> str:
-    expr = norm
+    # Expand scientific notation before inserting implicit multiplication around e.
+    expr = re.sub(
+        r"(\d+(?:\.\d*)?|\.\d+)[eE]([+-]?)(\d+)",
+        lambda m: f"({m[1]}{'/' if m[2] == '-' else '*'}10^({m[3]}))",
+        norm,
+    )
     for _ in range(6):
         updated = _FRAC_MACRO.sub(r"((\1)/(\2))", expr)
         updated = _NTH_ROOT_MACRO.sub(r"((\2)**(1/(\1)))", updated)
@@ -165,9 +166,9 @@ _UNARY_OPS = {
 }
 
 
-def _eval_ast(node: ast.AST, env: dict[str, float]) -> complex | float:
+def _eval_numeric_ast(node: ast.AST) -> complex | float:
     if isinstance(node, ast.Expression):
-        return _eval_ast(node.body, env)
+        return _eval_numeric_ast(node.body)
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
         return float(node.value)
     if isinstance(node, ast.Name):
@@ -175,14 +176,12 @@ def _eval_ast(node: ast.AST, env: dict[str, float]) -> complex | float:
             return math.pi
         if node.id == "e":
             return math.e
-        if node.id in env:
-            return env[node.id]
         raise ValueError(f"Unsupported symbol: {node.id}")
     if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY_OPS:
-        return _UNARY_OPS[type(node.op)](_eval_ast(node.operand, env))
+        return _UNARY_OPS[type(node.op)](_eval_numeric_ast(node.operand))
     if isinstance(node, ast.BinOp) and type(node.op) in _BIN_OPS:
-        left = _eval_ast(node.left, env)
-        right = _eval_ast(node.right, env)
+        left = _eval_numeric_ast(node.left)
+        right = _eval_numeric_ast(node.right)
         if isinstance(node.op, ast.Pow) and abs(right) > 64:
             raise ValueError("Exponent too large")
         return _BIN_OPS[type(node.op)](left, right)
@@ -227,6 +226,68 @@ def _parse_math_ast(expr_text: str) -> tuple[ast.Expression, set[str]] | None:
     return tree, names
 
 
+# A sorted string represents a product of single-letter variables ("xxy" = x²y).
+# The empty string is the constant term, and the empty dictionary represents zero.
+_Polynomial = dict[str, Fraction]
+
+
+def _bounded_polynomial(terms: _Polynomial) -> _Polynomial:
+    result = {term: coeff for term, coeff in terms.items() if coeff}
+    if len(result) > 64 or any(
+        len(term) > 16 or max(coeff.numerator.bit_length(), coeff.denominator.bit_length()) > 512
+        for term, coeff in result.items()
+    ):
+        raise ValueError("Polynomial exceeds local grading limits")
+    return result
+
+
+def _polynomial_product(left: _Polynomial, right: _Polynomial) -> _Polynomial:
+    if len(left) * len(right) > 512:
+        raise ValueError("Polynomial product exceeds local grading limits")
+    result: _Polynomial = {}
+    for lhs, a in left.items():
+        for rhs, b in right.items():
+            term = "".join(sorted(lhs + rhs))
+            result[term] = result.get(term, 0) + a * b
+    return _bounded_polynomial(result)
+
+
+def _polynomial(node: ast.AST, source: str) -> _Polynomial:
+    """Expand small rational-coefficient polynomials; defer expressions with domain restrictions."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        # Preserve the written decimal before Python rounds its AST value to a float.
+        coefficient = Fraction(ast.get_source_segment(source, node) or "")
+        return _bounded_polynomial({"": coefficient})
+    if isinstance(node, ast.Name) and node.id in _ALLOWED_VARS:
+        return {node.id: Fraction(1)}
+    if isinstance(node, ast.UnaryOp):
+        operand = _polynomial(node.operand, source)
+        return operand if isinstance(node.op, ast.UAdd) else {m: -c for m, c in operand.items()}
+    if not isinstance(node, ast.BinOp):
+        raise ValueError("Unsupported polynomial syntax")
+
+    left = _polynomial(node.left, source)
+    right = _polynomial(node.right, source)
+    if isinstance(node.op, (ast.Add, ast.Sub)):
+        for term, coefficient in right.items():
+            left[term] = left.get(term, 0) + (
+                coefficient if isinstance(node.op, ast.Add) else -coefficient
+            )
+        return _bounded_polynomial(left)
+    if isinstance(node.op, ast.Mult):
+        return _polynomial_product(left, right)
+    if right.keys() == {""}:
+        scalar = right[""]
+        if isinstance(node.op, ast.Div):
+            return _bounded_polynomial({term: coeff / scalar for term, coeff in left.items()})
+        if isinstance(node.op, ast.Pow) and scalar.denominator == 1 and 1 <= scalar <= 16:
+            result = left
+            for _ in range(scalar.numerator - 1):
+                result = _polynomial_product(result, left)
+            return result
+    raise ValueError("Division or power outside the supported polynomial domain")
+
+
 def _close_values(left: complex | float, right: complex | float) -> bool:
     if isinstance(left, complex) or isinstance(right, complex):
         lc, rc = complex(left), complex(right)
@@ -247,12 +308,12 @@ def _match_math_or_text_atom(expected_raw: str, actual_raw: str) -> bool | None:
     # Allow omitting a leading single-variable assignment when the other side has it (e.g. "x=2" vs "2").
     exp_assign = _VAR_ASSIGN_PREFIX.match(exp_norm)
     act_assign = _VAR_ASSIGN_PREFIX.match(act_norm)
-    if exp_assign and not act_assign:
-        exp_norm = exp_assign.group(2)
-    elif act_assign and not exp_assign:
-        act_norm = act_assign.group(2)
-    elif exp_assign and act_assign and exp_assign.group(1).casefold() != act_assign.group(1).casefold():
+    if exp_assign and act_assign and exp_assign.group(1).casefold() != act_assign.group(1).casefold():
         return False
+    if exp_assign:
+        exp_norm = exp_assign.group(2)
+    if act_assign:
+        act_norm = act_assign.group(2)
 
     if exp_norm.casefold() == act_norm.casefold():
         return True
@@ -273,38 +334,34 @@ def _match_math_or_text_atom(expected_raw: str, actual_raw: str) -> bool | None:
         used: set[int] = set()
         for e_item in exp_items:
             matched_idx = None
+            undecided = False
             for idx, a_item in enumerate(act_items):
                 if idx in used:
                     continue
-                if _match_math_or_text_atom(e_item, a_item) is True:
+                match = _match_math_or_text_atom(e_item, a_item)
+                if match is True:
                     matched_idx = idx
                     break
+                if match is None:
+                    undecided = True
             if matched_idx is None:
-                return False
+                return None if undecided else False
             used.add(matched_idx)
         return True
 
-    exp_parsed = _parse_math_ast(_latex_to_python_expr(exp_norm))
-    act_parsed = _parse_math_ast(_latex_to_python_expr(act_norm))
+    exp_source = _latex_to_python_expr(exp_norm)
+    act_source = _latex_to_python_expr(act_norm)
+    exp_parsed = _parse_math_ast(exp_source)
+    act_parsed = _parse_math_ast(act_source)
     if exp_parsed is not None and act_parsed is not None:
         exp_tree, exp_vars = exp_parsed
         act_tree, act_vars = act_parsed
-        if not exp_vars and not act_vars:
-            try:
-                ev = _eval_ast(exp_tree, {})
-                av = _eval_ast(act_tree, {})
-            except (ZeroDivisionError, OverflowError, ValueError):
-                return None
-            return _close_values(ev, av)
-        if exp_vars == act_vars:
-            try:
-                for env in _TEST_POINTS:
-                    if not _close_values(_eval_ast(exp_tree, env), _eval_ast(act_tree, env)):
-                        return False
-                return True
-            except (ZeroDivisionError, OverflowError, ValueError):
-                return None
-        return False
+        try:
+            if not exp_vars and not act_vars:
+                return _close_values(_eval_numeric_ast(exp_tree), _eval_numeric_ast(act_tree))
+            return _polynomial(exp_tree.body, exp_source) == _polynomial(act_tree.body, act_source)
+        except (ZeroDivisionError, OverflowError, ValueError):
+            return None
 
     # Pure numeric reference vs unparseable non-numeric text (e.g. expected "4", typed "unknown")
     if exp_parsed is not None and not exp_parsed[1] and re.fullmatch(r"[-+]?\d+(?:\.\d+)?", act_norm):
@@ -348,6 +405,43 @@ def _evaluate_fill_blank(expected: str, answer: str) -> AnswerEvaluation:
     )
 
 
+_MULTI_CHOICE_TYPES = {"multi_choice", "multiple_select"}
+_OPEN_RESPONSE_TYPES = {"qualitative", "short_answer", "essay", "free_response", "coding"}
+
+
+def _choice_keys(value: str, options: dict, kind: str) -> set[str]:
+    def folded(text: str) -> str:
+        return " ".join(text.strip().upper().split())
+
+    target = folded(value)
+    if not target:
+        return set()
+    # An option's text can contain commas. Match it before splitting key lists.
+    for key, text in options.items():
+        label = folded(str(key))
+        body = folded(str(text))
+        matches = {label}
+        if body:
+            matches.update({body, folded(f"{key}. {text}"), folded(f"{key}) {text}")})
+        if target in matches:
+            return {str(key)}
+    parts = {part.strip().upper() for part in re.split(r"[,;，；\s]+", value) if part.strip()}
+    if kind in _MULTI_CHOICE_TYPES and len(parts) == 1 and not parts <= options.keys():
+        parts = set(value.strip().upper())
+    return parts
+
+
+def allows_multiple_selections(question_type: str, options: dict, correct_answer: str) -> bool:
+    """Expose the input mode without exposing a paper's marking key."""
+    kind = question_type.strip().lower()
+    if not options or kind in _OPEN_RESPONSE_TYPES:
+        return False
+    if kind in _MULTI_CHOICE_TYPES:
+        return True
+    expected = _choice_keys(correct_answer, options, kind)
+    return len(expected) > 1 and expected <= options.keys()
+
+
 def evaluate_answer(entry: dict, answer: str) -> AnswerEvaluation:
     """Evaluate a learner's answer across objective and fill-in-the-blank questions."""
     kind = str(entry.get("question_type") or "").strip().lower()
@@ -370,38 +464,11 @@ def evaluate_answer(entry: dict, answer: str) -> AnswerEvaluation:
     if kind in {"fill_blank", "fill_in_blank"} and not options:
         return _evaluate_fill_blank(expected, str(answer or ""))
 
-    if (
-        not options
-        or not expected
-        or kind in {"qualitative", "short_answer", "essay", "free_response", "coding"}
-    ):
+    if not options or not expected or kind in _OPEN_RESPONSE_TYPES:
         return AnswerEvaluation(None)
 
-    def folded(text: str) -> str:
-        return " ".join(text.strip().upper().split())
-
-    def keys(value: str) -> set[str]:
-        target = folded(value)
-        if not target:
-            return set()
-        for key, text in options.items():
-            label = folded(str(key))
-            body = folded(str(text))
-            matches = {label}
-            if body:
-                matches.update({body, folded(f"{key}. {text}"), folded(f"{key}) {text}")})
-            if target in matches:
-                return {str(key)}
-        parts = {part.strip().upper() for part in re.split(r"[,;，；\s]+", value) if part.strip()}
-        if (
-            kind in {"multi_choice", "multiple_select"}
-            and len(parts) == 1
-            and not parts <= options.keys()
-        ):
-            parts = set(value.strip().upper())
-        return parts
-
-    expected_keys, actual_keys = keys(expected), keys(str(answer or ""))
+    expected_keys = _choice_keys(expected, options, kind)
+    actual_keys = _choice_keys(str(answer or ""), options, kind)
     if not expected_keys or not expected_keys <= options.keys():
         return AnswerEvaluation(None)  # A malformed legacy answer key must never invent a grade.
     if not actual_keys:
@@ -409,7 +476,7 @@ def evaluate_answer(entry: dict, answer: str) -> AnswerEvaluation:
     if actual_keys == expected_keys:
         return AnswerEvaluation("correct", len(expected_keys), len(expected_keys))
     if (
-        (kind in {"multi_choice", "multiple_select"} or len(expected_keys) > 1)
+        (kind in _MULTI_CHOICE_TYPES or len(expected_keys) > 1)
         and actual_keys < expected_keys
     ):
         return AnswerEvaluation("partial", len(actual_keys), len(expected_keys))
@@ -421,4 +488,4 @@ def check_answer(entry: dict, answer: str) -> bool | None:
     return evaluate_answer(entry, answer).correct_bool
 
 
-__all__ = ["AnswerEvaluation", "AnswerVerdict", "check_answer", "evaluate_answer"]
+__all__ = ["AnswerEvaluation", "AnswerVerdict", "allows_multiple_selections", "check_answer", "evaluate_answer"]

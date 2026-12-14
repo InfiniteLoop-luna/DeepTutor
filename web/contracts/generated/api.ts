@@ -7114,11 +7114,15 @@ export interface paths {
       readonly path?: never;
       readonly cookie?: never;
     };
-    readonly get?: never;
+    /**
+     * Get Entry Variants
+     * @description Return any previously generated mother-question analysis, SOP, and variants.
+     */
+    readonly get: operations["get_entry_variants_api_question_notebook_entries__entry_id__variants_get"];
     readonly put?: never;
     /**
      * Generate Entry Variants
-     * @description Generate practice variants of one bank question without saving them.
+     * @description Generate practice variants of one bank question and persist the mother analysis + plan.
      */
     readonly post: operations["generate_entry_variants_api_question_notebook_entries__entry_id__variants_post"];
     readonly delete?: never;
@@ -7235,6 +7239,125 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/question-notebook/practice/exams": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Exams */
+    readonly get: operations["list_exams_api_question_notebook_practice_exams_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/exams/{exam_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Exam */
+    readonly get: operations["get_exam_api_question_notebook_practice_exams__exam_id__get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/exams/{exam_id}/grade": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Grade Pending Questions */
+    readonly post: operations["grade_pending_questions_api_question_notebook_practice_exams__exam_id__grade_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/exams/{exam_id}/mistakes": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Import Exam Mistakes */
+    readonly post: operations["import_exam_mistakes_api_question_notebook_practice_exams__exam_id__mistakes_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/exams/{exam_id}/questions/{entry_id}/grade": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Grade Exam */
+    readonly post: operations["grade_exam_api_question_notebook_practice_exams__exam_id__questions__entry_id__grade_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/exams/{exam_id}/save": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Save Exam */
+    readonly post: operations["save_exam_api_question_notebook_practice_exams__exam_id__save_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/exams/{exam_id}/submit": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Submit Exam */
+    readonly post: operations["submit_exam_api_question_notebook_practice_exams__exam_id__submit_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/question-notebook/practice/import/commit": {
     readonly parameters: {
       readonly query?: never;
@@ -7300,6 +7423,57 @@ export interface paths {
     readonly get: operations["local_exercises_api_question_notebook_practice_local_exercises_get"];
     readonly put?: never;
     readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/papers": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Papers */
+    readonly get: operations["list_papers_api_question_notebook_practice_papers_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/papers/{paper_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Paper */
+    readonly get: operations["get_paper_api_question_notebook_practice_papers__paper_id__get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/papers/{paper_id}/questions/{entry_id}/check": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Check Paper Answer */
+    readonly post: operations["check_paper_answer_api_question_notebook_practice_papers__paper_id__questions__entry_id__check_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -7497,6 +7671,23 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/question-notebook/practice/plan": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /** Update Review Plan */
+    readonly put: operations["update_review_plan_api_question_notebook_practice_plan_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/question-notebook/practice/question-lessons/{entry_id}": {
     readonly parameters: {
       readonly query?: never;
@@ -7654,6 +7845,23 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/question-notebook/practice/questions/{entry_id}/hints": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Hints */
+    readonly post: operations["hints_api_question_notebook_practice_questions__entry_id__hints_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/question-notebook/practice/questions/{entry_id}/review": {
     readonly parameters: {
       readonly query?: never;
@@ -7688,6 +7896,23 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/question-notebook/practice/queue/count": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Queue Count */
+    readonly get: operations["queue_count_api_question_notebook_practice_queue_count_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/question-notebook/practice/sets": {
     readonly parameters: {
       readonly query?: never;
@@ -7713,8 +7938,10 @@ export interface paths {
       readonly path?: never;
       readonly cookie?: never;
     };
-    readonly get?: never;
-    readonly put?: never;
+    /** Get Set */
+    readonly get: operations["get_set_api_question_notebook_practice_sets__set_id__get"];
+    /** Update Set */
+    readonly put: operations["update_set_api_question_notebook_practice_sets__set_id__put"];
     readonly post?: never;
     /** Delete Set */
     readonly delete: operations["delete_set_api_question_notebook_practice_sets__set_id__delete"];
@@ -7722,6 +7949,74 @@ export interface paths {
     readonly head?: never;
     /** Rename Set */
     readonly patch: operations["rename_set_api_question_notebook_practice_sets__set_id__patch"];
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/sets/{set_id}/exams": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Start Exam */
+    readonly post: operations["start_exam_api_question_notebook_practice_sets__set_id__exams_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/sets/{set_id}/papers": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Open Paper */
+    readonly post: operations["open_paper_api_question_notebook_practice_sets__set_id__papers_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/sets/{set_id}/print": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Print Practice Set */
+    readonly get: operations["print_practice_set_api_question_notebook_practice_sets__set_id__print_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/sets/assemble": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Assemble Practice Set */
+    readonly post: operations["assemble_practice_set_api_question_notebook_practice_sets_assemble_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
     readonly trace?: never;
   };
   readonly "/api/question-notebook/practice/summary": {
@@ -13026,6 +13321,11 @@ export interface components {
        * @default
        */
       readonly answer: string;
+      /**
+       * Include Verdict
+       * @default false
+       */
+      readonly include_verdict: boolean;
     };
     /** ApplyBookEditRequest */
     readonly ApplyBookEditRequest: {
@@ -13057,6 +13357,42 @@ export interface components {
       readonly name?: string | null;
       /** Tags */
       readonly tags?: readonly string[] | null;
+    };
+    /** AssemblyItem */
+    readonly AssemblyItem: {
+      /** Difficulty */
+      readonly difficulty: string;
+      /** Entry Id */
+      readonly entry_id: number;
+      /** Is Variant */
+      readonly is_variant: boolean;
+      /** Points */
+      readonly points: number;
+      /** Question */
+      readonly question: string;
+      /** Question Type */
+      readonly question_type: string;
+    };
+    /** AssemblyRequest */
+    readonly AssemblyRequest: {
+      readonly blueprint: components["schemas"]["PracticeBlueprint"];
+      /**
+       * Language
+       * @default zh
+       */
+      readonly language: string;
+      /** Request Id */
+      readonly request_id?: string | null;
+      /**
+       * Save
+       * @default false
+       */
+      readonly save: boolean;
+      /**
+       * Timezone
+       * @default UTC
+       */
+      readonly timezone: string;
     };
     /** AssetAddRequest */
     readonly AssetAddRequest: {
@@ -14107,6 +14443,15 @@ export interface components {
     };
     /** CommitRequest */
     readonly CommitRequest: {
+      /** Resolutions */
+      readonly resolutions?: {
+        readonly [key: string]:
+          | "auto"
+          | "merge_existing"
+          | "merge_mistake"
+          | "save_as_variant"
+          | "save_new";
+      };
       /** Token */
       readonly token: string;
     };
@@ -14732,6 +15077,38 @@ export interface components {
        */
       readonly target_workspace_id: string;
     };
+    /** DedupMatchItem */
+    readonly DedupMatchItem: {
+      /**
+       * Correct Answer
+       * @default
+       */
+      readonly correct_answer: string;
+      /** Entry Id */
+      readonly entry_id: number;
+      /**
+       * Match Kind
+       * @enum {string}
+       */
+      readonly match_kind: "exact" | "similar";
+      /**
+       * Parameters Differ
+       * @default false
+       */
+      readonly parameters_differ: boolean;
+      /** Question Preview */
+      readonly question_preview: string;
+      /** Root Entry Id */
+      readonly root_entry_id: number;
+      /** Similarity */
+      readonly similarity: number;
+      /**
+       * Suggested Action
+       * @enum {string}
+       */
+      readonly suggested_action:
+        "merge_existing" | "merge_mistake" | "save_as_variant" | "save_new";
+    };
     /** DedupRequest */
     readonly DedupRequest: {
       /** Iterations */
@@ -15048,6 +15425,19 @@ export interface components {
        */
       readonly correct_answer: string;
       /**
+       * Dedup Action
+       * @default auto
+       * @enum {string}
+       */
+      readonly dedup_action:
+        | "auto"
+        | "merge_existing"
+        | "merge_mistake"
+        | "save_as_variant"
+        | "save_new";
+      /** Dedup Target Id */
+      readonly dedup_target_id?: number | null;
+      /**
        * Difficulty
        * @default
        */
@@ -15210,6 +15600,10 @@ export interface components {
       readonly ai_judgment?: string | null;
       /** Bookmarked */
       readonly bookmarked?: boolean | null;
+      /** Correct Answer */
+      readonly correct_answer?: string | null;
+      /** Difficulty */
+      readonly difficulty?: string | null;
       /** Error Causes */
       readonly error_causes?:
         | readonly (
@@ -15221,10 +15615,23 @@ export interface components {
             | "incomplete_cases"
           )[]
         | null;
+      /** Explanation */
+      readonly explanation?: string | null;
       /** Followup Session Id */
       readonly followup_session_id?: string | null;
+      /** Options */
+      readonly options?: {
+        readonly [key: string]: string;
+      } | null;
       /** Question */
       readonly question?: string | null;
+      /** Question Type */
+      readonly question_type?: string | null;
+      /**
+       * Regrade Current
+       * @default false
+       */
+      readonly regrade_current: boolean;
       /** Resolved */
       readonly resolved?: boolean | null;
       /** Textbook Section Id */
@@ -15345,6 +15752,163 @@ export interface components {
        */
       readonly scope: "this" | "following" | "all";
     };
+    /** ExamAnswer */
+    readonly ExamAnswer: {
+      /**
+       * Answer
+       * @default
+       */
+      readonly answer: string;
+      /** Answer Images */
+      readonly answer_images?: readonly components["schemas"]["ExamImage"][];
+      /** Entry Id */
+      readonly entry_id: number;
+      /**
+       * Flagged
+       * @default false
+       */
+      readonly flagged: boolean;
+    };
+    /** ExamBatchGrade */
+    readonly ExamBatchGrade: {
+      /**
+       * Language
+       * @default zh
+       */
+      readonly language: string;
+    };
+    /** ExamChanges */
+    readonly ExamChanges: {
+      /** Answers */
+      readonly answers?: readonly components["schemas"]["ExamAnswer"][];
+      /** Version */
+      readonly version: number;
+    };
+    /** ExamGrade */
+    readonly ExamGrade: {
+      /** Earned Points */
+      readonly earned_points: number | null;
+      /**
+       * Language
+       * @default zh
+       */
+      readonly language: string;
+    };
+    /** ExamHistory */
+    readonly ExamHistory: {
+      /** Items */
+      readonly items: readonly components["schemas"]["ExamHistoryItem"][];
+      /** Total */
+      readonly total: number;
+    };
+    /** ExamHistoryItem */
+    readonly ExamHistoryItem: {
+      /** Deadline At */
+      readonly deadline_at: number;
+      /** Id */
+      readonly id: string;
+      /** Name */
+      readonly name: string;
+      /** Question Count */
+      readonly question_count: number;
+      /** Started At */
+      readonly started_at: number;
+      /** Submitted At */
+      readonly submitted_at: number | null;
+    };
+    /** ExamImage */
+    readonly ExamImage: {
+      /** Base64 */
+      readonly base64: string;
+      /** Filename */
+      readonly filename: string;
+      /**
+       * Id
+       * @default
+       */
+      readonly id: string;
+      /**
+       * Mime Type
+       * @enum {string}
+       */
+      readonly mime_type: "image/jpeg" | "image/png" | "image/webp";
+    };
+    /** ExamMistakeCounts */
+    readonly ExamMistakeCounts: {
+      /** Added */
+      readonly added: number;
+      /** Skipped */
+      readonly skipped: number;
+    };
+    /** ExamMistakes */
+    readonly ExamMistakes: {
+      /** Entry Ids */
+      readonly entry_ids: readonly number[];
+    };
+    /** ExamQuestion */
+    readonly ExamQuestion: {
+      /** Answer */
+      readonly answer: string;
+      /** Answer Images */
+      readonly answer_images: readonly {
+        readonly [key: string]: string;
+      }[];
+      /** Entry Id */
+      readonly entry_id: number;
+      /** Flagged */
+      readonly flagged: boolean;
+      /** Multiple Select */
+      readonly multiple_select: boolean;
+      /** Options */
+      readonly options: {
+        readonly [key: string]: string;
+      };
+      /** Points */
+      readonly points: number;
+      /** Question */
+      readonly question: string;
+      /** Question Type */
+      readonly question_type: string;
+      readonly result: components["schemas"]["ExamResult"] | null;
+    };
+    /** ExamResult */
+    readonly ExamResult: {
+      /** Correct Answer */
+      readonly correct_answer: string;
+      /** Earned Points */
+      readonly earned_points: number | null;
+      /** Error Causes */
+      readonly error_causes: readonly (
+        | "careless_reading"
+        | "concept_confusion"
+        | "strategy_stuck"
+        | "formula_misuse"
+        | "calculation_slip"
+        | "incomplete_cases"
+      )[];
+      /** Explanation */
+      readonly explanation: string;
+      /**
+       * Feedback
+       * @default
+       */
+      readonly feedback: string;
+      /** Matched Blanks */
+      readonly matched_blanks: number;
+      /** Points */
+      readonly points: number;
+      /** Total Blanks */
+      readonly total_blanks: number;
+      /** Verdict */
+      readonly verdict: ("correct" | "partial" | "incorrect") | null;
+    };
+    /** ExamSaved */
+    readonly ExamSaved: {
+      /** Submitted At */
+      readonly submitted_at: null;
+      /** Version */
+      readonly version: number;
+    };
     /** ExportDocxRequest */
     readonly ExportDocxRequest: {
       /**
@@ -15458,6 +16022,11 @@ export interface components {
        * @enum {string}
        */
       readonly language: "zh" | "en";
+      /**
+       * Reuse Analysis
+       * @default true
+       */
+      readonly reuse_analysis: boolean;
     };
     /** GitHubSourceInfo */
     readonly GitHubSourceInfo: {
@@ -15562,6 +16131,38 @@ export interface components {
       readonly allowed_surfaces: readonly string[];
       /** Extensions */
       readonly extensions: readonly string[];
+    };
+    /** HintRequest */
+    readonly HintRequest: {
+      /**
+       * Language
+       * @default zh
+       * @enum {string}
+       */
+      readonly language: "zh" | "en";
+    };
+    /** HintResponse */
+    readonly HintResponse: {
+      /**
+       * Cached
+       * @default false
+       */
+      readonly cached: boolean;
+      /** Hint 1 */
+      readonly hint_1: string;
+      /** Hint 2 */
+      readonly hint_2: string;
+      /**
+       * Language
+       * @default zh
+       * @enum {string}
+       */
+      readonly language: "zh" | "en";
+      /**
+       * Updated At
+       * @default 0
+       */
+      readonly updated_at: number;
     };
     /** HTTPValidationError */
     readonly HTTPValidationError: {
@@ -17064,6 +17665,11 @@ export interface components {
        */
       readonly knowledge_point_id: string;
       /**
+       * Lineage Relation
+       * @default
+       */
+      readonly lineage_relation: string;
+      /**
        * Mastery Path Id
        * @default
        */
@@ -17097,6 +17703,10 @@ export interface components {
        */
       readonly origin_type:
         "conversation" | "external_import" | "document_analysis";
+      /** Parent Entry Id */
+      readonly parent_entry_id?: number | null;
+      readonly parent_summary?:
+        components["schemas"]["ParentEntrySummary"] | null;
       /** Pdf Sources */
       readonly pdf_sources?: readonly components["schemas"]["PdfSourceItem"][];
       /** Practice */
@@ -17191,6 +17801,15 @@ export interface components {
        * @default []
        */
       readonly user_answer_images: readonly components["schemas"]["AnswerImageItem"][];
+      /** Variant Children */
+      readonly variant_children?: readonly components["schemas"]["VariantChildSummary"][];
+      readonly variant_plan?:
+        components["schemas"]["VariantPlanSummary"] | null;
+      /**
+       * Variant Tier
+       * @default
+       */
+      readonly variant_tier: string;
     };
     /** NotebookEntryListResponse */
     readonly NotebookEntryListResponse: {
@@ -17300,6 +17919,13 @@ export interface components {
       /** Revision */
       readonly revision: number;
     };
+    /** OpenPracticePaper */
+    readonly OpenPracticePaper: {
+      /** Request Id */
+      readonly request_id: string;
+      /** Version */
+      readonly version: number;
+    };
     /** OrganizeNotesRequest */
     readonly OrganizeNotesRequest: {
       /** Material Ids */
@@ -17372,6 +17998,90 @@ export interface components {
       readonly device_name: string;
       /** Token */
       readonly token: string;
+    };
+    /** PaperAnswerRequest */
+    readonly PaperAnswerRequest: {
+      /** Answer */
+      readonly answer: string;
+    };
+    /** PaperAnswerResult */
+    readonly PaperAnswerResult: {
+      /** Correct Answer */
+      readonly correct_answer: string;
+      /** Earned Points */
+      readonly earned_points: number | null;
+      /** Explanation */
+      readonly explanation: string;
+      /** Matched Blanks */
+      readonly matched_blanks: number;
+      /** Points */
+      readonly points: number;
+      /** Total Blanks */
+      readonly total_blanks: number;
+      /** Verdict */
+      readonly verdict: ("correct" | "partial" | "incorrect") | null;
+    };
+    /** PaperHistory */
+    readonly PaperHistory: {
+      /** Items */
+      readonly items: readonly components["schemas"]["PaperHistoryItem"][];
+      /** Total */
+      readonly total: number;
+    };
+    /** PaperHistoryItem */
+    readonly PaperHistoryItem: {
+      /** Created At */
+      readonly created_at: number;
+      /** Id */
+      readonly id: string;
+      /** Name */
+      readonly name: string;
+      /** Question Count */
+      readonly question_count: number;
+      /** Set Id */
+      readonly set_id: string;
+    };
+    /** PaperQuestion */
+    readonly PaperQuestion: {
+      /** Entry Id */
+      readonly entry_id: number;
+      /** Multiple Select */
+      readonly multiple_select: boolean;
+      /** Options */
+      readonly options: {
+        readonly [key: string]: string;
+      };
+      /** Points */
+      readonly points: number;
+      /** Question */
+      readonly question: string;
+      /** Question Type */
+      readonly question_type: string;
+    };
+    /** ParentEntrySummary */
+    readonly ParentEntrySummary: {
+      /** Id */
+      readonly id: number;
+      /**
+       * Is Correct
+       * @default false
+       */
+      readonly is_correct: boolean;
+      /**
+       * Question Preview
+       * @default
+       */
+      readonly question_preview: string;
+      /**
+       * Resolved
+       * @default false
+       */
+      readonly resolved: boolean;
+      /**
+       * Result
+       * @default
+       */
+      readonly result: string;
     };
     /** PartnerGroupMessageRequest */
     readonly PartnerGroupMessageRequest: {
@@ -17640,21 +18350,110 @@ export interface components {
     };
     /** PracticeAnalytics */
     readonly PracticeAnalytics: {
+      /** Average Retention */
+      readonly average_retention?: number | null;
+      /** Curriculum Mastery */
+      readonly curriculum_mastery?: readonly components["schemas"]["PracticeCurriculumSubjectNode"][];
       /** Daily */
       readonly daily: readonly components["schemas"]["PracticeDailyCounts"][];
       /** Days */
       readonly days: number;
       /** End Date */
       readonly end_date: string;
+      readonly error_cause_trend?:
+        components["schemas"]["PracticeErrorCauseTrend"] | null;
+      readonly first_attempt_coverage?:
+        components["schemas"]["PracticeFirstAttemptCoverage"] | null;
+      /**
+       * Retention Count
+       * @default 0
+       */
+      readonly retention_count: number;
       /** Sources */
       readonly sources: readonly components["schemas"]["PracticeSourceCounts"][];
       /** Start Date */
       readonly start_date: string;
+      /** Stubborn Questions */
+      readonly stubborn_questions?: readonly components["schemas"]["PracticeStubbornQuestion"][];
       /** Timezone */
       readonly timezone: string;
       readonly totals: components["schemas"]["PracticeCounts"];
+      /**
+       * Unassigned Section Questions
+       * @default 0
+       */
+      readonly unassigned_section_questions: number;
       /** Updated At */
       readonly updated_at: number;
+    };
+    /** PracticeAssembly */
+    readonly PracticeAssembly: {
+      /** Generated Count */
+      readonly generated_count: number;
+      /** Id */
+      readonly id: string | null;
+      /** Items */
+      readonly items: readonly components["schemas"]["AssemblyItem"][];
+      /** Missing */
+      readonly missing: number;
+      /** Missing Difficulties */
+      readonly missing_difficulties: {
+        readonly [key: string]: number;
+      };
+      /** Missing Types */
+      readonly missing_types: {
+        readonly [key: string]: number;
+      };
+      /** Name */
+      readonly name: string;
+      /** Requested */
+      readonly requested: number;
+      /** Warnings */
+      readonly warnings: readonly string[];
+    };
+    /** PracticeBlueprint */
+    readonly PracticeBlueprint: {
+      /** Count */
+      readonly count?: number | null;
+      /** Difficulty Weights */
+      readonly difficulty_weights?: {
+        readonly [key: string]: number;
+      };
+      /** Duration Minutes */
+      readonly duration_minutes?: number | null;
+      /** Error Causes */
+      readonly error_causes?: readonly (
+        | "careless_reading"
+        | "concept_confusion"
+        | "strategy_stuck"
+        | "formula_misuse"
+        | "calculation_slip"
+        | "incomplete_cases"
+      )[];
+      /**
+       * Generate Variants
+       * @default false
+       */
+      readonly generate_variants: boolean;
+      /** Name */
+      readonly name: string;
+      /**
+       * Preset
+       * @default custom
+       * @enum {string}
+       */
+      readonly preset: "weekly" | "weakness" | "chapter" | "custom";
+      /** Section Ids */
+      readonly section_ids?: readonly string[];
+      /** Type Counts */
+      readonly type_counts?: {
+        readonly [key: string]: number;
+      };
+      /**
+       * Use Variants
+       * @default false
+       */
+      readonly use_variants: boolean;
     };
     /** PracticeCounts */
     readonly PracticeCounts: {
@@ -17664,6 +18463,103 @@ export interface components {
       readonly questions: number;
       /** Reviews */
       readonly reviews: number;
+    };
+    /** PracticeCurriculumChapterNode */
+    readonly PracticeCurriculumChapterNode: {
+      /** Average Retention */
+      readonly average_retention?: number | null;
+      /** Covered */
+      readonly covered: number;
+      /** Due */
+      readonly due: number;
+      /** First Attempt Accuracy */
+      readonly first_attempt_accuracy?: number | null;
+      /** First Correct */
+      readonly first_correct: number;
+      /** Id */
+      readonly id: string;
+      /** Mistakes */
+      readonly mistakes: number;
+      /** Number */
+      readonly number: string;
+      /**
+       * Retention Count
+       * @default 0
+       */
+      readonly retention_count: number;
+      /** Sections */
+      readonly sections?: readonly components["schemas"]["PracticeCurriculumSectionNode"][];
+      /** Title */
+      readonly title: string;
+      /** Total */
+      readonly total: number;
+      /** Unresolved */
+      readonly unresolved: number;
+      /**
+       * Volume Title
+       * @default
+       */
+      readonly volume_title: string;
+    };
+    /** PracticeCurriculumSectionNode */
+    readonly PracticeCurriculumSectionNode: {
+      /** Average Retention */
+      readonly average_retention?: number | null;
+      /** Covered */
+      readonly covered: number;
+      /** Due */
+      readonly due: number;
+      /** First Attempt Accuracy */
+      readonly first_attempt_accuracy?: number | null;
+      /** First Correct */
+      readonly first_correct: number;
+      /** Id */
+      readonly id: string;
+      /** Mistakes */
+      readonly mistakes: number;
+      /** Number */
+      readonly number: string;
+      /**
+       * Retention Count
+       * @default 0
+       */
+      readonly retention_count: number;
+      /** Title */
+      readonly title: string;
+      /** Total */
+      readonly total: number;
+      /** Unresolved */
+      readonly unresolved: number;
+    };
+    /** PracticeCurriculumSubjectNode */
+    readonly PracticeCurriculumSubjectNode: {
+      /** Average Retention */
+      readonly average_retention?: number | null;
+      /** Chapters */
+      readonly chapters?: readonly components["schemas"]["PracticeCurriculumChapterNode"][];
+      /** Covered */
+      readonly covered: number;
+      /** Due */
+      readonly due: number;
+      /** First Attempt Accuracy */
+      readonly first_attempt_accuracy?: number | null;
+      /** First Correct */
+      readonly first_correct: number;
+      /** Id */
+      readonly id: string;
+      /** Mistakes */
+      readonly mistakes: number;
+      /**
+       * Retention Count
+       * @default 0
+       */
+      readonly retention_count: number;
+      /** Title */
+      readonly title: string;
+      /** Total */
+      readonly total: number;
+      /** Unresolved */
+      readonly unresolved: number;
     };
     /** PracticeDailyCounts */
     readonly PracticeDailyCounts: {
@@ -17675,6 +18571,132 @@ export interface components {
       readonly questions: number;
       /** Reviews */
       readonly reviews: number;
+    };
+    /** PracticeErrorCauseDay */
+    readonly PracticeErrorCauseDay: {
+      /** Counts */
+      readonly counts: {
+        readonly [key: string]: number;
+      };
+      /** Date */
+      readonly date: string;
+      /** Total */
+      readonly total: number;
+    };
+    /** PracticeErrorCauseSummary */
+    readonly PracticeErrorCauseSummary: {
+      /**
+       * All Time Questions
+       * @default 0
+       */
+      readonly all_time_questions: number;
+      /**
+       * Cause
+       * @enum {string}
+       */
+      readonly cause:
+        | "careless_reading"
+        | "concept_confusion"
+        | "strategy_stuck"
+        | "formula_misuse"
+        | "calculation_slip"
+        | "incomplete_cases";
+      /** Count 30D */
+      readonly count_30d: number;
+      /**
+       * Previous 30D
+       * @default 0
+       */
+      readonly previous_30d: number;
+      /**
+       * Share 30D
+       * @default 0
+       */
+      readonly share_30d: number;
+    };
+    /** PracticeErrorCauseTrend */
+    readonly PracticeErrorCauseTrend: {
+      /** Causes */
+      readonly causes: readonly components["schemas"]["PracticeErrorCauseSummary"][];
+      /** Daily */
+      readonly daily: readonly components["schemas"]["PracticeErrorCauseDay"][];
+      /** End Date */
+      readonly end_date: string;
+      /** Start Date */
+      readonly start_date: string;
+      /** Total Events */
+      readonly total_events: number;
+      /**
+       * Unannotated Events
+       * @default 0
+       */
+      readonly unannotated_events: number;
+      /**
+       * Window Days
+       * @default 30
+       */
+      readonly window_days: number;
+    };
+    /** PracticeExam */
+    readonly PracticeExam: {
+      /** Deadline At */
+      readonly deadline_at: number;
+      /** Duration Minutes */
+      readonly duration_minutes: number;
+      /** Id */
+      readonly id: string;
+      /** Items */
+      readonly items: readonly components["schemas"]["ExamQuestion"][];
+      /** Name */
+      readonly name: string;
+      /** Server Now */
+      readonly server_now: number;
+      /** Set Id */
+      readonly set_id: string;
+      /** Started At */
+      readonly started_at: number;
+      /** Submitted At */
+      readonly submitted_at: number | null;
+      /** Version */
+      readonly version: number;
+    };
+    /** PracticeFirstAttemptCoverage */
+    readonly PracticeFirstAttemptCoverage: {
+      /** Covered Questions */
+      readonly covered_questions: number;
+      /** First Attempt Accuracy */
+      readonly first_attempt_accuracy?: number | null;
+      /** First Attempt Correct */
+      readonly first_attempt_correct: number;
+      /**
+       * Legacy Overwritten Questions
+       * @default 0
+       */
+      readonly legacy_overwritten_questions: number;
+      /** Total Questions */
+      readonly total_questions: number;
+      /**
+       * Unattempted Questions
+       * @default 0
+       */
+      readonly unattempted_questions: number;
+    };
+    /** PracticePaper */
+    readonly PracticePaper: {
+      /** Blueprint */
+      readonly blueprint: {
+        readonly [key: string]: unknown;
+      };
+      /** Duration Minutes */
+      readonly duration_minutes: number | null;
+      /** Id */
+      readonly id: string;
+      /** Items */
+      readonly items: readonly components["schemas"]["PaperQuestion"][];
+      /** Name */
+      readonly name: string;
+      /** Set Id */
+      readonly set_id: string;
     };
     /** PracticeQuestion */
     readonly PracticeQuestion: {
@@ -17694,6 +18716,51 @@ export interface components {
         readonly [key: string]: unknown;
       };
     };
+    /** PracticeQueueCount */
+    readonly PracticeQueueCount: {
+      /** Round Count */
+      readonly round_count: number;
+      /** Total */
+      readonly total: number;
+    };
+    /** PracticeSetDetail */
+    readonly PracticeSetDetail: {
+      /** Blueprint */
+      readonly blueprint: {
+        readonly [key: string]: unknown;
+      };
+      /** Duration Minutes */
+      readonly duration_minutes: number | null;
+      /** Entry Ids */
+      readonly entry_ids: readonly number[];
+      /** Id */
+      readonly id: string;
+      /** Items */
+      readonly items: readonly components["schemas"]["PracticeSetItem"][];
+      /** Name */
+      readonly name: string;
+      /** Version */
+      readonly version: number;
+    };
+    /** PracticeSetItem */
+    readonly PracticeSetItem: {
+      /** Entry Id */
+      readonly entry_id: number;
+      /** Points */
+      readonly points: number;
+      /** Question */
+      readonly question: string;
+    };
+    /** PracticeSetItemInput */
+    readonly PracticeSetItemInput: {
+      /** Entry Id */
+      readonly entry_id: number;
+      /**
+       * Points
+       * @default 1
+       */
+      readonly points: number;
+    };
     /** PracticeSetName */
     readonly PracticeSetName: {
       /** Name */
@@ -17710,6 +18777,61 @@ export interface components {
       /** Source */
       readonly source: string;
     };
+    /** PracticeStubbornQuestion */
+    readonly PracticeStubbornQuestion: {
+      /**
+       * Difficulty
+       * @default
+       */
+      readonly difficulty: string;
+      /** Due At */
+      readonly due_at?: number | null;
+      /** Entry Id */
+      readonly entry_id: number;
+      /** Error Causes */
+      readonly error_causes?: readonly (
+        | "careless_reading"
+        | "concept_confusion"
+        | "strategy_stuck"
+        | "formula_misuse"
+        | "calculation_slip"
+        | "incomplete_cases"
+      )[];
+      /**
+       * Has Variant Plan
+       * @default false
+       */
+      readonly has_variant_plan: boolean;
+      /** Lapses */
+      readonly lapses: number;
+      /** Question Preview */
+      readonly question_preview: string;
+      /**
+       * Question Type
+       * @default
+       */
+      readonly question_type: string;
+      /**
+       * Resolved
+       * @default false
+       */
+      readonly resolved: boolean;
+      /**
+       * Review Count
+       * @default 0
+       */
+      readonly review_count: number;
+      /**
+       * Textbook Section Id
+       * @default
+       */
+      readonly textbook_section_id: string;
+      /**
+       * Textbook Section Title
+       * @default
+       */
+      readonly textbook_section_title: string;
+    };
     /** PracticeSummary */
     readonly PracticeSummary: {
       /** Day End */
@@ -17722,12 +18844,31 @@ export interface components {
       readonly next_due_at: number | null;
       /** Overdue */
       readonly overdue: number;
+      readonly plan: components["schemas"]["ReviewPlan"];
+      /** Remaining New */
+      readonly remaining_new: number | null;
       /** Reviewed Today */
       readonly reviewed_today: number;
+      /** Sprint Remaining */
+      readonly sprint_remaining: number;
+      /**
+       * Stubborn Due
+       * @default 0
+       */
+      readonly stubborn_due: number;
       /** Timezone */
       readonly timezone: string;
       /** Total */
       readonly total: number;
+    };
+    /** PracticeWorksheet */
+    readonly PracticeWorksheet: {
+      /** Duration Minutes */
+      readonly duration_minutes: number | null;
+      /** Items */
+      readonly items: readonly components["schemas"]["WorksheetQuestion"][];
+      /** Name */
+      readonly name: string;
     };
     /** ProbeFolderRequest */
     readonly ProbeFolderRequest: {
@@ -17971,11 +19112,7 @@ export interface components {
     };
     /**
      * QuestionVariantList
-     * @description The generated set plus the teacher's read of the source question.
-     *
-     *     ``analysis`` is the 母题拆解 Markdown (考点 / 题眼 / 易错) and
-     *     ``method_table`` the 通法总结 table. Both are preview-only teaching aids:
-     *     they are not filed into the bank when the learner keeps the variants.
+     * @description The generated set plus the persisted mother-question analysis & SOP.
      */
     readonly QuestionVariantList: {
       /**
@@ -17983,6 +19120,11 @@ export interface components {
        * @default
        */
       readonly analysis: string;
+      /**
+       * Cached
+       * @default false
+       */
+      readonly cached: boolean;
       /**
        * Method Table
        * @default
@@ -17993,8 +19135,10 @@ export interface components {
        * @default
        */
       readonly summary: string;
+      /** Updated At */
+      readonly updated_at?: number | null;
       /** Variants */
-      readonly variants: readonly components["schemas"]["QuestionVariantItem"][];
+      readonly variants?: readonly components["schemas"]["QuestionVariantItem"][];
     };
     /** QuizAnswerItem */
     readonly QuizAnswerItem: {
@@ -18447,6 +19591,20 @@ export interface components {
        */
       readonly correct_answer: string;
       /**
+       * Dedup Action
+       * @default auto
+       * @enum {string}
+       */
+      readonly dedup_action:
+        | "auto"
+        | "merge_existing"
+        | "merge_mistake"
+        | "save_as_variant"
+        | "save_new";
+      readonly dedup_match?: components["schemas"]["DedupMatchItem"] | null;
+      /** Dedup Target Id */
+      readonly dedup_target_id?: number | null;
+      /**
        * Difficulty
        * @default
        */
@@ -18539,13 +19697,76 @@ export interface components {
       /** Title */
       readonly title: string;
     };
+    /** ReviewPlan */
+    readonly ReviewPlan: {
+      /**
+       * Balance
+       * @default true
+       */
+      readonly balance: boolean;
+      /** Daily New Limit */
+      readonly daily_new_limit?: number | null;
+      /**
+       * Desired Retention
+       * @default 0.9
+       */
+      readonly desired_retention: number;
+      /** Exam Date */
+      readonly exam_date?: string | null;
+      /** Section Ids */
+      readonly section_ids?: readonly string[];
+      /**
+       * Timezone
+       * @default UTC
+       */
+      readonly timezone: string;
+      /**
+       * Verify Stubborn
+       * @default false
+       */
+      readonly verify_stubborn: boolean;
+      /**
+       * Version
+       * @default 0
+       */
+      readonly version: number;
+    };
     /** ReviewRequest */
     readonly ReviewRequest: {
+      /**
+       * Ai Judgment
+       * @default
+       */
+      readonly ai_judgment: string;
       /**
        * Answer
        * @default
        */
       readonly answer: string;
+      /** Answer Images */
+      readonly answer_images?:
+        readonly components["schemas"]["AnswerImageUpload"][] | null;
+      /** Error Causes */
+      readonly error_causes?:
+        | readonly (
+            | "careless_reading"
+            | "concept_confusion"
+            | "strategy_stuck"
+            | "formula_misuse"
+            | "calculation_slip"
+            | "incomplete_cases"
+          )[]
+        | null;
+      /**
+       * Hints Used
+       * @default 0
+       */
+      readonly hints_used: number;
+      /**
+       * Include Verdict
+       * @default false
+       */
+      readonly include_verdict: boolean;
       /**
        * Rating
        * @enum {string}
@@ -18558,6 +19779,13 @@ export interface components {
        * @default false
        */
       readonly self_report: boolean;
+      /**
+       * Timezone
+       * @default UTC
+       */
+      readonly timezone: string;
+      /** Verdict */
+      readonly verdict?: ("correct" | "partial" | "incorrect") | null;
       /** Version */
       readonly version: number;
     };
@@ -19015,6 +20243,15 @@ export interface components {
       readonly label: string;
       /** Prompt */
       readonly prompt: string;
+    };
+    /** StartExam */
+    readonly StartExam: {
+      /** Duration Minutes */
+      readonly duration_minutes?: number | null;
+      /** Request Id */
+      readonly request_id: string;
+      /** Version */
+      readonly version: number;
     };
     /** StatusColors */
     readonly StatusColors: {
@@ -19767,6 +21004,12 @@ export interface components {
       readonly timed_media_viewport:
         components["schemas"]["TimedMediaViewport"] | null;
       /**
+       * Timezone
+       * @description Client IANA time zone for calendar-day statistics.
+       * @default null
+       */
+      readonly timezone: string | null;
+      /**
        * Tools
        * @default null
        */
@@ -20084,6 +21327,21 @@ export interface components {
       readonly description?: string | null;
       /** Rename To */
       readonly rename_to?: string | null;
+    };
+    /** UpdatePracticeSet */
+    readonly UpdatePracticeSet: {
+      /** Blueprint */
+      readonly blueprint?: {
+        readonly [key: string]: unknown;
+      };
+      /** Duration Minutes */
+      readonly duration_minutes?: number | null;
+      /** Items */
+      readonly items: readonly components["schemas"]["PracticeSetItemInput"][];
+      /** Name */
+      readonly name: string;
+      /** Version */
+      readonly version: number;
     };
     /**
      * UpdateProfileRequest
@@ -20478,6 +21736,93 @@ export interface components {
       /** Error Type */
       readonly type: string;
     };
+    /** VariantChildSummary */
+    readonly VariantChildSummary: {
+      /**
+       * Difficulty
+       * @default
+       */
+      readonly difficulty: string;
+      /** Due At */
+      readonly due_at?: number | null;
+      /** Id */
+      readonly id: number;
+      /**
+       * Is Correct
+       * @default false
+       */
+      readonly is_correct: boolean;
+      /**
+       * Lineage Relation
+       * @default variant
+       */
+      readonly lineage_relation: string;
+      /**
+       * Mastered
+       * @default false
+       */
+      readonly mastered: boolean;
+      /** Parent Entry Id */
+      readonly parent_entry_id: number;
+      /**
+       * Question Preview
+       * @default
+       */
+      readonly question_preview: string;
+      /**
+       * Question Type
+       * @default
+       */
+      readonly question_type: string;
+      /**
+       * Resolved
+       * @default false
+       */
+      readonly resolved: boolean;
+      /**
+       * Result
+       * @default
+       */
+      readonly result: string;
+      /**
+       * Review Count
+       * @default 0
+       */
+      readonly review_count: number;
+      /**
+       * Variant Tier
+       * @default
+       */
+      readonly variant_tier: string;
+    };
+    /** VariantPlanSummary */
+    readonly VariantPlanSummary: {
+      /**
+       * Analysis
+       * @default
+       */
+      readonly analysis: string;
+      /**
+       * Method Table
+       * @default
+       */
+      readonly method_table: string;
+      /**
+       * Summary
+       * @default
+       */
+      readonly summary: string;
+      /**
+       * Updated At
+       * @default 0
+       */
+      readonly updated_at: number;
+      /**
+       * Variant Count
+       * @default 0
+       */
+      readonly variant_count: number;
+    };
     /** VideoLearningSettingsRequest */
     readonly VideoLearningSettingsRequest: {
       /**
@@ -20659,6 +22004,23 @@ export interface components {
       /** Event Id */
       readonly event_id: string;
     };
+    /** WorksheetQuestion */
+    readonly WorksheetQuestion: {
+      /** Correct Answer */
+      readonly correct_answer: string;
+      /** Explanation */
+      readonly explanation: string;
+      /** Id */
+      readonly id: number;
+      /** Options */
+      readonly options: {
+        readonly [key: string]: string;
+      };
+      /** Points */
+      readonly points: number;
+      /** Question */
+      readonly question: string;
+    };
     /** WorkspaceCreateRequest */
     readonly WorkspaceCreateRequest: {
       /**
@@ -20785,6 +22147,8 @@ export type SchemaApplyOpsRequest = components["schemas"]["ApplyOpsRequest"];
 export type SchemaApprovalRequest = components["schemas"]["ApprovalRequest"];
 export type SchemaApproveCreationRequest =
   components["schemas"]["ApproveCreationRequest"];
+export type SchemaAssemblyItem = components["schemas"]["AssemblyItem"];
+export type SchemaAssemblyRequest = components["schemas"]["AssemblyRequest"];
 export type SchemaAssetAddRequest = components["schemas"]["AssetAddRequest"];
 export type SchemaAssetSpec = components["schemas"]["AssetSpec"];
 export type SchemaAuditRequest = components["schemas"]["AuditRequest"];
@@ -20965,6 +22329,7 @@ export type SchemaCurriculumSubject =
 export type SchemaDailyUsage = components["schemas"]["DailyUsage"];
 export type SchemaDataMigrationPayload =
   components["schemas"]["DataMigrationPayload"];
+export type SchemaDedupMatchItem = components["schemas"]["DedupMatchItem"];
 export type SchemaDedupRequest = components["schemas"]["DedupRequest"];
 export type SchemaDeepDiveRequest = components["schemas"]["DeepDiveRequest"];
 export type SchemaDeeptutorApiRoutersBookProgressRequest =
@@ -21020,6 +22385,19 @@ export type SchemaEventInput = components["schemas"]["EventInput"];
 export type SchemaEventPatch = components["schemas"]["EventPatch"];
 export type SchemaEventPatchRequest =
   components["schemas"]["EventPatchRequest"];
+export type SchemaExamAnswer = components["schemas"]["ExamAnswer"];
+export type SchemaExamBatchGrade = components["schemas"]["ExamBatchGrade"];
+export type SchemaExamChanges = components["schemas"]["ExamChanges"];
+export type SchemaExamGrade = components["schemas"]["ExamGrade"];
+export type SchemaExamHistory = components["schemas"]["ExamHistory"];
+export type SchemaExamHistoryItem = components["schemas"]["ExamHistoryItem"];
+export type SchemaExamImage = components["schemas"]["ExamImage"];
+export type SchemaExamMistakeCounts =
+  components["schemas"]["ExamMistakeCounts"];
+export type SchemaExamMistakes = components["schemas"]["ExamMistakes"];
+export type SchemaExamQuestion = components["schemas"]["ExamQuestion"];
+export type SchemaExamResult = components["schemas"]["ExamResult"];
+export type SchemaExamSaved = components["schemas"]["ExamSaved"];
 export type SchemaExportDocxRequest =
   components["schemas"]["ExportDocxRequest"];
 export type SchemaFetchModelsPayload =
@@ -21050,6 +22428,8 @@ export type SchemaGuardianMaterialsPayload =
   components["schemas"]["GuardianMaterialsPayload"];
 export type SchemaGuardianRestrictionsPayload =
   components["schemas"]["GuardianRestrictionsPayload"];
+export type SchemaHintRequest = components["schemas"]["HintRequest"];
+export type SchemaHintResponse = components["schemas"]["HintResponse"];
 export type SchemaHttpValidationError =
   components["schemas"]["HTTPValidationError"];
 export type SchemaImaConfigUpdate = components["schemas"]["ImaConfigUpdate"];
@@ -21177,6 +22557,8 @@ export type SchemaNotebookReference =
 export type SchemaNoteGeneration = components["schemas"]["NoteGeneration"];
 export type SchemaOccurrence = components["schemas"]["Occurrence"];
 export type SchemaOccurrenceList = components["schemas"]["OccurrenceList"];
+export type SchemaOpenPracticePaper =
+  components["schemas"]["OpenPracticePaper"];
 export type SchemaOrganizeNotesRequest =
   components["schemas"]["OrganizeNotesRequest"];
 export type SchemaOutgoingAttachment =
@@ -21187,6 +22569,15 @@ export type SchemaPageIndexConfigUpdate =
   components["schemas"]["PageIndexConfigUpdate"];
 export type SchemaPairRequest = components["schemas"]["PairRequest"];
 export type SchemaPairResponse = components["schemas"]["PairResponse"];
+export type SchemaPaperAnswerRequest =
+  components["schemas"]["PaperAnswerRequest"];
+export type SchemaPaperAnswerResult =
+  components["schemas"]["PaperAnswerResult"];
+export type SchemaPaperHistory = components["schemas"]["PaperHistory"];
+export type SchemaPaperHistoryItem = components["schemas"]["PaperHistoryItem"];
+export type SchemaPaperQuestion = components["schemas"]["PaperQuestion"];
+export type SchemaParentEntrySummary =
+  components["schemas"]["ParentEntrySummary"];
 export type SchemaPartnerGroupMessageRequest =
   components["schemas"]["PartnerGroupMessageRequest"];
 export type SchemaPartnerInvocationActionRequest =
@@ -21209,14 +22600,44 @@ export type SchemaPositionInfo = components["schemas"]["PositionInfo"];
 export type SchemaPositionPayload = components["schemas"]["PositionPayload"];
 export type SchemaPracticeAnalytics =
   components["schemas"]["PracticeAnalytics"];
+export type SchemaPracticeAssembly = components["schemas"]["PracticeAssembly"];
+export type SchemaPracticeBlueprint =
+  components["schemas"]["PracticeBlueprint"];
 export type SchemaPracticeCounts = components["schemas"]["PracticeCounts"];
+export type SchemaPracticeCurriculumChapterNode =
+  components["schemas"]["PracticeCurriculumChapterNode"];
+export type SchemaPracticeCurriculumSectionNode =
+  components["schemas"]["PracticeCurriculumSectionNode"];
+export type SchemaPracticeCurriculumSubjectNode =
+  components["schemas"]["PracticeCurriculumSubjectNode"];
 export type SchemaPracticeDailyCounts =
   components["schemas"]["PracticeDailyCounts"];
+export type SchemaPracticeErrorCauseDay =
+  components["schemas"]["PracticeErrorCauseDay"];
+export type SchemaPracticeErrorCauseSummary =
+  components["schemas"]["PracticeErrorCauseSummary"];
+export type SchemaPracticeErrorCauseTrend =
+  components["schemas"]["PracticeErrorCauseTrend"];
+export type SchemaPracticeExam = components["schemas"]["PracticeExam"];
+export type SchemaPracticeFirstAttemptCoverage =
+  components["schemas"]["PracticeFirstAttemptCoverage"];
+export type SchemaPracticePaper = components["schemas"]["PracticePaper"];
 export type SchemaPracticeQuestion = components["schemas"]["PracticeQuestion"];
+export type SchemaPracticeQueueCount =
+  components["schemas"]["PracticeQueueCount"];
+export type SchemaPracticeSetDetail =
+  components["schemas"]["PracticeSetDetail"];
+export type SchemaPracticeSetItem = components["schemas"]["PracticeSetItem"];
+export type SchemaPracticeSetItemInput =
+  components["schemas"]["PracticeSetItemInput"];
 export type SchemaPracticeSetName = components["schemas"]["PracticeSetName"];
 export type SchemaPracticeSourceCounts =
   components["schemas"]["PracticeSourceCounts"];
+export type SchemaPracticeStubbornQuestion =
+  components["schemas"]["PracticeStubbornQuestion"];
 export type SchemaPracticeSummary = components["schemas"]["PracticeSummary"];
+export type SchemaPracticeWorksheet =
+  components["schemas"]["PracticeWorksheet"];
 export type SchemaProbeFolderRequest =
   components["schemas"]["ProbeFolderRequest"];
 export type SchemaProbeImaRequest = components["schemas"]["ProbeImaRequest"];
@@ -21289,6 +22710,7 @@ export type SchemaReviewCardRequest =
 export type SchemaReviewDay = components["schemas"]["ReviewDay"];
 export type SchemaReviewedQuestion = components["schemas"]["ReviewedQuestion"];
 export type SchemaReviewPathCount = components["schemas"]["ReviewPathCount"];
+export type SchemaReviewPlan = components["schemas"]["ReviewPlan"];
 export type SchemaReviewRequest = components["schemas"]["ReviewRequest"];
 export type SchemaReviewSettingsRequest =
   components["schemas"]["ReviewSettingsRequest"];
@@ -21352,6 +22774,7 @@ export type SchemaSoulTemplateUpdateRequest =
   components["schemas"]["SoulTemplateUpdateRequest"];
 export type SchemaSoulUpdateBody = components["schemas"]["SoulUpdateBody"];
 export type SchemaStarterPrompt = components["schemas"]["StarterPrompt"];
+export type SchemaStartExam = components["schemas"]["StartExam"];
 export type SchemaStatusColors = components["schemas"]["StatusColors"];
 export type SchemaSubagentMessageRequest =
   components["schemas"]["SubagentMessageRequest"];
@@ -21421,6 +22844,8 @@ export type SchemaUpdatePartnerRequest =
   components["schemas"]["UpdatePartnerRequest"];
 export type SchemaUpdatePersonaRequest =
   components["schemas"]["UpdatePersonaRequest"];
+export type SchemaUpdatePracticeSet =
+  components["schemas"]["UpdatePracticeSet"];
 export type SchemaUpdateProfileRequest =
   components["schemas"]["UpdateProfileRequest"];
 export type SchemaUpdateRecordRequest =
@@ -21443,6 +22868,10 @@ export type SchemaUsageStatistics = components["schemas"]["UsageStatistics"];
 export type SchemaUsageTotals = components["schemas"]["UsageTotals"];
 export type SchemaUserInfo = components["schemas"]["UserInfo"];
 export type SchemaValidationError = components["schemas"]["ValidationError"];
+export type SchemaVariantChildSummary =
+  components["schemas"]["VariantChildSummary"];
+export type SchemaVariantPlanSummary =
+  components["schemas"]["VariantPlanSummary"];
 export type SchemaVideoLearningSettingsRequest =
   components["schemas"]["VideoLearningSettingsRequest"];
 export type SchemaVoiceAutoplayUpdate =
@@ -21465,6 +22894,8 @@ export type SchemaWebSourceSyncJobInfo =
   components["schemas"]["WebSourceSyncJobInfo"];
 export type SchemaWhiteboardPinRequest =
   components["schemas"]["WhiteboardPinRequest"];
+export type SchemaWorksheetQuestion =
+  components["schemas"]["WorksheetQuestion"];
 export type SchemaWorkspaceCreateRequest =
   components["schemas"]["WorkspaceCreateRequest"];
 export type SchemaWorkspaceMaterialRequest =
@@ -36936,6 +38367,7 @@ export interface operations {
               | "incomplete_cases"
             )
           | "";
+        readonly family_root_id?: number | null;
         readonly is_correct?: boolean | null;
         readonly knowledge_point_id?: string;
         readonly limit?: number;
@@ -36950,6 +38382,7 @@ export interface operations {
         readonly score_trend?: string;
         readonly search?: string;
         readonly section_id?: string;
+        readonly similar_to?: number | null;
         readonly sort?: string;
         readonly source?:
           | (
@@ -37168,6 +38601,41 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_entry_variants_api_question_notebook_entries__entry_id__variants_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly entry_id: number;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["QuestionVariantList"];
         };
       };
       /** @description Validation Error */
@@ -37444,6 +38912,277 @@ export interface operations {
       };
     };
   };
+  readonly list_exams_api_question_notebook_practice_exams_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly limit?: number;
+        readonly offset?: number;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ExamHistory"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_exam_api_question_notebook_practice_exams__exam_id__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly exam_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PracticeExam"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly grade_pending_questions_api_question_notebook_practice_exams__exam_id__grade_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly exam_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ExamBatchGrade"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PracticeExam"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly import_exam_mistakes_api_question_notebook_practice_exams__exam_id__mistakes_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly exam_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ExamMistakes"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ExamMistakeCounts"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly grade_exam_api_question_notebook_practice_exams__exam_id__questions__entry_id__grade_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly entry_id: number;
+        readonly exam_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ExamGrade"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PracticeExam"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly save_exam_api_question_notebook_practice_exams__exam_id__save_post: {
+    readonly parameters: {
+      readonly query?: {
+        readonly compact?: boolean;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly exam_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ExamChanges"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json":
+            | components["schemas"]["PracticeExam"]
+            | components["schemas"]["ExamSaved"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly submit_exam_api_question_notebook_practice_exams__exam_id__submit_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly exam_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ExamChanges"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PracticeExam"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly import_commit_api_question_notebook_practice_import_commit_post: {
     readonly parameters: {
       readonly query?: never;
@@ -37578,6 +39317,117 @@ export interface operations {
         };
         content: {
           readonly "application/json": components["schemas"]["LocalExercisePage"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly list_papers_api_question_notebook_practice_papers_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly limit?: number;
+        readonly offset?: number;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PaperHistory"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_paper_api_question_notebook_practice_papers__paper_id__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly paper_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PracticePaper"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly check_paper_answer_api_question_notebook_practice_papers__paper_id__questions__entry_id__check_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly entry_id: number;
+        readonly paper_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["PaperAnswerRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PaperAnswerResult"];
         };
       };
       /** @description Validation Error */
@@ -38152,6 +40002,43 @@ export interface operations {
       };
     };
   };
+  readonly update_review_plan_api_question_notebook_practice_plan_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ReviewPlan"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ReviewPlan"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly get_question_lesson_api_question_notebook_practice_question_lessons__entry_id__get: {
     readonly parameters: {
       readonly query?: never;
@@ -38524,6 +40411,45 @@ export interface operations {
       };
     };
   };
+  readonly hints_api_question_notebook_practice_questions__entry_id__hints_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly entry_id: number;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["HintRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HintResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly review_api_question_notebook_practice_questions__entry_id__review_post: {
     readonly parameters: {
       readonly query?: never;
@@ -38567,7 +40493,20 @@ export interface operations {
     readonly parameters: {
       readonly query?: {
         readonly category_id?: number | null;
+        readonly difficulty?: string;
+        readonly error_cause?:
+          | (
+              | "careless_reading"
+              | "concept_confusion"
+              | "strategy_stuck"
+              | "formula_misuse"
+              | "calculation_slip"
+              | "incomplete_cases"
+            )
+          | "";
         readonly limit?: number;
+        readonly priority?: "overdue" | "stubborn";
+        readonly textbook_section_id?: string;
         readonly timezone?: string;
       };
       readonly header?: {
@@ -38587,6 +40526,55 @@ export interface operations {
         };
         content: {
           readonly "application/json": readonly components["schemas"]["PracticeQuestion"][];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly queue_count_api_question_notebook_practice_queue_count_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly category_id?: number | null;
+        readonly difficulty?: string;
+        readonly error_cause?:
+          | (
+              | "careless_reading"
+              | "concept_confusion"
+              | "strategy_stuck"
+              | "formula_misuse"
+              | "calculation_slip"
+              | "incomplete_cases"
+            )
+          | "";
+        readonly limit?: number;
+        readonly textbook_section_id?: string;
+        readonly timezone?: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PracticeQueueCount"];
         };
       };
       /** @description Validation Error */
@@ -38670,6 +40658,80 @@ export interface operations {
       };
     };
   };
+  readonly get_set_api_question_notebook_practice_sets__set_id__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly set_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PracticeSetDetail"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly update_set_api_question_notebook_practice_sets__set_id__put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly set_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["UpdatePracticeSet"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PracticeSetDetail"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly delete_set_api_question_notebook_practice_sets__set_id__delete: {
     readonly parameters: {
       readonly query?: never;
@@ -38731,6 +40793,156 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly start_exam_api_question_notebook_practice_sets__set_id__exams_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly set_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["StartExam"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PracticeExam"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly open_paper_api_question_notebook_practice_sets__set_id__papers_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly set_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["OpenPracticePaper"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PracticePaper"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly print_practice_set_api_question_notebook_practice_sets__set_id__print_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly set_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PracticeWorksheet"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly assemble_practice_set_api_question_notebook_practice_sets_assemble_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["AssemblyRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PracticeAssembly"];
         };
       };
       /** @description Validation Error */

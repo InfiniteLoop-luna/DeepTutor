@@ -1,5 +1,5 @@
 {
-  "fingerprint": "e2fd3bce6d986be288cdd336f782dff6b6a61982a45c8eb1ea0ca3313e39c225",
+  "fingerprint": "99e7686f509c999e610c965589ca1efc7d3ba114e2bbd1672ccedb56f4b38a99",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3584,6 +3584,14 @@
         ]
       },
       {
+        "path": "/sets/assemble",
+        "name": "assemble_practice_set",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/sets",
         "name": "list_sets",
         "kind": "http",
@@ -3597,6 +3605,30 @@
         "kind": "http",
         "methods": [
           "POST"
+        ]
+      },
+      {
+        "path": "/sets/{set_id}",
+        "name": "get_set",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sets/{set_id}/print",
+        "name": "print_practice_set",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sets/{set_id}",
+        "name": "update_set",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {
@@ -3624,11 +3656,123 @@
         ]
       },
       {
+        "path": "/plan",
+        "name": "update_review_plan",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/queue/count",
+        "name": "queue_count",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
         "path": "/queue",
         "name": "queue",
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/sets/{set_id}/papers",
+        "name": "open_paper",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/papers",
+        "name": "list_papers",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/papers/{paper_id}",
+        "name": "get_paper",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/papers/{paper_id}/questions/{entry_id}/check",
+        "name": "check_paper_answer",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sets/{set_id}/exams",
+        "name": "start_exam",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/exams",
+        "name": "list_exams",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/exams/{exam_id}",
+        "name": "get_exam",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/exams/{exam_id}/save",
+        "name": "save_exam",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/exams/{exam_id}/submit",
+        "name": "submit_exam",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/exams/{exam_id}/questions/{entry_id}/grade",
+        "name": "grade_exam",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/exams/{exam_id}/grade",
+        "name": "grade_pending_questions",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/exams/{exam_id}/mistakes",
+        "name": "import_exam_mistakes",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {

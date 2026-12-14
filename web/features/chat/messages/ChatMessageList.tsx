@@ -79,6 +79,7 @@ import { hasVisibleMarkdownContent } from "@/lib/markdown-display";
 import type { SelectedBookReference } from "@/lib/book-references";
 import type { SessionSummary } from "@/lib/session-api";
 import MessageThreadMarker from "./MessageThreadMarker";
+import { PracticeSetCards } from "./PracticeSetCards";
 import { buildVisiblePath, type SiblingInfo } from "@/lib/message-branches";
 import { turnAnchorKey } from "@/lib/chat-outline";
 import { readingPassageHref } from "@/lib/reading-citations";
@@ -2469,6 +2470,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                 masteryAnswerRejections={masteryAnswerRejections}
               />
             </InlineFileCardProvider>
+            <PracticeSetCards events={events} />
             <GeneratedFileCards
               attachments={msg.attachments ?? []}
               events={msg.events}

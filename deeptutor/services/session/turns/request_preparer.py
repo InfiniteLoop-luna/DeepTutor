@@ -1136,6 +1136,7 @@ class TurnRequestPreparer:
             "skills": skills,
             "mcp": mcp,
             "language": language,
+            "timezone": overrides.get("timezone", snapshot.get("timezone")),
             "attachments": [
                 {
                     key: att.get(key)

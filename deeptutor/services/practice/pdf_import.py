@@ -1801,13 +1801,30 @@ class PdfImportStore(PracticeStore):
         return category
 
     def _get(self, conn: sqlite3.Connection, source_id: str, *, include_deleted: bool = False) -> dict:
+        from .similarity import find_import_dedup_matches
+
         row = conn.execute(
             "SELECT * FROM practice_pdf_imports WHERE id=? AND (deleted_at IS NULL OR ?)",
             (source_id, include_deleted),
         ).fetchone()
         if not row:
             raise LookupError("Source import not found.")
-        return self._serialize(row, include_questions=True)
+        document = self._serialize(row, include_questions=True)
+        target_mode: ImportTarget = "mistakes" if document.get("target") == "mistakes" else "bank"
+        pending_rows = [q for q in document["questions"] if q.get("status") == "pending"]
+        matches = (
+            find_import_dedup_matches(conn, pending_rows, target=target_mode)
+            if pending_rows
+            else []
+        )
+        match_iter = iter(matches)
+        for question in document["questions"]:
+            question.setdefault("dedup_action", "auto")
+            question.setdefault("dedup_target_id", None)
+            question["dedup_match"] = (
+                next(match_iter, None) if question.get("status") == "pending" else None
+            )
+        return document
 
     def get(self, source_id: str) -> dict:
         with self.connect() as conn:
@@ -1939,7 +1956,7 @@ class PdfImportStore(PracticeStore):
                 "duplicates": duplicates,
                 "total": imported + duplicates + upgraded,
             }
-            if document["target"] == "mistakes":
+            if document["target"] == "mistakes" or upgraded > 0:
                 result["updated_mistakes"] = upgraded
             status = (
                 "imported"
@@ -2005,14 +2022,17 @@ class PdfImportStore(PracticeStore):
                     f"Page {row['page']}, question {row['number'] or row['id']}: {exc}"
                 ) from exc
         mistakes = document["target"] == "mistakes"
-        if mistakes:
-            for row, item in zip(approved, normalized, strict=True):
+        for row, item in zip(approved, normalized, strict=True):
+            item["dedup_action"] = row.get("dedup_action") or "auto"
+            item["dedup_target_id"] = row.get("dedup_target_id")
+            if mistakes or item["dedup_action"] == "merge_mistake":
                 item.update(
                     user_answer=row.get("user_answer", ""),
                     mark_status=row.get("mark_status", "unmarked"),
                     ai_judgment=row.get("ai_judgment", ""),
                     error_causes=row.get("error_causes", []),
                 )
+            if mistakes:
                 if box := row.get("figure_crop"):
                     coordinates = "/".join(map(str, box))
                     link = f"/api/question-notebook/practice/pdf-imports/{source_id}/crop/{row['page']}/{coordinates}"
@@ -2032,7 +2052,7 @@ class PdfImportStore(PracticeStore):
                         )
                     )
                     item["user_answer_images"] = [image]
-        outcomes = self._apply_import(
+        outcomes = self._apply_import_detailed(
             conn,
             normalized,
             document["filename"],
@@ -2040,11 +2060,15 @@ class PdfImportStore(PracticeStore):
             "pdf:" + document["id"],
             time.time(),
         )
-        for row, (entry_id, created) in zip(approved, outcomes, strict=True):
+        for row, (entry_id, created, outcome_kind) in zip(approved, outcomes, strict=True):
             conn.execute(
                 """INSERT OR IGNORE INTO practice_pdf_sources(entry_id, document_id, page, end_page, number)
                    VALUES(?, ?, ?, ?, ?)""",
                 (entry_id, document["id"], row["page"], row["end_page"], row["number"]),
             )
-            status = "imported" if created else ("updated_mistake" if mistakes else "duplicate")
+            status = (
+                "imported"
+                if created
+                else ("updated_mistake" if outcome_kind == "updated_mistake" else "duplicate")
+            )
             row.update(status=status, entry_id=entry_id)

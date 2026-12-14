@@ -1013,6 +1013,7 @@ class TurnExecutor:
                 attachments=attachments,
                 config_overrides=request_config,
                 language=payload.get("language", "en"),
+                timezone=payload.get("timezone") or "UTC",
                 memory_context=memory_context,
                 learning_journal_context=learning_journal_context,
                 persona_context=persona_context,

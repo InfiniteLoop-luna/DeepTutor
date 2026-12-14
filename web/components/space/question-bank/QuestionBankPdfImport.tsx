@@ -737,6 +737,7 @@ export default function QuestionBankPdfImport({
                         question={row}
                         pageCount={batch.page_count}
                         isPhoto={isPhoto}
+                        importTarget={batch.target ?? "bank"}
                         catalog={catalog}
                         disabled={rowLocked}
                         mistakeSourceId={isMistake ? batch.id : undefined}

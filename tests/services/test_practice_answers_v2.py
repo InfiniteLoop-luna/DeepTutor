@@ -36,6 +36,8 @@ def test_multi_choice_distinguishes_partial_subset_from_wrong_pick() -> None:
     [
         (r"\frac{1}{2}", "0.5", "correct"),
         (r"$\dfrac{1}{2}$", "50%", "correct"),
+        ("1e-3", "0.001", "correct"),
+        ("2E3", "2000", "correct"),
         (r"\frac{\sqrt{2}}{2}", r"1/\sqrt{2}", "correct"),
         ("2x + 1", "1 + 2x", "correct"),
         ("(x+1)^2", "x^2 + 2x + 1", "correct"),
@@ -55,6 +57,31 @@ def test_fill_blank_math_and_latex_equivalence(expected: str, actual: str, verdi
     }
     res = evaluate_answer(entry, actual)
     assert res.verdict == verdict
+
+
+@pytest.mark.parametrize(
+    ("expected", "actual", "verdict"),
+    [
+        ("1", "x-x+1", "correct"),
+        ("x", "x+(y-y)", "correct"),
+        ("0.3x", "(0.1+0.2)*x", "correct"),
+        ("1e-3x", "x/1000", "correct"),
+        ("x/2", "0.5x", "correct"),
+        ("x", "x+(x-1.37)*(x-2.63)*(x+0.91)", "incorrect"),
+        ("x+1", "(x^2-1)/(x-1)", None),
+        ("1", "x/x", None),
+        ("0", "0*(1/x)", None),
+        ("x", r"\sqrt{x^2}", None),
+        ("{1}", "{x/x}", None),
+        ("x=1", "x=x-x+1", "correct"),
+    ],
+)
+def test_symbolic_fill_blank_grades_only_proven_polynomial_identities(
+    expected: str, actual: str, verdict: str | None
+) -> None:
+    for reference, response in [(expected, actual), (actual, expected)]:
+        entry = {"question_type": "fill_blank", "correct_answer": reference}
+        assert evaluate_answer(entry, response).verdict == verdict
 
 
 def test_fill_blank_multi_slot_partial_and_prose_fallback() -> None:

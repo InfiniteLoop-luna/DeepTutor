@@ -16,6 +16,7 @@ import {
   Pencil,
   Play,
   RotateCcw,
+  Search,
   Sparkles,
   Trash2,
   X,
@@ -112,6 +113,7 @@ interface QuestionCardProps {
   onVariantsSaved?: (ids: number[]) => void;
   onPracticeVariants?: (ids: number[]) => void;
   onViewFamily?: (rootId: number) => void;
+  onFindSimilar?: (entryId: number) => void;
   curriculum?: TextbookCatalog | null;
   onAssignTextbook?: (id: string) => Promise<boolean>;
 }
@@ -190,6 +192,7 @@ export default function QuestionCard({
   onVariantsSaved,
   onPracticeVariants,
   onViewFamily,
+  onFindSimilar,
   curriculum,
   onAssignTextbook,
 }: QuestionCardProps) {
@@ -209,6 +212,10 @@ export default function QuestionCard({
   const badge = questionResultBadge(entry);
   const showReviewState =
     !!entry.practice?.is_mistake || mistakesOnly || result === "incorrect" || result === "partial";
+  const requiresTransfer = !!entry.practice?.requires_transfer;
+  const resolveLabel = requiresTransfer
+    ? t("Variant check required")
+    : entry.resolved ? t("Reopen Review") : t("Mark Resolved");
   const hasConversationSession =
     !!entry.session_id &&
     !entry.session_id.startsWith("reading-notebook:") &&
@@ -325,7 +332,7 @@ export default function QuestionCard({
                     : "bg-amber-100 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400"
                 }`}
               >
-                {entry.resolved ? t("Resolved") : t("Needs Review")}
+                {requiresTransfer ? resolveLabel : entry.resolved ? t("Resolved") : t("Needs Review")}
               </span>
             )}
           </div>
@@ -386,12 +393,12 @@ export default function QuestionCard({
             </button>
           </Tooltip>
           {showReviewState && (
-            <Tooltip label={entry.resolved ? t("Reopen Review") : t("Mark Resolved")}>
+            <Tooltip label={resolveLabel}>
               <button
                 type="button"
                 onClick={onToggleResolved}
-                disabled={disabled}
-                aria-label={entry.resolved ? t("Reopen Review") : t("Mark Resolved")}
+                disabled={disabled || requiresTransfer}
+                aria-label={resolveLabel}
                 className={`rounded-lg p-1.5 transition-colors disabled:opacity-40 ${
                   entry.resolved
                     ? "text-green-600 dark:text-green-400"
@@ -714,6 +721,17 @@ export default function QuestionCard({
             <Sparkles size={13} />
             {t("AI illustrated solution")}
           </button>
+          {onFindSimilar && (
+            <button
+              type="button"
+              onClick={() => onFindSimilar(entry.id)}
+              disabled={disabled}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+            >
+              <Search size={13} />
+              {t("Find similar in bank")}
+            </button>
+          )}
         </div>
         {lessonOpen && (
           <QuestionLessonDialog entryId={entry.id} onClose={() => setLessonOpen(false)} />

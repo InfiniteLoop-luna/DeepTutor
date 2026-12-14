@@ -25,6 +25,7 @@ from deeptutor.services.practice.pdf_import import (
     PdfImportConflict,
     PdfImportStore,
 )
+from deeptutor.services.practice.similarity import DedupAction
 from deeptutor.services.session import get_sqlite_session_store
 
 router = APIRouter()
@@ -36,6 +37,17 @@ ImportId = Annotated[str, Path(pattern=r"^[a-f0-9]{32}$")]
 Cell = Annotated[str, StringConstraints(max_length=MAX_CELL)]
 Tag = Annotated[str, StringConstraints(max_length=100)]
 QuestionType = Literal["single_choice", "multi_choice", "true_false", "fill_blank", "short_answer"]
+
+
+class DedupMatchItem(BaseModel):
+    entry_id: int
+    root_entry_id: int
+    question_preview: str
+    correct_answer: str = ""
+    match_kind: Literal["exact", "similar"]
+    similarity: float = Field(ge=0.0, le=1.0)
+    parameters_differ: bool = False
+    suggested_action: Literal["merge_existing", "merge_mistake", "save_as_variant", "save_new"]
 
 
 class DraftQuestion(BaseModel):
@@ -60,11 +72,14 @@ class DraftQuestion(BaseModel):
     explanation_source: Literal["photo", "ai", ""] = ""
     ai_judgment: Cell = ""
     error_causes: list[ErrorCause] = Field(default_factory=list, max_length=6)
+    dedup_action: DedupAction = "auto"
+    dedup_target_id: int | None = Field(default=None, ge=1)
 
 
 class ReviewedQuestion(DraftQuestion):
     status: Literal["pending", "imported", "updated_mistake", "duplicate"]
     entry_id: int | None
+    dedup_match: DedupMatchItem | None = None
 
 
 class PdfReview(BaseModel):

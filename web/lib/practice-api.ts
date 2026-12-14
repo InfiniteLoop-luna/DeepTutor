@@ -1,12 +1,26 @@
 import { scopedUrl } from '@/lib/workspace-scope'
 import { apiFetch, apiUrl } from '@/lib/api'
+import { browserTimeZone } from '@/lib/datetime'
 import type { ErrorCause, NotebookEntry } from '@/lib/notebook-api'
 
 const ROOT = '/api/question-notebook/practice'
 export type PracticeRating = 'again' | 'hard' | 'good' | 'easy'
 export type PracticeVerdict = 'correct' | 'partial' | 'incorrect'
 export type PracticePriority = 'overdue' | 'stubborn'
+export interface ReviewPlan {
+  version: number
+  desired_retention: number
+  daily_new_limit: number | null
+  balance: boolean
+  verify_stubborn: boolean
+  exam_date: string | null
+  section_ids: string[]
+  timezone: string
+}
 export interface PracticeSummary {
+  plan?: ReviewPlan
+  remaining_new?: number | null
+  sprint_remaining?: number
   total: number
   mistakes: number
   due: number
@@ -25,6 +39,10 @@ export interface PracticeQueueFilter {
   priority?: PracticePriority
   limit?: number
 }
+export interface PracticeQueueCount {
+  total: number
+  round_count: number
+}
 export interface PracticeRef {
   id: number
   content_workspace_id?: string
@@ -38,7 +56,82 @@ export interface PracticeQuestion {
 }
 export type PracticeMetric = 'questions' | 'mistakes' | 'reviews'
 export type PracticeCounts = Record<PracticeMetric, number>
-export interface PracticeAnalytics {
+export interface PracticeFirstAttemptCoverage {
+  total_questions: number
+  covered_questions: number
+  first_attempt_correct: number
+  first_attempt_accuracy: number | null
+  unattempted_questions: number
+  legacy_overwritten_questions: number
+}
+export interface PracticeRetention {
+  average_retention?: number | null
+  retention_count?: number
+}
+export interface PracticeCurriculumSectionNode extends PracticeRetention {
+  id: string
+  number: string
+  title: string
+  total: number
+  covered: number
+  first_correct: number
+  first_attempt_accuracy: number | null
+  mistakes: number
+  unresolved: number
+  due: number
+}
+export interface PracticeCurriculumChapterNode extends PracticeCurriculumSectionNode {
+  volume_title?: string
+  sections: PracticeCurriculumSectionNode[]
+}
+export interface PracticeCurriculumSubjectNode extends PracticeRetention {
+  id: string
+  title: string
+  total: number
+  covered: number
+  first_correct: number
+  first_attempt_accuracy: number | null
+  mistakes: number
+  unresolved: number
+  due: number
+  chapters: PracticeCurriculumChapterNode[]
+}
+export interface PracticeErrorCauseSummary {
+  cause: ErrorCause
+  count_30d: number
+  previous_30d: number
+  all_time_questions: number
+  share_30d: number
+}
+export interface PracticeErrorCauseDay {
+  date: string
+  total: number
+  counts: Record<ErrorCause, number>
+}
+export interface PracticeErrorCauseTrend {
+  window_days: number
+  start_date: string
+  end_date: string
+  total_events: number
+  unannotated_events: number
+  causes: PracticeErrorCauseSummary[]
+  daily: PracticeErrorCauseDay[]
+}
+export interface PracticeStubbornQuestion {
+  entry_id: number
+  question_preview: string
+  question_type: string
+  difficulty: string
+  textbook_section_id: string
+  textbook_section_title: string
+  lapses: number
+  review_count: number
+  resolved: boolean
+  due_at: number | null
+  error_causes: ErrorCause[]
+  has_variant_plan: boolean
+}
+export interface PracticeAnalytics extends PracticeRetention {
   timezone: string
   days: number
   start_date: string
@@ -47,15 +140,52 @@ export interface PracticeAnalytics {
   daily: (PracticeCounts & { date: string })[]
   sources: (PracticeCounts & { source: string })[]
   totals: PracticeCounts
+  first_attempt_coverage?: PracticeFirstAttemptCoverage | null
+  unassigned_section_questions?: number
+  curriculum_mastery?: PracticeCurriculumSubjectNode[]
+  error_cause_trend?: PracticeErrorCauseTrend | null
+  stubborn_questions?: PracticeStubbornQuestion[]
 }
 export const getPracticeAnalytics = (days = 30) =>
   request<PracticeAnalytics>(`/analytics?${params()}&days=${days}`)
+export type ImportDedupAction =
+  | 'auto'
+  | 'merge_existing'
+  | 'merge_mistake'
+  | 'save_as_variant'
+  | 'save_new'
+export interface ImportDedupMatch {
+  entry_id: number
+  root_entry_id: number
+  question_preview: string
+  correct_answer?: string
+  match_kind: 'exact' | 'similar'
+  similarity: number
+  parameters_differ?: boolean
+  suggested_action: Exclude<ImportDedupAction, 'auto'>
+}
+export interface ImportDedupRow {
+  index: number
+  question: string
+  question_type: string
+  correct_answer: string
+  tags: string[]
+  match: ImportDedupMatch
+  dedup_action: Exclude<ImportDedupAction, 'auto'>
+}
 export interface ImportPreview {
   token: string | null
   total: number
   valid: number
   errors: { row: number; message: string }[]
-  samples: { question: string; question_type: string; correct_answer: string; tags: string[] }[]
+  samples: {
+    question: string
+    question_type: string
+    correct_answer: string
+    tags: string[]
+    dedup_match?: ImportDedupMatch | null
+  }[]
+  dedup_matches?: ImportDedupRow[]
 }
 export class PracticeRequestError extends Error {
   constructor(
@@ -86,18 +216,27 @@ const json = (body: unknown): RequestInit => ({
 })
 function params(): string {
   return new URLSearchParams({
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    timezone: browserTimeZone(),
   }).toString()
 }
 export const getPracticeSummary = () => request<PracticeSummary>(`/summary?${params()}`)
-export function getPracticeQueue(filter: PracticeQueueFilter = {}) {
+export const saveReviewPlan = (plan: ReviewPlan) =>
+  request<ReviewPlan>('/plan', { ...json(plan), method: 'PUT' })
+function queueParams(filter: PracticeQueueFilter) {
   const query = new URLSearchParams(params())
   if (filter.category_id !== undefined) query.set('category_id', String(filter.category_id))
   if (filter.textbook_section_id) query.set('textbook_section_id', filter.textbook_section_id)
   if (filter.error_cause) query.set('error_cause', filter.error_cause)
   if (filter.difficulty) query.set('difficulty', filter.difficulty)
-  if (filter.priority) query.set('priority', filter.priority)
   if (filter.limit !== undefined) query.set('limit', String(filter.limit))
+  return query
+}
+export function getPracticeQueueCount(filter: PracticeQueueFilter = {}) {
+  return request<PracticeQueueCount>(`/queue/count?${queueParams(filter)}`)
+}
+export function getPracticeQueue(filter: PracticeQueueFilter = {}) {
+  const query = queueParams(filter)
+  if (filter.priority) query.set('priority', filter.priority)
   return request<PracticeQuestion[]>(`/queue?${query.toString()}`)
 }
 
@@ -131,7 +270,71 @@ export interface SavedPracticeSet {
   name: string
   entry_ids: number[]
 }
+export interface PracticeSetItem {
+  entry_id: number
+  points: number
+}
+export interface PracticeSetDetail extends SavedPracticeSet {
+  version: number
+  duration_minutes: number | null
+  blueprint: Record<string, unknown>
+  items: (PracticeSetItem & { question: string })[]
+}
+export interface PracticeSetUpdate {
+  name: string
+  version: number
+  duration_minutes: number | null
+  blueprint: Record<string, unknown>
+  items: PracticeSetItem[]
+}
+export type AssemblyType = 'single_choice' | 'multi_choice' | 'fill_blank' | 'short_answer' | 'true_false'
+export interface PracticeBlueprint {
+  name: string
+  preset: 'weekly' | 'weakness' | 'chapter' | 'custom'
+  section_ids?: string[]
+  error_causes?: ErrorCause[]
+  type_counts?: Partial<Record<AssemblyType, number>>
+  count?: number
+  difficulty_weights?: Partial<Record<'easy' | 'medium' | 'hard', number>>
+  duration_minutes?: number | null
+  use_variants?: boolean
+  generate_variants?: boolean
+}
+export interface PracticeAssembly {
+  id: string | null
+  name: string
+  requested: number
+  items: (PracticeSetItem & {
+    question: string
+    question_type: string
+    difficulty: string
+    is_variant: boolean
+  })[]
+  missing: number
+  missing_types: Record<string, number>
+  missing_difficulties: Record<string, number>
+  generated_count: number
+  warnings: string[]
+}
+export const assemblePracticeSet = (
+  blueprint: PracticeBlueprint, save: boolean, requestId?: string, language = 'zh'
+) => request<PracticeAssembly>('/sets/assemble', json({
+  blueprint, save, request_id: requestId, timezone: browserTimeZone(), language,
+}))
 export const listPracticeSets = () => request<SavedPracticeSet[]>('/sets')
+export const getPracticeSet = (id: string) =>
+  request<PracticeSetDetail>(`/sets/${encodeURIComponent(id)}`)
+export interface PracticeWorksheet {
+  name: string
+  duration_minutes: number | null
+  items: (Pick<NotebookEntry, 'id' | 'question' | 'options' | 'correct_answer' | 'explanation'> & {
+    points: number
+  })[]
+}
+export const getPracticeWorksheet = (id: string) =>
+  request<PracticeWorksheet>(`/sets/${encodeURIComponent(id)}/print`)
+export const updatePracticeSet = (id: string, body: PracticeSetUpdate) =>
+  request<PracticeSetDetail>(`/sets/${encodeURIComponent(id)}`, { ...json(body), method: 'PUT' })
 export const createPracticeSet = (name: string, entryIds: number[]) =>
   request<SavedPracticeSet>('/sets', json({ name, entry_ids: entryIds }))
 export const renamePracticeSet = (id: string, name: string) =>
@@ -141,6 +344,45 @@ export const renamePracticeSet = (id: string, name: string) =>
   })
 export const deletePracticeSet = (id: string) =>
   request<{ deleted: boolean }>(`/sets/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export interface PracticePaperQuestion extends PracticeSetItem {
+  question: string
+  question_type: string
+  options: Record<string, string>
+  multiple_select: boolean
+}
+export interface PracticePaper {
+  id: string
+  set_id: string
+  name: string
+  duration_minutes: number | null
+  blueprint: Record<string, unknown>
+  items: PracticePaperQuestion[]
+}
+export interface PracticePaperPage {
+  total: number
+  items: { id: string; set_id: string; name: string; created_at: number; question_count: number }[]
+}
+export interface PracticePaperResult {
+  verdict: PracticeVerdict | null
+  correct_answer: string
+  explanation: string
+  points: number
+  earned_points: number | null
+  matched_blanks: number
+  total_blanks: number
+}
+export const openPracticePaper = (id: string, version: number, requestId: string, workspaceId: string) =>
+  request<PracticePaper>(
+    `/sets/${encodeURIComponent(id)}/papers`, json({ version, request_id: requestId }), workspaceId
+  )
+export const getPracticePaper = (id: string, workspaceId: string) =>
+  request<PracticePaper>(`/papers/${encodeURIComponent(id)}`, undefined, workspaceId)
+export const listPracticePapers = (offset: number, limit: number, workspaceId: string) =>
+  request<PracticePaperPage>(`/papers?offset=${offset}&limit=${limit}`, undefined, workspaceId)
+export const checkPracticePaperAnswer = (id: string, entryId: number, answer: string, workspaceId: string) =>
+  request<PracticePaperResult>(
+    `/papers/${encodeURIComponent(id)}/questions/${entryId}/check`, json({ answer }), workspaceId
+  )
 export interface PracticeAnswerEvaluation {
   correct: boolean | null
   verdict?: PracticeVerdict | null
@@ -161,6 +403,63 @@ export interface PracticeAnswerImageUpload {
   filename: string
   mime_type: string
 }
+export interface PracticeExamAnswer {
+  entry_id: number
+  answer: string
+  flagged: boolean
+  answer_images: PracticeAnswerImageUpload[]
+}
+export type PracticeExamPatch = Pick<PracticeExamAnswer, 'entry_id'> & Partial<PracticeExamAnswer>
+export interface PracticeExamQuestion extends PracticePaperQuestion, PracticeExamAnswer {
+  result: (PracticePaperResult & { error_causes: ErrorCause[]; feedback?: string }) | null
+}
+export interface PracticeExam {
+  id: string
+  set_id: string
+  name: string
+  duration_minutes: number
+  started_at: number
+  deadline_at: number
+  server_now: number
+  submitted_at: number | null
+  version: number
+  items: PracticeExamQuestion[]
+}
+export interface PracticeExamPage {
+  total: number
+  items: (Pick<PracticeExam, 'id' | 'name' | 'started_at' | 'deadline_at' | 'submitted_at'> &
+    { question_count: number })[]
+}
+export const startPracticeExam = (
+  setId: string, version: number, requestId: string, durationMinutes: number, workspaceId: string
+) => request<PracticeExam>(
+  `/sets/${encodeURIComponent(setId)}/exams`,
+  json({ version, request_id: requestId, duration_minutes: durationMinutes }), workspaceId
+)
+export const getPracticeExam = (id: string, workspaceId: string) =>
+  request<PracticeExam>(`/exams/${encodeURIComponent(id)}`, undefined, workspaceId)
+export const listPracticeExams = (offset: number, limit: number, workspaceId: string) =>
+  request<PracticeExamPage>(`/exams?offset=${offset}&limit=${limit}`, undefined, workspaceId)
+export const savePracticeExam = (
+  id: string, version: number, answers: PracticeExamPatch[], workspaceId: string
+) => request<PracticeExam | { version: number; submitted_at: null }>(
+  `/exams/${encodeURIComponent(id)}/save?compact=true`, json({ version, answers }), workspaceId
+)
+export const submitPracticeExam = (
+  id: string, version: number, answers: PracticeExamPatch[], workspaceId: string
+) => request<PracticeExam>(`/exams/${encodeURIComponent(id)}/submit`, json({ version, answers }), workspaceId)
+export const gradeExamQuestion = (
+  id: string, entryId: number, earnedPoints: number | null, language: string, workspaceId: string
+) => request<PracticeExam>(
+  `/exams/${encodeURIComponent(id)}/questions/${entryId}/grade`,
+  json({ earned_points: earnedPoints, language }), workspaceId
+)
+export const gradePendingExam = (id: string, language: string, workspaceId: string) =>
+  request<PracticeExam>(`/exams/${encodeURIComponent(id)}/grade`, json({ language }), workspaceId)
+export const addExamMistakes = (id: string, entryIds: number[], workspaceId: string) =>
+  request<{ added: number; skipped: number }>(
+    `/exams/${encodeURIComponent(id)}/mistakes`, json({ entry_ids: entryIds }), workspaceId
+  )
 export interface UnmasteredVariantCandidate {
   id: number
   variant_tier: string
@@ -203,15 +502,32 @@ export const savePracticeReview = (
     is_mistake: boolean
     hints_used?: number
     unmastered_variants?: UnmasteredVariantCandidate[]
-  }>(`/questions/${id}/review`, json(body), workspaceId)
+    transfer?: 'pending' | 'retry_parent' | 'no_variant' | 'passed' | 'failed' | null
+    verification_variant?: UnmasteredVariantCandidate | null
+  }>(`/questions/${id}/review`, json({ ...body, timezone: browserTimeZone() }), workspaceId)
 export function previewPracticeImport(file: File, target: 'bank' | 'mistakes') {
   const data = new FormData()
   data.append('file', file)
   data.append('target', target)
   return request<ImportPreview>('/import/preview', { method: 'POST', body: data })
 }
-export const commitPracticeImport = (token: string) =>
-  request<{ created: number; duplicates: number; updated_mistakes?: number }>('/import/commit', json({ token }))
+export const commitPracticeImport = (
+  token: string,
+  resolutions?: Record<string, ImportDedupAction>
+) =>
+  request<{
+    created: number
+    duplicates: number
+    variants?: number
+    updated_mistakes?: number
+  }>(
+    '/import/commit',
+    json(
+      resolutions && Object.keys(resolutions).length
+        ? { token, resolutions }
+        : { token }
+    )
+  )
 export async function downloadPracticeTemplate(format: 'csv' | 'xlsx') {
   const response = await apiFetch(apiUrl(`${ROOT}/import/template?format=${format}`))
   if (!response.ok) throw new Error(`Request failed: ${response.status}`)

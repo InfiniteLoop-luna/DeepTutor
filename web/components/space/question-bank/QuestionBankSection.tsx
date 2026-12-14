@@ -12,7 +12,7 @@ import BankToolbar from "./BankToolbar";
 import CategoryManager from "./CategoryManager";
 import QuestionCard from "./QuestionCard";
 import { SavePracticeSet } from "./PracticeSets";
-import { useQuestionBank } from "./useQuestionBank";
+import { DEFAULT_SCOPE, useQuestionBank } from "./useQuestionBank";
 
 const QuestionLessonDialog = dynamic(
   () => import("@/components/video-lesson/QuestionLessonDialog"),
@@ -69,6 +69,9 @@ export default function QuestionBankSection({
   const selectedEntries = bank.items.filter(item => bank.selectedIds.has(item.id));
   const selectedIds = selectedEntries.map(item => item.id);
   const searching = bank.searchInput.trim().length > 0;
+  const familyView = Boolean(bank.reviewFilters.familyRootId);
+  const similarView = Boolean(bank.reviewFilters.similarToId);
+  const curriculumSidebar = familyView || similarView ? null : bank.curriculum;
 
   return (
     <div className="space-y-3">
@@ -91,10 +94,10 @@ export default function QuestionBankSection({
         />
       )}
 
-      <div className={`grid gap-4 ${bank.curriculum ? "lg:grid-cols-[270px_minmax(0,1fr)]" : ""}`}>
-        {bank.curriculum && (
+      <div className={`grid gap-4 ${curriculumSidebar ? "lg:grid-cols-[270px_minmax(0,1fr)]" : ""}`}>
+        {curriculumSidebar && (
           <BankCurriculum
-            catalog={bank.curriculum}
+            catalog={curriculumSidebar}
             value={bank.reviewFilters.textbookNode ?? ""}
             onChange={textbookNode =>
               bank.setReviewFilters({ ...bank.reviewFilters, textbookNode })
@@ -163,7 +166,7 @@ export default function QuestionBankSection({
             onClearPdfSource={onClearPdfSource}
           />
 
-          {managerOpen && (
+          {managerOpen && !familyView && !similarView && (
             <CategoryManager
               categories={bank.categories}
               onCreate={bank.addCategory}
@@ -196,7 +199,13 @@ export default function QuestionBankSection({
               </button>
             </div>
           ) : bank.items.length === 0 ? (
-            searching ? (
+            similarView ? (
+              <EmptyState
+                icon={Search}
+                title={t("No similar questions in bank")}
+                hint={t("Generate AI variants or import more questions to build related practice.")}
+              />
+            ) : searching ? (
               <EmptyState
                 icon={Search}
                 title={t("No matching questions")}
@@ -232,7 +241,7 @@ export default function QuestionBankSection({
                   <QuestionCard
                     key={entry.id}
                     entry={entry}
-                    mistakesOnly={mistakesOnly}
+                    mistakesOnly={mistakesOnly && !familyView && !similarView}
                     collapseAnswers={embedded}
                     categories={bank.categories}
                     selected={bank.selectedIds.has(entry.id)}
@@ -251,7 +260,18 @@ export default function QuestionBankSection({
                     onVariantsSaved={() => void bank.refresh()}
                     onPracticeVariants={onPractice}
                     onViewFamily={rootId =>
-                      bank.setReviewFilters({ ...bank.reviewFilters, familyRootId: rootId })
+                      bank.setReviewFilters({
+                        ...bank.reviewFilters,
+                        similarToId: undefined,
+                        familyRootId: rootId,
+                      })
+                    }
+                    onFindSimilar={entryId =>
+                      bank.setReviewFilters({
+                        ...bank.reviewFilters,
+                        familyRootId: undefined,
+                        similarToId: entryId,
+                      })
                     }
                     curriculum={bank.curriculum}
                     onAssignTextbook={id => bank.assignTextbookSection(entry.id, id)}
@@ -292,7 +312,7 @@ export default function QuestionBankSection({
               <BankSelectionBar
                 count={selectedIds.length}
                 visibleCount={bank.items.length}
-                scope={bank.scope}
+                scope={familyView ? DEFAULT_SCOPE : bank.scope}
                 categories={bank.categories}
                 onSelectAll={bank.selectAll}
                 onClear={bank.clearSelection}

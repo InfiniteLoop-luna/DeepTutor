@@ -1642,7 +1642,9 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
     """
 
     def get_definition(self) -> ToolDefinition:
-        return ToolDefinition(
+        from deeptutor.services.practice.assembler import PracticeBlueprint
+
+        definition = ToolDefinition(
             name="question_bank",
             description=(
                 "Read, diagnose, organise, record, and generate practice variants in "
@@ -1661,6 +1663,10 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
                 "`category` to file it in the same call); "
                 "action='generate_variants' to create same-skill variant questions for "
                 "an `entry_id` (set `save_to_bank=true` to file them under the mother question); "
+                "action='assemble_set' to build a printable practice set from a `blueprint`. "
+                "Use save_to_bank=true to create a requested set, false for a preview. "
+                "Report shortages and include the saved set link. Only request generated "
+                "variants when the learner asks to fill gaps with new variants. "
                 "action='organize' to file entry_ids into a category by name "
                 "(the category is created if it does not exist); "
                 "action='unfile' to remove them; "
@@ -1672,7 +1678,8 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
                     type="string",
                     description=(
                         "'overview' (counts + categories), 'diagnose' (weaknesses + due + error causes), "
-                        "'list', 'record', 'generate_variants', 'organize', 'unfile', or 'bookmark'."
+                        "'list', 'record', 'generate_variants', 'assemble_set', 'organize', "
+                        "'unfile', or 'bookmark'."
                     ),
                     enum=list(QB_ACTIONS),
                 ),
@@ -1821,20 +1828,44 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
                     required=False,
                 ),
                 ToolParameter(
+                    name="blueprint",
+                    type="object",
+                    description=(
+                        "For assemble_set. Use weekly for this week's and stubborn mistakes, "
+                        "weakness with error_causes, chapter with section_ids (IDs or unique "
+                        "textbook titles), or custom. Supply count OR type_counts. "
+                        "difficulty_weights are relative weights. use_variants includes existing "
+                        "variants. generate_variants requires an explicit request and save_to_bank=true."
+                    ),
+                    required=False,
+                ),
+                ToolParameter(
                     name="save_to_bank",
                     type="boolean",
-                    description="For action='generate_variants'. When true, saves generated variants into the bank linked to the mother question.",
+                    description="Save the assembled set or generated variants. Defaults to false (preview).",
                     required=False,
                 ),
                 ToolParameter(
                     name="language",
                     type="string",
                     enum=["zh", "en"],
-                    description="For action='generate_variants'. Output language ('zh' or 'en').",
+                    description="For generate_variants and assemble_set. Output language ('zh' or 'en').",
                     required=False,
                 ),
             ],
         )
+        schema = definition.to_openai_schema()["function"]["parameters"]
+        blueprint = PracticeBlueprint.model_json_schema()
+        # Providers that only accept named object properties cannot express
+        # Pydantic's propertyNames enums for the two allocation maps.
+        for key in ("type_counts", "difficulty_weights"):
+            mapping = blueprint["properties"][key]
+            keys = mapping.pop("propertyNames")["enum"]
+            mapping["properties"] = {name: mapping["additionalProperties"] for name in keys}
+            mapping["additionalProperties"] = False
+        schema["properties"]["blueprint"].update(blueprint)
+        definition.raw_parameters = schema
+        return definition
 
     async def execute(self, **kwargs: Any) -> ToolResult:
         from deeptutor.tools.question_bank import run_question_bank
@@ -1849,8 +1880,10 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
             entry_id=kwargs.get("entry_id"),
             entry_ids=kwargs.get("entry_ids"),
             count=int(kwargs.get("count") or 3),
-            save_to_bank=bool(kwargs.get("save_to_bank", False)),
+            blueprint=kwargs.get("blueprint"),
+            save_to_bank=kwargs.get("save_to_bank") is True,
             language=str(kwargs.get("language") or "zh"),
+            timezone=str(kwargs.get("_timezone") or "UTC"),
             question=str(kwargs.get("question") or ""),
             user_answer=str(kwargs.get("user_answer") or ""),
             correct_answer=str(kwargs.get("correct_answer") or ""),

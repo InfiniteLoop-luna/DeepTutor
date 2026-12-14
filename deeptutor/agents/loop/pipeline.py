@@ -1585,6 +1585,7 @@ class AgenticLoopPipeline:
             kwargs["current_user_message"] = context.user_message or ""
         elif tool_name == "question_bank":
             kwargs["_session_id"] = context.session_id
+            kwargs["_timezone"] = context.timezone
             kwargs["_turn_id"] = context.runtime.turn_id or str(context.metadata.get("turn_id") or "")
             archive_reply = context.config_overrides.get("archive_photo_reply")
             kwargs["_mistake_request_id"] = f"archive:{archive_reply}" if archive_reply else ""

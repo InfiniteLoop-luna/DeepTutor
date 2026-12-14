@@ -6,9 +6,117 @@ import sqlite3
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import pytest
 
 from deeptutor.api.routers import practice, question_notebook
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+
+@pytest.mark.parametrize("has_schedule", [True, False], ids=["scheduled", "unreviewed"])
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"question": "Select the solution"},
+        {"question_type": "multi_choice"},
+        {"options": {"A": "1", "B": "3", "C": "4"}},
+        {"correct_answer": "B"},
+        {"explanation": "Divide by two"},
+        {"difficulty": "hard"},
+        {"textbook_section_id": "b1-1.2"},
+        {"ai_judgment": "Misread the equation"},
+        {"error_causes": ["careless_reading"]},
+    ],
+    ids=lambda patch: next(iter(patch)),
+)
+def test_each_edit_invalidates_open_review_without_rescheduling(
+    phase1_app, seed_entry, has_schedule, patch
+) -> None:
+    store, repo, client = phase1_app
+    entry = seed_entry(store, result="incorrect" if has_schedule else "ungraded")
+    eid = entry["id"]
+    state = client.get(f"/practice/questions/{eid}").json()["state"]
+
+    assert client.patch(f"/bank/entries/{eid}", json=patch).status_code == 200
+    assert client.patch(f"/bank/entries/{eid}", json=patch).status_code == 200
+    new_state = client.get(f"/practice/questions/{eid}").json()["state"]
+    assert new_state == {**state, "version": state["version"] + 1}
+    assert client.get(f"/bank/entries/{eid}").json()["updated_at"] == entry["updated_at"]
+    if not has_schedule:
+        assert client.get(f"/bank/entries/{eid}").json()["practice"] is None
+
+    review = {
+        "request_id": "review-after-edit",
+        "version": state["version"],
+        "rating": "again",
+        "answer": "B",
+    }
+    assert client.post(f"/practice/questions/{eid}/review", json=review).status_code == 409
+    review["version"] = new_state["version"]
+    saved = client.post(f"/practice/questions/{eid}/review", json=review)
+    assert saved.status_code == 200
+    assert saved.json()["version"] == repo.state(eid)["version"] == new_state["version"] + 1
+
+
+def test_review_cannot_pair_old_question_with_new_version(phase1_app, seed_entry, monkeypatch):
+    store, _repo, client = phase1_app
+    eid = seed_entry(store)["id"]
+    get_entry = store.get_notebook_entry
+
+    async def edit_after_loading(entry_id):
+        old_entry = await get_entry(entry_id)
+        await store.update_notebook_entry(entry_id, {"correct_answer": "B"})
+        return old_entry
+
+    monkeypatch.setattr(store, "get_notebook_entry", edit_after_loading)
+    opened = client.get(f"/practice/questions/{eid}").json()
+    assert opened["entry"]["correct_answer"] == "C"
+    response = client.post(
+        f"/practice/questions/{eid}/review",
+        json={
+            "request_id": "old-question-in-flight",
+            "version": opened["state"]["version"],
+            "rating": "again",
+            "answer": "C",
+        },
+    )
+    assert response.status_code == 409
+
+
+def test_upgrade_replaces_legacy_trigger_and_preserves_review_state(phase1_app, seed_entry):
+    store, repo, client = phase1_app
+    eid = seed_entry(store)["id"]
+    repo.review(eid, "pre-migration", 0, "again", "A")
+    before = repo.state(eid)
+    with repo.connect() as conn:
+        conn.executescript("""
+            DROP TRIGGER practice_capture_update;
+            DROP TRIGGER practice_invalidate_question;
+            ALTER TABLE notebook_entries DROP COLUMN unreviewed_version;
+            CREATE TRIGGER practice_invalidate_question
+            AFTER UPDATE OF question, options_json, correct_answer ON notebook_entries
+            BEGIN
+                UPDATE practice_review_state SET version=version+1 WHERE entry_id=NEW.id;
+            END;
+        """)
+    SQLiteSessionStore(store.db_path)
+    SQLiteSessionStore(store.db_path)
+    assert repo.state(eid) == before
+    assert client.patch(f"/bank/entries/{eid}", json={"explanation": "Edited"}).is_success
+    assert repo.state(eid) == {**before, "version": before["version"] + 1}
+
+
+def test_regrade_first_mistake_carries_unreviewed_version(phase1_app, seed_entry):
+    store, repo, client = phase1_app
+    entry = seed_entry(store, correct_answer="B", is_correct=True, result="correct")
+    url = f"/bank/entries/{entry['id']}"
+    assert client.patch(url, json={"explanation": "Reviewed original"}).is_success
+    assert repo.state(entry["id"])["version"] == 1
+    assert client.patch(url, json={"correct_answer": "C", "regrade_current": True}).is_success
+    state = repo.state(entry["id"])
+    assert state["version"] == 2 and state["is_mistake"]
+    # Merging a fresh diagnosis in a review must publish one version, too.
+    reviewed = repo.review(entry["id"], "new-diag", 2, "again", "B", ai_judgment="Try substitution")
+    assert reviewed["version"] == repo.state(entry["id"])["version"] == 3
 
 
 def test_full_field_edit_bumps_review_version_and_supports_optional_regrade(
@@ -169,6 +277,13 @@ def test_lineage_backfill_hydration_and_family_filter(tmp_path, monkeypatch, see
         seed_entry(migrated_store, question_id="unrelated", question="Unrelated matrix problem?")
         family = client.get("/bank/entries", params={"family_root_id": mother["id"]}).json()
         assert family["total"] == 3
+        # An imported child can predate its mother. Even a one-row family
+        # page must open on the mother, in either chronological sort.
+        for sort in ("oldest", "recent"):
+            first = client.get(
+                "/bank/entries", params={"family_root_id": mother["id"], "limit": 1, "sort": sort}
+            ).json()
+            assert first["items"][0]["id"] == mother["id"]
         assert {item["id"] for item in family["items"]} == {
             mother["id"],
             *(c["id"] for c in mother_detail["variant_children"]),

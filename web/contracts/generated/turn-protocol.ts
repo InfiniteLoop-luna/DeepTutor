@@ -95,6 +95,10 @@ export type SubagentConsultBudget = number | null;
 export type SupersededTurnId = string | null;
 export type TimedMediaId = string | null;
 export type TimeSeconds1 = number;
+/**
+ * Client IANA time zone for calendar-day statistics.
+ */
+export type Timezone = string | null;
 export type Tools = string[] | null;
 export type Type1 = "message" | "start_turn";
 export type WorkspaceId = string | null;
@@ -334,6 +338,7 @@ export interface StartTurnCommand {
   superseded_turn_id?: SupersededTurnId;
   timed_media_id?: TimedMediaId;
   timed_media_viewport?: TimedMediaViewport | null;
+  timezone?: Timezone;
   tools?: Tools;
   type?: Type1;
   workspace_id?: WorkspaceId;

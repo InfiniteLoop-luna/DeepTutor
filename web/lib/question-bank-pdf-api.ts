@@ -15,6 +15,22 @@ export type PdfQuestionType =
 export type CropBox = [number, number, number, number];
 export type ImportTarget = "bank" | "mistakes";
 export type MarkFilter = "by_marks" | "all_as_mistakes";
+export type PdfDedupAction =
+  | "auto"
+  | "merge_existing"
+  | "merge_mistake"
+  | "save_as_variant"
+  | "save_new";
+export interface PdfDedupMatch {
+  entry_id: number;
+  root_entry_id: number;
+  question_preview: string;
+  correct_answer?: string;
+  match_kind: "exact" | "similar";
+  similarity: number;
+  parameters_differ?: boolean;
+  suggested_action: Exclude<PdfDedupAction, "auto">;
+}
 export interface PhotoImportOptions {
   target: ImportTarget;
   filter_mode: MarkFilter;
@@ -45,6 +61,9 @@ export interface PdfImportQuestion {
   mark_status?: "wrong" | "partial" | "correct" | "unmarked";
   answer_source?: "photo" | "ai" | "";
   explanation_source?: "photo" | "ai" | "";
+  dedup_action?: PdfDedupAction;
+  dedup_target_id?: number | null;
+  dedup_match?: PdfDedupMatch | null;
 }
 
 export type PdfImportSummary = Omit<
@@ -81,8 +100,23 @@ export function mergeCompletedAnalysis(base: PdfImportBatch | null, local: PdfIm
     // changed the question, their answer, or the diagnosis, keep that row
     // intact so stale AI suggestions cannot be saved against the edits.
     const fields = Object.keys(q) as (keyof PdfImportQuestion)[];
-    if (fields.some(key => key !== "approved" && key !== "tags" && q[key] !== original[key])) return q;
-    return { ...fresh, approved: q.approved, tags: q.tags };
+    if (
+      fields.some(
+        key =>
+          key !== "approved" &&
+          key !== "tags" &&
+          key !== "dedup_action" &&
+          key !== "dedup_match" &&
+          q[key] !== original[key]
+      )
+    )
+      return q;
+    return {
+      ...fresh,
+      approved: q.approved,
+      tags: q.tags,
+      ...(q.dedup_action !== undefined ? { dedup_action: q.dedup_action } : {}),
+    };
   });
   return { ...latest, questions };
 }
@@ -134,7 +168,10 @@ export function retryPdfImport(id: string, revision: number, options?: Partial<O
 }
 
 export function solvePdfQuestion(id: string, question: PdfImportQuestion) {
-  const { status, entry_id, ...draft } = question;
+  const { status, entry_id, dedup_match, ...draft } = question;
+  void status;
+  void entry_id;
+  void dedup_match;
   return requestJson<typeof draft>(batchUrl(id, `/questions/${encodeURIComponent(question.id)}/solve`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -178,7 +215,10 @@ export function questionImportSourceUrl(source: QuestionPdfSource, workspaceId?:
 export function updatePdfImport(batch: PdfImportBatch, commit = false) {
   // The API owns final status and entry IDs. Send only rows that can still change.
   const questions = batch.questions.filter(question => question.status === "pending").map(question => {
-    const { status, entry_id, ...draft } = question;
+    const { status, entry_id, dedup_match, ...draft } = question;
+    void status;
+    void entry_id;
+    void dedup_match;
     return draft;
   });
   return requestJson<PdfImportBatch>(batchUrl(batch.id, commit ? "/commit" : ""), {

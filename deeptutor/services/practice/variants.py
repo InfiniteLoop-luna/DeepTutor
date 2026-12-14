@@ -51,6 +51,7 @@ from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
 
 from .importing import normalize_question
 from .pdf_math import _budget_rejected
+from .similarity import skeleton_similarity as _similarity
 from .storage import PracticeStore
 
 logger = logging.getLogger(__name__)
@@ -82,10 +83,6 @@ _THINKING_OFF_TOKENS = 8192
 #: standard mathematical setup clause ("已知定义域为 R 的单调函数 f(x)...").
 _PAIR_SIMILARITY_LIMIT = 0.85
 _DIFFERENT_ANSWER_SIMILARITY_LIMIT = 0.95
-
-_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
-_LATEX_COMMAND = re.compile(r"\\[a-zA-Z]+")
-_NON_WORD = re.compile(r"[^\w\u4e00-\u9fff]+", re.UNICODE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,16 +266,20 @@ def _readable_question(entry: dict) -> str:
     return _MARKDOWN_IMAGE.sub("", str(entry.get("question") or "")).strip()
 
 
+def _mother_question_source(entry: dict) -> dict:
+    return {
+        "question": _readable_question(entry),
+        "question_type": entry.get("question_type") or "",
+        "options": entry.get("options") or {},
+        "correct_answer": entry.get("correct_answer") or "",
+        "explanation": entry.get("explanation") or "",
+        "topic": entry.get("section_title") or entry.get("material_title") or "",
+    }
+
+
 def question_variant_digest(entry: dict) -> str:
-    """Content digest of the stem + options so stem edits invalidate stale caches."""
-    stem = " ".join(_readable_question(entry).split())
-    raw_options = entry.get("options") or {}
-    options = (
-        {str(k).strip().upper(): " ".join(str(v).split()) for k, v in sorted(raw_options.items())}
-        if isinstance(raw_options, dict)
-        else {}
-    )
-    payload = json.dumps({"q": stem, "o": options}, sort_keys=True, ensure_ascii=False)
+    """Fingerprint the source material used to generate the mother analysis."""
+    payload = json.dumps(_mother_question_source(entry), sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -397,11 +398,15 @@ class QuestionVariantStore(PracticeStore):
                     analysis = excluded.analysis,
                     method_table = excluded.method_table,
                     reference_answer = CASE
-                        WHEN excluded.reference_answer != '' THEN excluded.reference_answer
+                        WHEN excluded.reference_answer != '' OR
+                             excluded.question_digest != question_variant_plans.question_digest
+                        THEN excluded.reference_answer
                         ELSE question_variant_plans.reference_answer
                     END,
                     core_method = CASE
-                        WHEN excluded.core_method != '' THEN excluded.core_method
+                        WHEN excluded.core_method != '' OR
+                             excluded.question_digest != question_variant_plans.question_digest
+                        THEN excluded.core_method
                         ELSE question_variant_plans.core_method
                     END,
                     variants_json = excluded.variants_json,
@@ -426,23 +431,6 @@ class QuestionVariantStore(PracticeStore):
             "variants": clean_variants,
             "updated_at": now,
         }
-
-
-def _shingles(text: str) -> set[str]:
-    """Character bigrams of the answer region, with numbers and LaTeX stripped."""
-    normalized = _MARKDOWN_IMAGE.sub("", text)
-    normalized = _NUMBER.sub("#", normalized)
-    normalized = _LATEX_COMMAND.sub(" ", normalized)
-    normalized = _NON_WORD.sub("", normalized).lower()
-    return {normalized[index : index + 2] for index in range(max(0, len(normalized) - 1))}
-
-
-def _similarity(left: str, right: str) -> float:
-    """Jaccard similarity in [0, 1] between two question texts."""
-    first, second = _shingles(left), _shingles(right)
-    if not first or not second:
-        return 0.0
-    return len(first & second) / len(first | second)
 
 
 def _distinct_variants(
@@ -934,14 +922,10 @@ async def generate_variants(
     ).strip()
 
     source_payload: dict[str, Any] = {
+        **_mother_question_source(entry),
         "language": "Simplified Chinese" if language == "zh" else "English",
         "keep": count,
-        "question": question,
-        "question_type": entry.get("question_type") or "",
-        "options": entry.get("options") or {},
         "correct_answer": effective_answer,
-        "explanation": entry.get("explanation") or "",
-        "topic": entry.get("section_title") or entry.get("material_title") or "",
     }
     if effective_method:
         source_payload["core_method"] = effective_method
@@ -1128,7 +1112,6 @@ async def save_variants(
     learner has since recorded.
     """
     parent_id = int(source_entry["id"])
-    origin_ref = f"variants:{parent_id}"
     normalized = _normalized_variants(
         {"variants": variants},
         source_question=_readable_question(source_entry),
@@ -1136,73 +1119,24 @@ async def save_variants(
     )
     if not normalized:
         raise VariantsInvalid
-    category_ids = [int(category["id"]) for category in source_entry.get("categories") or []]
-    section_id = str(source_entry.get("textbook_section_id") or "").strip()
-    ids: list[int] = []
-    created = 0
-    existing = 0
-    for variant in normalized:
-        tier_code = infer_variant_tier(
-            str(variant.get("variation") or ""),
-            str(variant.get("explanation") or ""),
-        )
-        found = await store.find_notebook_entry_by_origin(
-            "external_import", origin_ref, variant["question_id"]
-        )
-        if found is not None:
-            found_id = int(found["id"])
-            if not found.get("parent_entry_id"):
-                await store.update_notebook_entry(
-                    found_id,
-                    {
-                        "parent_entry_id": parent_id,
-                        "lineage_relation": "variant",
-                        "variant_tier": found.get("variant_tier") or tier_code,
-                    },
-                )
-            ids.append(found_id)
-            existing += 1
-            continue
-        await store.upsert_notebook_entries(
-            None,
-            [
-                {
-                    "origin_type": "external_import",
-                    "origin_ref": origin_ref,
-                    "question_id": variant["question_id"],
-                    "question": variant["question"],
-                    "question_type": variant["question_type"],
-                    "options": variant["options"],
-                    "correct_answer": variant["correct_answer"],
-                    "explanation": _enrich_saved_explanation(variant),
-                    "difficulty": variant["difficulty"],
-                    "source": "deep_question",
-                    "result": "ungraded",
-                    "attempt_count": 0,
-                    "is_correct": False,
-                    "material_id": source_entry.get("material_id") or "",
-                    "material_title": source_entry.get("material_title") or "",
-                    "section_id": source_entry.get("section_id") or "",
-                    "section_title": source_entry.get("section_title") or "",
-                    "parent_entry_id": parent_id,
-                    "lineage_relation": "variant",
-                    "variant_tier": tier_code,
-                }
-            ],
-        )
-        entry = await store.find_notebook_entry_by_origin(
-            "external_import", origin_ref, variant["question_id"]
-        )
-        if entry is None:
-            continue
-        entry_id = int(entry["id"])
-        ids.append(entry_id)
-        created += 1
-        if section_id:
-            await store.update_notebook_entry(entry_id, {"textbook_section_id": section_id})
-        for category_id in category_ids:
-            await store.add_entry_to_category(entry_id, category_id)
-    return {"ids": ids, "created": created, "existing": existing}
+    items = [
+        {
+            "question_id": variant["question_id"],
+            "question": variant["question"],
+            "question_type": variant["question_type"],
+            "options": variant["options"],
+            "correct_answer": variant["correct_answer"],
+            "explanation": _enrich_saved_explanation(variant),
+            "difficulty": variant["difficulty"],
+            "variant_tier": infer_variant_tier(
+                str(variant.get("variation") or ""),
+                str(variant.get("explanation") or ""),
+            ),
+        }
+        for variant in normalized
+    ]
+    ids, created = await store.save_notebook_variants(parent_id, items)
+    return {"ids": ids, "created": created, "existing": len(ids) - created}
 
 
 __all__ = [
