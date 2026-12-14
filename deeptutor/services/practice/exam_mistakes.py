@@ -42,6 +42,7 @@ def add_exam_mistakes(store: PracticeExamStore, exam_id: str, entry_ids: list[in
             WHERE q.paper_id=? AND (n.session_id IS NULL OR s.deleted_at IS NULL)
                 AND n.question=q.question AND COALESCE(n.question_type, '')=q.question_type
                 AND COALESCE(n.options_json, '{}')=q.options_json
+                AND n.parts_json=q.parts_json
                 AND COALESCE(n.correct_answer, '')=q.correct_answer
                 AND COALESCE(n.explanation, '')=q.explanation
             """,

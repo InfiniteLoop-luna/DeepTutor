@@ -23,6 +23,20 @@
 练习中的新错误会自动进入错题。复习答对后题目仍保留在错题集合，便于回顾历史；
 题卡的「已掌握」标记用于整理待解决的错题，练习中的评级决定下次复习时间。选择 Again 会重新打开该题的未解决状态。
 
+## 自定义课程树与专题学习联动
+
+题库左侧「教材目录」默认内置高中数学目录，启用知识库模块并检测到已验证的教材目录时自动加载物理、化学及其他学科。点击目录顶部的「管理课程」可以创建或维护当前工作空间的自定义课程树：
+
+- **声明式大纲与 JSON**：支持编号章节（`1` / `1.1`）、中文或英文「第 X 章 / 第 X 节」、Markdown 标题（`#` 分册、`##` 章、`###` 节）以及结构化 JSON。再次编辑、插入新章节、调整编号或修正标题错字时，会按显式 ID、规范化标题及原序号保留已有分册、章、节的稳定层级 ID（`{subject}-{vol}-{chap}.{sec}`），已归类题目和复习计划不会断链。
+- **上传目录文件**：支持上传 `.md`、`.txt`、`.json`、`.csv`、`.tsv`（最大 2 MB，自动识别 UTF-8 与 GB18030），可在预览稳定章节 ID 后保存。
+- **从任意知识库生成**：选择当前账户可访问的任意本地知识库，自动从文件夹层级、Markdown 标题、PDF 书签大纲或目录页提取章与节并绑定该知识库，归入该课程的题目可直接使用「结合教材解答」。
+
+题库章节与「精通之路」（MasteryPath）专题学习双向同步到同一知识点：
+
+1. **薄弱章节携错题进入专题学习**：在「个性化学习 → 练习」的章节掌握热力树中，存在待解决错题或首次正确率偏低的章、节提供「携错题专题学习」按钮；在题库或错题页选中某一教材章节后，也可点击「进入专题学习」（勾选题目时优先携带所选题，未勾选时自动携带该章节待解决错题）。系统会按课程章节创建或复用对应的精通之路专题，将各小节映射为带 `curriculum_section_id` 的知识点，自动挂载关联知识库与错题来源，并把初始错题记录同步为该知识点的学习证据。
+2. **练习与专题双向同步**：在题库练习中作答已关联知识点的题目（或同章节题目）时，当次评级与对错会作为 `practice` 学习证据实时写入精通之路对应知识点的记忆状态与复习队列；在精通之路专题内完成的测验与费曼自述也会自动带上对应的 `textbook_section_id` 写入题库。
+3. **专题通关后调整复习频率**：当精通之路中的单个知识点达标，或整套专题全部通关时，系统会自动延展关联题库题目的 FSRS-5 稳定性与下次复习间隔（单点达标至少延展至 3 天以上，整专题通关按 1.8 倍稳定性且至少延展至 7 天以上，题卡标记「专题通关已降频」，`due_reason` 记为 `mastery_objective` 或 `mastery_pass`），同时遵循目标记忆保持率、相邻日期负载均衡以及顽固母题的变式验证门禁。
+
 ## 编辑题单与开卷
 
 在「学习空间 → 题库」勾选题目并保存题单，然后打开「练习单」页签。点击「编辑题单」可从题库搜索并添加题目、移除题目、拖动或用上下按钮改顺序，还可以设置每题分值、建议用时和组卷蓝图备注。每份题单可收录 1 至 200 道题，旧题单每题默认 1 分。两处同时编辑时，后保存的一方会看到版本提示，可以核对草稿后重新载入。
@@ -74,14 +88,15 @@
 
 支持 `.xlsx`、`.csv`、`.tsv`、`.json`，单次最多 **500 题、5 MB、64 列**。
 Excel 使用当前活动工作表；CSV/TSV 支持 UTF-8（含 BOM）和 GB18030。
-页面提供 Excel、CSV 模板。旧版 `.xls` 可先另存为 `.xlsx`。
+页面提供 Excel、CSV 和多小问 JSON 模板。旧版 `.xls` 可先另存为 `.xlsx`。
 
 | 列名 | 中文别名 | 内容 |
 | --- | --- | --- |
 | `question` | 题目、题干 | 必填，题干文本 |
-| `question_type` | 题型 | `single_choice` 单选、`multi_choice` 多选、`true_false` 判断、`fill_blank` 填空、`short_answer` 简答；也支持中文题型名 |
+| `question_type` | 题型 | `single_choice` 单选、`multi_choice` 多选、`true_false` 判断、`fill_blank` 填空、`short_answer` 简答、`multipart` 多小问，也支持中文题型名 |
 | `A` … `J` | 选项A … 选项J | 选择题选项；至少两个有效选项 |
-| `correct_answer` | 答案、正确答案 | 必填；单选填写选项键，多选填写 `A,C`，判断填写 `true` / `false` 或「对」/「错」 |
+| `correct_answer` | 答案、正确答案 | 普通题必填，多小问在每一问内填写。单选填写选项键，多选填写 `A,C`，判断填写 `true` / `false` 或「对」/「错」 |
+| `parts` | 小问 | 可选，按顺序填写 1 至 20 个小问。表格中用一格存放 JSON 数组 |
 | `explanation` | 解析 | 可选参考解析 |
 | `tags` | 标签、分类 | 可选，逗号或分号分隔 |
 | `difficulty` | 难度 | 可选难度文字 |
@@ -109,6 +124,58 @@ JSON 文件使用对象数组；选项可放入 `options` 对象或数组，标�
 在课程范围内导入的题目归属该课程；导入文件名保留为材料来源。
 同一范围内，相同题干（含等价 LaTeX 写法）、题型、选项和答案的重复题默认合并标签并保留已有题目及作答记录；参数变化的结构近似题默认提示「作为变式保存」，也可在预览列表切换为「合并为同题新错次」或「作为独立新题保存」。
 提交失败可以重试同一预览；成功后的重试会返回同一结果。预览有效期为 24 小时。
+
+### 多小问
+
+在导入页下载多小问 JSON 模板。整题的 `question` 放公共题干和共用配图，`parts` 中的每一问单独填写题型、题干、选项、答案、分值和解析。不能嵌套小问。省略分值时每问 1 分，单问分值必须大于 0 且不超过 10000。每问可用 `knowledge_points` 记录最多 20 个知识点，还可用 `textbook_section_id` 关联当前工作空间的教材章节。
+
+```json
+[
+  {
+    "question": "已知 $f(x)=x^2$。",
+    "parts": [
+      {
+        "question": "求 $f(2)$。",
+        "question_type": "single_choice",
+        "options": {"A": "4", "B": "8"},
+        "correct_answer": "A",
+        "points": 2,
+        "explanation": "$2^2=4$。",
+        "knowledge_points": ["函数求值"]
+      },
+      {
+        "question": "求 $f(-3)$。",
+        "question_type": "fill_blank",
+        "correct_answer": "9",
+        "points": 6,
+        "explanation": "$(-3)^2=9$。"
+      }
+    ]
+  }
+]
+```
+
+- 题卡的「编辑题干」可修改公共题干和各小问。练习单默认使用各问分值之和。修改整题总分会等比例折算，上例调为 4 分后两问分别为 1 分和 3 分。
+- 练习和模考按小问顺序收集答案。漏答的小问记零分，客观小问独立判分。交卷后仅需自评或请求 AI 批阅待批小问。已开试卷保留原题、原答案和原分值，改动题库不会改写历史试卷。
+- 题库仍按整题统计、排程和评级。智能组卷可使用 `type_counts.multipart` 指定多小问题量。向接口提交时，`answer` 使用字符串化的答案数组，如 `["A","9"]`，全部留空可传空字符串。模考自评时 `earned_points` 只传待批小问的分数数组，顺序与题目一致。
+
+### 从题库导出
+
+勾选题目打开「打印预览」，或从已保存的练习单进入打印页。选择导出格式后点击「导出」。导出按预览顺序和分值读取当前题库，最多 200 题。浏览器打印的答案开关只影响打印。下载的 Word 和 LaTeX 压缩包始终含有独立解析册，分享给学生时只发试卷和所需图片。
+
+| 格式 | 下载内容 |
+| --- | --- |
+| Word | `worksheet.docx` 和 `solutions.docx`。正文和常用数学公式可编辑，转换失败的表达式保留原文。 |
+| LaTeX | `worksheet.tex`、`solutions.tex` 和引用到的 `figures/`。保留相对目录并用 XeLaTeX 编译。中文优先使用 `ctexart`，精简环境支持 `fontspec` 加系统中文字体。 |
+| Anki | `.apkg` 牌组。每问一张卡，正面包含公共题干、配图和该问选项，背面附答案、解析和知识点。公式使用 [Anki 支持的 MathJax 语法](https://docs.ankiweb.net/math.html)。 |
+
+支持当前工作空间的 PDF 截图、原题片段和嵌入式 PNG／JPEG。导出不访问远程图片及任意本地路径。无效或已失效的图片会提示错误。数学表达式可用 `$...$`、`$$...$$`、`\(...\)` 或 `\[...\]`，超出支持范围的命令按原文输出。
+
+源码环境升级时，在目标虚拟环境中按 [安装指南](AGENT_SETUP.md) 更新依赖并重启服务。`requirements/modules/questions.txt` 已包含 [genanki](https://github.com/kerrickstaley/genanki)、[latex2mathml](https://pypi.org/project/latex2mathml/) 和 [mathml2omml](https://pypi.org/project/mathml2omml/)。导出接口为 `POST /api/question-notebook/practice/export`，请求示例如下。
+
+```json
+{"format":"word","language":"zh","name":"函数练习","items":[{"entry_id":42,"points":4}]}
+```
 
 ## AI 举一反三
 
@@ -187,7 +254,7 @@ JSON 文件使用对象数组；选项可放入 `options` 对象或数组，标�
 
 旧库首次升级时，按复习时间和写入顺序重放历史评级，重建每道题的稳定性、记忆难度和遗忘次数。原到期时间、历史回执和版本保留。历史事件缺失时，稳定性与记忆难度留空，到下一次评级再开始估算。重启不会再次重放已迁移的记录。
 
-`practice_review_plan` 保存带版本号的工作空间设置，`practice_sprint` 保存冲刺日期，`practice_transfer_pending` 保存已通过母题的版本。读取 `GET /api/question-notebook/practice/summary` 获取当前设置和剩余额度。保存时将完整设置及版本提交到 `PUT /api/question-notebook/practice/plan`，旧版本会返回 409。
+`practice_review_plan` 保存带版本号的工作空间设置，`practice_sprint` 保存冲刺日期，`practice_transfer_pending` 保存已通过母题的版本，`practice_custom_curricula` 与 `practice_mastery_sync` 分别保存工作空间自定义课程树及精通之路通关降频同步回执。读取 `GET /api/question-notebook/practice/summary` 获取当前设置和剩余额度。保存时将完整设置及版本提交到 `PUT /api/question-notebook/practice/plan`，旧版本会返回 409。自定义课程通过 `/api/question-notebook/curriculum/{custom,upload,from-kb}` 管理，章节携错题进入专题学习通过 `POST /api/question-notebook/practice/mastery-handoff` 触发。
 
 原有对话、伙伴、书籍、沉浸阅读、精通之路的题目写入接口继续使用。
 SQLite 在原有题目写入时自动收集错题，不要求每个来源单独接入新流程。
@@ -205,6 +272,8 @@ SQLite 在原有题目写入时自动收集错题，不要求每个来源单独�
 - [deeptutor/services/practice/](../deeptutor/services/practice/)
 - [deeptutor/services/practice/variants.py](../deeptutor/services/practice/variants.py)
 - [deeptutor/api/routers/practice.py](../deeptutor/api/routers/practice.py)
+- [多小问导入与评分测试](../tests/api/test_practice_multipart.py)
+- [Word、LaTeX 和 Anki 导出测试](../tests/api/test_practice_export.py)
 - [tests/api/test_practice.py](../tests/api/test_practice.py)
 - [tests/api/test_practice_exams.py](../tests/api/test_practice_exams.py)
 - [tests/api/test_practice_exam_mistakes.py](../tests/api/test_practice_exam_mistakes.py)

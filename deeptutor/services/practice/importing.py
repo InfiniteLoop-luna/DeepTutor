@@ -11,6 +11,7 @@ import re
 import zipfile
 
 from .curriculum import is_textbook_section_id, textbook_section_from_legacy_tags
+from .parts import decode_answers, normalize_parts, part_suffix, part_text
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 500
@@ -26,8 +27,11 @@ ALIASES = {
     "textbook_section_id": ("textbook_section_id", "教材节次ID"),
     "user_answer": ("user_answer", "我的答案", "作答"),
     "options": ("options", "选项"),
+    "parts": ("parts", "小问"),
 }
 TYPES = {
+    "multipart": "multipart",
+    "多小问": "multipart",
     "single_choice": "single_choice",
     "multiple_choice": "single_choice",
     "mcq": "single_choice",
@@ -136,6 +140,7 @@ def normalize_question(
     allow_empty_answer: bool = False,
     allow_empty_options: bool = False,
     allowed_sections: set[str] | None = None,
+    db_path: Path | None = None,
 ) -> dict:
     row = {str(key).strip().lower(): value for key, value in raw.items()}
     fields = {key: next((row[a] for a in names if a in row), "") for key, names in ALIASES.items()}
@@ -146,6 +151,15 @@ def normalize_question(
             if allow_empty_answer
             else "Question and correct answer are required"
         )
+    parts = []
+    if fields["parts"] not in ("", None):
+        parts = normalize_parts(fields["parts"], allowed_sections, db_path)
+        question = _cell(question + part_suffix(parts))
+        answer = _cell(part_text(parts, "correct_answer"))
+        fields["explanation"] = part_text(parts, "explanation")
+        if isinstance(fields["user_answer"], list):
+            fields["user_answer"] = json.dumps(fields["user_answer"], ensure_ascii=False)
+        decode_answers(_cell(fields["user_answer"]), len(parts))
     if not answer and not allow_empty_answer:
         raise ValueError("Question and correct answer are required")
     options = fields["options"] or {}
@@ -165,7 +179,13 @@ def normalize_question(
         if _cell(value):
             options[letter] = _cell(value)
     raw_type = _cell(fields["question_type"]).lower()
-    kind = TYPES.get(raw_type) if raw_type else ("single_choice" if options else "short_answer")
+    if parts and (options or (raw_type and TYPES.get(raw_type) != "multipart")):
+        raise ValueError("Put question types and choices inside each part")
+    kind = "multipart" if parts else TYPES.get(raw_type) if raw_type else (
+        "single_choice" if options else "short_answer"
+    )
+    if kind == "multipart" and not parts:
+        raise ValueError("A multipart question needs parts")
     if kind is None:
         raise ValueError("Unknown question type")
     if kind == "true_false":
@@ -208,7 +228,8 @@ def normalize_question(
     section_id = _cell(fields["textbook_section_id"])
     if section_id:
         valid_section = (
-            is_textbook_section_id(section_id) if allowed_sections is None else section_id in allowed_sections
+            is_textbook_section_id(section_id, db_path=db_path)
+            if allowed_sections is None else section_id in allowed_sections
         )
         if not valid_section:
             raise ValueError("Unknown textbook section ID")
@@ -226,6 +247,9 @@ def normalize_question(
     identity = {
         key: result[key] for key in ("question", "question_type", "options", "correct_answer")
     }
+    if parts:
+        result["parts"] = parts
+        identity["parts"] = parts
     result["question_id"] = (
         "import:"
         + hashlib.sha256(
@@ -235,11 +259,11 @@ def normalize_question(
     return result
 
 
-def preview(data: bytes, filename: str) -> dict:
+def preview(data: bytes, filename: str, *, db_path: Path | None = None) -> dict:
     questions, errors = [], []
     for number, row in parse_rows(data, filename):
         try:
-            questions.append(normalize_question(row))
+            questions.append(normalize_question(row, db_path=db_path))
         except (ValueError, TypeError) as exc:
             errors.append({"row": number, "message": str(exc)})
     if not questions and not errors:

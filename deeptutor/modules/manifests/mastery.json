@@ -9,7 +9,8 @@
     "books",
     "notebook",
     "co-writer",
-    "reading"
+    "reading",
+    "questions"
   ],
   "paths": [
     "deeptutor/capabilities/mastery",

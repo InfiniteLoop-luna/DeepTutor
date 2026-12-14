@@ -21,3 +21,22 @@ export function practiceMarkdown(content: string, workspaceId?: string): string 
     path => scopedUrl(path, workspaceId),
   );
 }
+
+export function answerValues(answer: string, count: number): string[] {
+  if (answer) {
+    try {
+      const values: unknown = JSON.parse(answer);
+      if (Array.isArray(values) && values.length === count && values.every(v => typeof v === "string")) {
+        return values;
+      }
+    } catch {
+      // Older drafts may contain free text instead of a per-part answer array.
+    }
+  }
+  return Array(count).fill("");
+}
+
+export function displayPracticeAnswer(answer?: string | null, count?: number): string {
+  if (!answer || !count) return answer || "";
+  return answerValues(answer, count).map((value, i) => "(" + (i + 1) + ") " + (value || "—")).join("\n\n");
+}

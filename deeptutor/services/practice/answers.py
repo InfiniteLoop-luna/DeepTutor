@@ -15,6 +15,8 @@ import operator
 import re
 from typing import Literal
 
+from .parts import decode_answers, rescale_parts
+
 AnswerVerdict = Literal["correct", "partial", "incorrect"]
 
 
@@ -23,6 +25,7 @@ class AnswerEvaluation:
     verdict: AnswerVerdict | None
     matched_blanks: int = 0
     total_blanks: int = 0
+    part_results: tuple[dict, ...] = ()
 
     @property
     def correct_bool(self) -> bool | None:
@@ -442,9 +445,43 @@ def allows_multiple_selections(question_type: str, options: dict, correct_answer
     return len(expected) > 1 and expected <= options.keys()
 
 
+def _evaluate_parts(entry: dict, answer: str) -> AnswerEvaluation:
+    parts = entry.get("parts") or json.loads(entry.get("parts_json") or "[]")
+    if not parts:
+        return AnswerEvaluation(None)
+    if entry.get("points") is not None:
+        parts = rescale_parts(parts, entry["points"])
+    answers = decode_answers(answer, len(parts))
+    results = []
+    for part, value in zip(parts, answers, strict=True):
+        evaluation = evaluate_answer(part, value) if value.strip() else AnswerEvaluation("incorrect")
+        score = None
+        if evaluation.verdict == "correct":
+            score = part["points"]
+        elif evaluation.verdict == "incorrect":
+            score = 0.0
+        elif evaluation.verdict == "partial":
+            score = part["points"] * evaluation.matched_blanks / evaluation.total_blanks
+        results.append({
+            "points": part["points"], "earned_points": score, "verdict": evaluation.verdict,
+            "correct_answer": part["correct_answer"], "explanation": part["explanation"],
+        })
+    verdicts = {item["verdict"] for item in results}
+    verdict: AnswerVerdict | None = None
+    if None not in verdicts:
+        verdict = "correct" if verdicts == {"correct"} else (
+            "incorrect" if verdicts == {"incorrect"} else "partial"
+        )
+    return AnswerEvaluation(
+        verdict, sum(item["verdict"] == "correct" for item in results), len(parts), tuple(results)
+    )
+
+
 def evaluate_answer(entry: dict, answer: str) -> AnswerEvaluation:
     """Evaluate a learner's answer across objective and fill-in-the-blank questions."""
     kind = str(entry.get("question_type") or "").strip().lower()
+    if kind == "multipart":
+        return _evaluate_parts(entry, answer)
     raw_options = entry.get("options")
     if raw_options is None:
         try:

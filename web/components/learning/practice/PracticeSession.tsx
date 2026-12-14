@@ -1,7 +1,7 @@
 'use client'
 
 import Markdown from '@/components/common/MarkdownRenderer'
-import { hasOriginalPdfQuestion, practiceMarkdown } from '@/lib/practice-content'
+import { displayPracticeAnswer, hasOriginalPdfQuestion, practiceMarkdown } from '@/lib/practice-content'
 import { questionImportSourceUrl } from '@/lib/question-bank-pdf-api'
 import { NotebookAnswerImages } from '@/components/space/question-bank/NotebookAnswerImages'
 import { ERROR_CAUSE_LABELS, VARIANT_TIER_LABELS, type ErrorCause } from '@/lib/notebook-api'
@@ -12,6 +12,7 @@ import {
 } from '@/lib/quiz-judge'
 import { randomUuid } from '@/lib/random-uuid'
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
+import QuestionParts from './QuestionParts'
 import { useTranslation } from 'react-i18next'
 import {
   ArrowLeft,
@@ -34,6 +35,7 @@ import {
   type PracticeQuestion,
   type PracticeRef,
   type PracticeRating,
+  type PartResult,
   type PracticeVerdict,
   type UnmasteredVariantCandidate,
 } from '@/lib/practice-api'
@@ -204,6 +206,7 @@ function PracticeTurn({
   const [answer, setAnswer] = useState('')
   const [draftImages, setDraftImages] = useState<DraftImage[]>([])
   const [revealed, setRevealed] = useState(false)
+  const [partResults, setPartResults] = useState<PartResult[]>([])
   const [verdict, setVerdict] = useState<PracticeVerdict | null>(null)
   const [judging, setJudging] = useState(false)
   const [aiJudgment, setAiJudgment] = useState('')
@@ -347,6 +350,7 @@ function PracticeTurn({
         evaluation.verdict ??
         (evaluation.correct === null ? null : evaluation.correct ? 'correct' : 'incorrect')
       setVerdict(resolvedVerdict)
+      setPartResults(evaluation.part_results ?? [])
       setRevealed(true)
 
       const entry = question.entry
@@ -362,7 +366,7 @@ function PracticeTurn({
             options: Object.keys(entry.options || {}).length ? entry.options : null,
             correct_answer: entry.correct_answer || '',
             explanation: entry.explanation || '',
-            user_answer: answer,
+            user_answer: displayPracticeAnswer(answer, entry.parts?.length),
             user_answer_images: draftImages.map(img => ({
               base64: img.base64,
               url: null,
@@ -478,6 +482,7 @@ function PracticeTurn({
     setDraftImages([])
     setRevealed(false)
     setVerdict(null)
+    setPartResults([])
     setJudging(false)
     setAiJudgment('')
     setDiagnosedCauses([])
@@ -607,7 +612,7 @@ function PracticeTurn({
           <div className="text-base leading-relaxed">
             <Markdown
               learningTextSize={16}
-              content={practiceMarkdown(entry.question, workspaceId)}
+              content={practiceMarkdown(entry.shared_stem || entry.question, workspaceId)}
               allowHtml={false}
               className="[overflow-wrap:anywhere] [&_pre]:max-w-full [&_pre]:overflow-x-auto"
             />
@@ -647,7 +652,13 @@ function PracticeTurn({
           {multi && (
             <p className="mt-3 text-xs text-muted-foreground">{t('Select all correct answers')}</p>
           )}
-          {choices.length > 0 ? (
+          {entry.parts?.length ? (
+            <QuestionParts parts={entry.parts} answer={answer} onChange={setAnswer}
+              disabled={revealed || busy} results={partResults}
+              renderContent={text => (
+                <Markdown content={practiceMarkdown(text, workspaceId)} allowHtml={false} learningTextSize={16} />
+              )} />
+          ) : choices.length > 0 ? (
             <fieldset
               disabled={revealed || busy}
               className={originalPdf ? 'mt-4 flex flex-wrap gap-2' : 'mt-6 grid gap-2'}
@@ -861,13 +872,13 @@ function PracticeTurn({
                 <div className="grid gap-4 text-sm md:grid-cols-3">
                   <div>
                     <h3 className="mb-1 font-medium">{t('This attempt')}</h3>
-                    <Markdown learningTextSize={16} content={answer || '—'} allowHtml={false} />
+                    <Markdown learningTextSize={16} content={displayPracticeAnswer(answer, entry.parts?.length) || '—'} allowHtml={false} />
                   </div>
                   <div>
                     <h3 className="mb-1 font-medium">{t('Previous answer')}</h3>
                     <Markdown
                       learningTextSize={16}
-                      content={entry.user_answer || '—'}
+                      content={displayPracticeAnswer(entry.user_answer, entry.parts?.length) || '—'}
                       allowHtml={false}
                     />
                     <NotebookAnswerImages

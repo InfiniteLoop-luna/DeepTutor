@@ -7037,6 +7037,74 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/question-notebook/curriculum/custom": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Upsert Custom Curriculum */
+    readonly post: operations["upsert_custom_curriculum_api_question_notebook_curriculum_custom_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/curriculum/custom/{subject_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    readonly post?: never;
+    /** Remove Custom Curriculum */
+    readonly delete: operations["remove_custom_curriculum_api_question_notebook_curriculum_custom__subject_id__delete"];
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/curriculum/from-kb": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Create Curriculum From Kb */
+    readonly post: operations["create_curriculum_from_kb_api_question_notebook_curriculum_from_kb_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/curriculum/upload": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Upload Custom Curriculum */
+    readonly post: operations["upload_custom_curriculum_api_question_notebook_curriculum_upload_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/question-notebook/entries": {
     readonly parameters: {
       readonly query?: never;
@@ -7358,6 +7426,23 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/question-notebook/practice/export": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Download Questions */
+    readonly post: operations["download_questions_api_question_notebook_practice_export_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/question-notebook/practice/import/commit": {
     readonly parameters: {
       readonly query?: never;
@@ -7423,6 +7508,23 @@ export interface paths {
     readonly get: operations["local_exercises_api_question_notebook_practice_local_exercises_get"];
     readonly put?: never;
     readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/mastery-handoff": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Create Mastery Handoff */
+    readonly post: operations["create_mastery_handoff_api_question_notebook_practice_mastery_handoff_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -13706,6 +13808,36 @@ export interface components {
       /** File */
       readonly file: string;
     };
+    /** Body_upload_custom_curriculum_api_question_notebook_curriculum_upload_post */
+    readonly Body_upload_custom_curriculum_api_question_notebook_curriculum_upload_post: {
+      /**
+       * Edition
+       * @default
+       */
+      readonly edition: string;
+      /** File */
+      readonly file: string;
+      /**
+       * Kb Ref
+       * @default
+       */
+      readonly kb_ref: string;
+      /**
+       * Save
+       * @default true
+       */
+      readonly save: boolean;
+      /**
+       * Subject Id
+       * @default
+       */
+      readonly subject_id: string;
+      /**
+       * Title
+       * @default
+       */
+      readonly title: string;
+    };
     /** Body_upload_files_api_knowledge_bases__kb_name__upload_post */
     readonly Body_upload_files_api_knowledge_bases__kb_name__upload_post: {
       /** Dest Subdir */
@@ -14552,6 +14684,16 @@ export interface components {
     /** ConfirmTopicRequest */
     readonly ConfirmTopicRequest: {
       /**
+       * Curriculum Node Id
+       * @default
+       */
+      readonly curriculum_node_id: string;
+      /**
+       * Curriculum Subject Id
+       * @default
+       */
+      readonly curriculum_subject_id: string;
+      /**
        * Description
        * @default
        */
@@ -15019,16 +15161,67 @@ export interface components {
     };
     /** CurriculumSubject */
     readonly CurriculumSubject: {
+      /**
+       * Custom
+       * @default false
+       */
+      readonly custom: boolean;
       /** Edition */
       readonly edition: string;
       /** Id */
       readonly id: string;
       /** Kb Ref */
       readonly kb_ref: string;
+      /**
+       * Source Kind
+       * @default builtin
+       */
+      readonly source_kind: string;
+      /**
+       * Spec Text
+       * @default
+       */
+      readonly spec_text: string;
+      /** Title */
+      readonly title: string;
+      /**
+       * Version
+       * @default 1
+       */
+      readonly version: number;
+      /** Volumes */
+      readonly volumes: readonly components["schemas"]["Volume"][];
+    };
+    /** CustomCurriculumSaveRequest */
+    readonly CustomCurriculumSaveRequest: {
+      /**
+       * Edition
+       * @default
+       */
+      readonly edition: string;
+      /**
+       * Kb Ref
+       * @default
+       */
+      readonly kb_ref: string;
+      /**
+       * Spec Text
+       * @default
+       */
+      readonly spec_text: string;
+      /**
+       * Subject Id
+       * @default
+       */
+      readonly subject_id: string;
       /** Title */
       readonly title: string;
       /** Volumes */
-      readonly volumes: readonly components["schemas"]["Volume"][];
+      readonly volumes?:
+        | readonly {
+            readonly [key: string]: unknown;
+          }[]
+        | null;
     };
     /** DailyUsage */
     readonly DailyUsage: {
@@ -15183,6 +15376,11 @@ export interface components {
       readonly expected_revision?: number | null;
       /** Page Id */
       readonly page_id: string;
+    };
+    /** DeleteCurriculumResponse */
+    readonly DeleteCurriculumResponse: {
+      /** Deleted */
+      readonly deleted: boolean;
     };
     /** DeleteKnowledgeBaseRequest */
     readonly DeleteKnowledgeBaseRequest: {
@@ -15623,6 +15821,12 @@ export interface components {
       readonly options?: {
         readonly [key: string]: string;
       } | null;
+      /** Parts */
+      readonly parts?:
+        | readonly {
+            readonly [key: string]: unknown;
+          }[]
+        | null;
       /** Question */
       readonly question?: string | null;
       /** Question Type */
@@ -15787,7 +15991,7 @@ export interface components {
     /** ExamGrade */
     readonly ExamGrade: {
       /** Earned Points */
-      readonly earned_points: number | null;
+      readonly earned_points: number | readonly number[] | null;
       /**
        * Language
        * @default zh
@@ -15863,6 +16067,8 @@ export interface components {
       readonly options: {
         readonly [key: string]: string;
       };
+      /** Parts */
+      readonly parts?: readonly components["schemas"]["PartPrompt"][];
       /** Points */
       readonly points: number;
       /** Question */
@@ -15870,6 +16076,8 @@ export interface components {
       /** Question Type */
       readonly question_type: string;
       readonly result: components["schemas"]["ExamResult"] | null;
+      /** Shared Stem */
+      readonly shared_stem?: string | null;
     };
     /** ExamResult */
     readonly ExamResult: {
@@ -15895,6 +16103,8 @@ export interface components {
       readonly feedback: string;
       /** Matched Blanks */
       readonly matched_blanks: number;
+      /** Part Results */
+      readonly part_results?: readonly components["schemas"]["PartResult"][];
       /** Points */
       readonly points: number;
       /** Total Blanks */
@@ -15921,6 +16131,13 @@ export interface components {
        * @default
        */
       readonly title: string;
+    };
+    /** ExportItem */
+    readonly ExportItem: {
+      /** Entry Id */
+      readonly entry_id: number;
+      /** Points */
+      readonly points?: number | null;
     };
     /** FetchModelsPayload */
     readonly FetchModelsPayload: {
@@ -15974,6 +16191,31 @@ export interface components {
       /** Id */
       readonly id: string;
       /** Title */
+      readonly title: string;
+    };
+    /** GenerateCurriculumFromKbRequest */
+    readonly GenerateCurriculumFromKbRequest: {
+      /**
+       * Edition
+       * @default
+       */
+      readonly edition: string;
+      /** Kb Ref */
+      readonly kb_ref: string;
+      /**
+       * Save
+       * @default true
+       */
+      readonly save: boolean;
+      /**
+       * Subject Id
+       * @default
+       */
+      readonly subject_id: string;
+      /**
+       * Title
+       * @default
+       */
       readonly title: string;
     };
     /**
@@ -16419,6 +16661,11 @@ export interface components {
        * @default
        */
       readonly client_ref: string;
+      /**
+       * Curriculum Section Id
+       * @default
+       */
+      readonly curriculum_section_id: string;
       /** Id */
       readonly id?: string | null;
       /**
@@ -17707,6 +17954,8 @@ export interface components {
       readonly parent_entry_id?: number | null;
       readonly parent_summary?:
         components["schemas"]["ParentEntrySummary"] | null;
+      /** Parts */
+      readonly parts?: readonly components["schemas"]["QuestionPart"][];
       /** Pdf Sources */
       readonly pdf_sources?: readonly components["schemas"]["PdfSourceItem"][];
       /** Practice */
@@ -17766,6 +18015,11 @@ export interface components {
        * @default
        */
       readonly session_title: string;
+      /**
+       * Shared Stem
+       * @default
+       */
+      readonly shared_stem: string;
       /**
        * Source
        * @default deep_question
@@ -18014,6 +18268,8 @@ export interface components {
       readonly explanation: string;
       /** Matched Blanks */
       readonly matched_blanks: number;
+      /** Part Results */
+      readonly part_results?: readonly components["schemas"]["PartResult"][];
       /** Points */
       readonly points: number;
       /** Total Blanks */
@@ -18051,12 +18307,16 @@ export interface components {
       readonly options: {
         readonly [key: string]: string;
       };
+      /** Parts */
+      readonly parts?: readonly components["schemas"]["PartPrompt"][];
       /** Points */
       readonly points: number;
       /** Question */
       readonly question: string;
       /** Question Type */
       readonly question_type: string;
+      /** Shared Stem */
+      readonly shared_stem?: string | null;
     };
     /** ParentEntrySummary */
     readonly ParentEntrySummary: {
@@ -18122,6 +18382,44 @@ export interface components {
     readonly PartnerSeatRetryRequest: {
       /** Session Key */
       readonly session_key: string;
+    };
+    /** PartPrompt */
+    readonly PartPrompt: {
+      /** Knowledge Points */
+      readonly knowledge_points: readonly string[];
+      /** Options */
+      readonly options: {
+        readonly [key: string]: string;
+      };
+      /** Points */
+      readonly points: number;
+      /** Question */
+      readonly question: string;
+      /**
+       * Question Type
+       * @enum {string}
+       */
+      readonly question_type:
+        | "single_choice"
+        | "multi_choice"
+        | "true_false"
+        | "fill_blank"
+        | "short_answer";
+      /** Textbook Section Id */
+      readonly textbook_section_id: string;
+    };
+    /** PartResult */
+    readonly PartResult: {
+      /** Correct Answer */
+      readonly correct_answer: string;
+      /** Earned Points */
+      readonly earned_points: number | null;
+      /** Explanation */
+      readonly explanation: string;
+      /** Points */
+      readonly points: number;
+      /** Verdict */
+      readonly verdict: ("correct" | "partial" | "incorrect") | null;
     };
     /**
      * PathReviewStrategyRequest
@@ -18478,6 +18776,8 @@ export interface components {
       readonly first_correct: number;
       /** Id */
       readonly id: string;
+      readonly mastery_topic?:
+        components["schemas"]["PracticeCurriculumMasteryLink"] | null;
       /** Mistakes */
       readonly mistakes: number;
       /** Number */
@@ -18501,6 +18801,28 @@ export interface components {
        */
       readonly volume_title: string;
     };
+    /** PracticeCurriculumMasteryLink */
+    readonly PracticeCurriculumMasteryLink: {
+      /**
+       * Complete
+       * @default false
+       */
+      readonly complete: boolean;
+      /**
+       * Mastered
+       * @default 0
+       */
+      readonly mastered: number;
+      /** Name */
+      readonly name: string;
+      /** Path Id */
+      readonly path_id: string;
+      /**
+       * Total
+       * @default 0
+       */
+      readonly total: number;
+    };
     /** PracticeCurriculumSectionNode */
     readonly PracticeCurriculumSectionNode: {
       /** Average Retention */
@@ -18515,6 +18837,8 @@ export interface components {
       readonly first_correct: number;
       /** Id */
       readonly id: string;
+      readonly mastery_topic?:
+        components["schemas"]["PracticeCurriculumMasteryLink"] | null;
       /** Mistakes */
       readonly mistakes: number;
       /** Number */
@@ -18680,6 +19004,66 @@ export interface components {
        * @default 0
        */
       readonly unattempted_questions: number;
+    };
+    /** PracticeMasteryHandoffRequest */
+    readonly PracticeMasteryHandoffRequest: {
+      /** Entry Ids */
+      readonly entry_ids?: readonly number[];
+      /**
+       * Include Kb
+       * @default true
+       */
+      readonly include_kb: boolean;
+      /** Node Id */
+      readonly node_id: string;
+    };
+    /** PracticeMasteryHandoffResponse */
+    readonly PracticeMasteryHandoffResponse: {
+      /** Carried Mistake Ids */
+      readonly carried_mistake_ids?: readonly number[];
+      /**
+       * Complete
+       * @default false
+       */
+      readonly complete: boolean;
+      /** Created */
+      readonly created: boolean;
+      /** Curriculum Node Id */
+      readonly curriculum_node_id: string;
+      /** Curriculum Subject Id */
+      readonly curriculum_subject_id: string;
+      /** Curriculum Title */
+      readonly curriculum_title: string;
+      /** Knowledge Points */
+      readonly knowledge_points?: readonly components["schemas"]["PracticeMasteryKnowledgePointSummary"][];
+      /** Linked Entry Ids */
+      readonly linked_entry_ids?: readonly number[];
+      /** Name */
+      readonly name: string;
+      /**
+       * Opening Message
+       * @default
+       */
+      readonly opening_message: string;
+      /** Path Id */
+      readonly path_id: string;
+    };
+    /** PracticeMasteryKnowledgePointSummary */
+    readonly PracticeMasteryKnowledgePointSummary: {
+      /**
+       * Curriculum Section Id
+       * @default
+       */
+      readonly curriculum_section_id: string;
+      /** Id */
+      readonly id: string;
+      /** Name */
+      readonly name: string;
+      /**
+       * Status
+       * @default
+       */
+      readonly status: string;
     };
     /** PracticePaper */
     readonly PracticePaper: {
@@ -19062,6 +19446,56 @@ export interface components {
        * @default 0
        */
       readonly wrong: number;
+    };
+    /** QuestionExport */
+    readonly QuestionExport: {
+      /**
+       * Format
+       * @enum {string}
+       */
+      readonly format: "anki" | "word" | "latex";
+      /** Items */
+      readonly items: readonly components["schemas"]["ExportItem"][];
+      /**
+       * Language
+       * @default en
+       * @enum {string}
+       */
+      readonly language: "zh" | "en";
+      /**
+       * Name
+       * @default
+       */
+      readonly name: string;
+    };
+    /** QuestionPart */
+    readonly QuestionPart: {
+      /** Correct Answer */
+      readonly correct_answer: string;
+      /** Explanation */
+      readonly explanation: string;
+      /** Knowledge Points */
+      readonly knowledge_points: readonly string[];
+      /** Options */
+      readonly options: {
+        readonly [key: string]: string;
+      };
+      /** Points */
+      readonly points: number;
+      /** Question */
+      readonly question: string;
+      /**
+       * Question Type
+       * @enum {string}
+       */
+      readonly question_type:
+        | "single_choice"
+        | "multi_choice"
+        | "true_false"
+        | "fill_blank"
+        | "short_answer";
+      /** Textbook Section Id */
+      readonly textbook_section_id: string;
     };
     /**
      * QuestionVariantItem
@@ -22016,6 +22450,8 @@ export interface components {
       readonly options: {
         readonly [key: string]: string;
       };
+      /** Parts */
+      readonly parts?: readonly components["schemas"]["QuestionPart"][];
       /** Points */
       readonly points: number;
       /** Question */
@@ -22184,6 +22620,8 @@ export type SchemaBodySpeechToTextApiVoiceSttPost =
   components["schemas"]["Body_speech_to_text_api_voice_stt_post"];
 export type SchemaBodyUploadAvatarApiAuthProfileAvatarPut =
   components["schemas"]["Body_upload_avatar_api_auth_profile_avatar_put"];
+export type SchemaBodyUploadCustomCurriculumApiQuestionNotebookCurriculumUploadPost =
+  components["schemas"]["Body_upload_custom_curriculum_api_question_notebook_curriculum_upload_post"];
 export type SchemaBodyUploadFilesApiKnowledgeBasesKbNameUploadPost =
   components["schemas"]["Body_upload_files_api_knowledge_bases__kb_name__upload_post"];
 export type SchemaBodyUploadMaterialApiReadingMaterialsPost =
@@ -22326,6 +22764,8 @@ export type SchemaCreateWorkspacePayload =
   components["schemas"]["CreateWorkspacePayload"];
 export type SchemaCurriculumSubject =
   components["schemas"]["CurriculumSubject"];
+export type SchemaCustomCurriculumSaveRequest =
+  components["schemas"]["CustomCurriculumSaveRequest"];
 export type SchemaDailyUsage = components["schemas"]["DailyUsage"];
 export type SchemaDataMigrationPayload =
   components["schemas"]["DataMigrationPayload"];
@@ -22342,6 +22782,8 @@ export type SchemaDeeptutorApiRoutersVideoLearningProgressRequest =
   components["schemas"]["deeptutor__api__routers__video_learning__ProgressRequest"];
 export type SchemaDeleteBlockRequest =
   components["schemas"]["DeleteBlockRequest"];
+export type SchemaDeleteCurriculumResponse =
+  components["schemas"]["DeleteCurriculumResponse"];
 export type SchemaDeleteKnowledgeBaseRequest =
   components["schemas"]["DeleteKnowledgeBaseRequest"];
 export type SchemaDeviceCredentialCreateRequest =
@@ -22400,10 +22842,13 @@ export type SchemaExamResult = components["schemas"]["ExamResult"];
 export type SchemaExamSaved = components["schemas"]["ExamSaved"];
 export type SchemaExportDocxRequest =
   components["schemas"]["ExportDocxRequest"];
+export type SchemaExportItem = components["schemas"]["ExportItem"];
 export type SchemaFetchModelsPayload =
   components["schemas"]["FetchModelsPayload"];
 export type SchemaFootprintDay = components["schemas"]["FootprintDay"];
 export type SchemaFootprintSession = components["schemas"]["FootprintSession"];
+export type SchemaGenerateCurriculumFromKbRequest =
+  components["schemas"]["GenerateCurriculumFromKbRequest"];
 export type SchemaGeneratedOutputCleanupPayload =
   components["schemas"]["GeneratedOutputCleanupPayload"];
 export type SchemaGenerateFromNotebookRequest =
@@ -22586,6 +23031,8 @@ export type SchemaPartnerNavigation =
   components["schemas"]["PartnerNavigation"];
 export type SchemaPartnerSeatRetryRequest =
   components["schemas"]["PartnerSeatRetryRequest"];
+export type SchemaPartPrompt = components["schemas"]["PartPrompt"];
+export type SchemaPartResult = components["schemas"]["PartResult"];
 export type SchemaPathReviewStrategyRequest =
   components["schemas"]["PathReviewStrategyRequest"];
 export type SchemaPauseBookRequest = components["schemas"]["PauseBookRequest"];
@@ -22606,6 +23053,8 @@ export type SchemaPracticeBlueprint =
 export type SchemaPracticeCounts = components["schemas"]["PracticeCounts"];
 export type SchemaPracticeCurriculumChapterNode =
   components["schemas"]["PracticeCurriculumChapterNode"];
+export type SchemaPracticeCurriculumMasteryLink =
+  components["schemas"]["PracticeCurriculumMasteryLink"];
 export type SchemaPracticeCurriculumSectionNode =
   components["schemas"]["PracticeCurriculumSectionNode"];
 export type SchemaPracticeCurriculumSubjectNode =
@@ -22621,6 +23070,12 @@ export type SchemaPracticeErrorCauseTrend =
 export type SchemaPracticeExam = components["schemas"]["PracticeExam"];
 export type SchemaPracticeFirstAttemptCoverage =
   components["schemas"]["PracticeFirstAttemptCoverage"];
+export type SchemaPracticeMasteryHandoffRequest =
+  components["schemas"]["PracticeMasteryHandoffRequest"];
+export type SchemaPracticeMasteryHandoffResponse =
+  components["schemas"]["PracticeMasteryHandoffResponse"];
+export type SchemaPracticeMasteryKnowledgePointSummary =
+  components["schemas"]["PracticeMasteryKnowledgePointSummary"];
 export type SchemaPracticePaper = components["schemas"]["PracticePaper"];
 export type SchemaPracticeQuestion = components["schemas"]["PracticeQuestion"];
 export type SchemaPracticeQueueCount =
@@ -22657,6 +23112,8 @@ export type SchemaQuestionBankMaterial =
   components["schemas"]["QuestionBankMaterial"];
 export type SchemaQuestionBankStats =
   components["schemas"]["QuestionBankStats"];
+export type SchemaQuestionExport = components["schemas"]["QuestionExport"];
+export type SchemaQuestionPart = components["schemas"]["QuestionPart"];
 export type SchemaQuestionVariantItem =
   components["schemas"]["QuestionVariantItem"];
 export type SchemaQuestionVariantList =
@@ -38350,6 +38807,152 @@ export interface operations {
       };
     };
   };
+  readonly upsert_custom_curriculum_api_question_notebook_curriculum_custom_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["CustomCurriculumSaveRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["CurriculumSubject"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly remove_custom_curriculum_api_question_notebook_curriculum_custom__subject_id__delete: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly subject_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["DeleteCurriculumResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly create_curriculum_from_kb_api_question_notebook_curriculum_from_kb_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["GenerateCurriculumFromKbRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["CurriculumSubject"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly upload_custom_curriculum_api_question_notebook_curriculum_upload_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "multipart/form-data": components["schemas"]["Body_upload_custom_curriculum_api_question_notebook_curriculum_upload_post"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["CurriculumSubject"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly list_entries_api_question_notebook_entries_get: {
     readonly parameters: {
       readonly query?: {
@@ -39183,6 +39786,41 @@ export interface operations {
       };
     };
   };
+  readonly download_questions_api_question_notebook_practice_export_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["QuestionExport"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly import_commit_api_question_notebook_practice_import_commit_post: {
     readonly parameters: {
       readonly query?: never;
@@ -39260,7 +39898,7 @@ export interface operations {
   readonly import_template_api_question_notebook_practice_import_template_get: {
     readonly parameters: {
       readonly query?: {
-        readonly format?: "csv" | "xlsx";
+        readonly format?: "csv" | "xlsx" | "json";
       };
       readonly header?: {
         readonly Authorization?: string | null;
@@ -39317,6 +39955,43 @@ export interface operations {
         };
         content: {
           readonly "application/json": components["schemas"]["LocalExercisePage"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly create_mastery_handoff_api_question_notebook_practice_mastery_handoff_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["PracticeMasteryHandoffRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PracticeMasteryHandoffResponse"];
         };
       };
       /** @description Validation Error */

@@ -243,7 +243,23 @@ export const VARIANT_TIER_LABELS: Record<string, string> = {
   generalisation: "Generalisation",
 };
 
+export interface QuestionPartPrompt {
+  question: string;
+  question_type: "single_choice" | "multi_choice" | "true_false" | "fill_blank" | "short_answer";
+  options: Record<string, string>;
+  points: number;
+  knowledge_points: string[];
+  textbook_section_id: string;
+}
+
+export interface QuestionPart extends QuestionPartPrompt {
+  correct_answer: string;
+  explanation: string;
+}
+
 export interface NotebookEntry {
+  shared_stem?: string;
+  parts?: QuestionPart[];
   id: number;
   session_id: string;
   session_title: string;
@@ -296,6 +312,8 @@ export interface NotebookEntry {
     is_mistake: boolean | number;
     requires_transfer?: boolean;
     due_at: number;
+    interval_days?: number;
+    due_reason?: string;
     review_count: number;
     last_answer: string | null;
     last_rating: "again" | "hard" | "good" | "easy" | null;
@@ -379,12 +397,109 @@ export interface TextbookSubject {
   edition: string;
   volumes: TextbookVolume[];
   kb_ref: string;
+  custom?: boolean;
+  source_kind?: string;
+  spec_text?: string;
+  version?: number;
+}
+
+export interface CustomCurriculumSaveInput {
+  title: string;
+  subject_id?: string;
+  edition?: string;
+  kb_ref?: string;
+  spec_text?: string;
+  volumes?: Record<string, unknown>[];
+}
+
+export interface CurriculumKnowledgeBaseOption {
+  id: string;
+  name: string;
+  provenance_label?: string;
 }
 
 export async function getTextbookCatalog(): Promise<TextbookCatalog> {
   return expectJson<TextbookCatalog>(
     await apiFetch(apiUrl("/api/question-notebook/curriculum"), { cache: "no-store" }),
   );
+}
+
+export async function saveCustomCurriculum(
+  payload: CustomCurriculumSaveInput,
+): Promise<TextbookSubject> {
+  return expectJson<TextbookSubject>(
+    await apiFetch(apiUrl("/api/question-notebook/curriculum/custom"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  );
+}
+
+export async function uploadCustomCurriculum(
+  file: File,
+  options: {
+    subject_id?: string;
+    title?: string;
+    edition?: string;
+    kb_ref?: string;
+    save?: boolean;
+  } = {},
+): Promise<TextbookSubject> {
+  const form = new FormData();
+  form.append("file", file);
+  if (options.subject_id) form.append("subject_id", options.subject_id);
+  if (options.title) form.append("title", options.title);
+  if (options.edition) form.append("edition", options.edition);
+  if (options.kb_ref) form.append("kb_ref", options.kb_ref);
+  form.append("save", options.save === false ? "false" : "true");
+  return expectJson<TextbookSubject>(
+    await apiFetch(apiUrl("/api/question-notebook/curriculum/upload"), {
+      method: "POST",
+      body: form,
+    }),
+  );
+}
+
+export async function generateCurriculumFromKb(payload: {
+  kb_ref: string;
+  subject_id?: string;
+  title?: string;
+  edition?: string;
+  save?: boolean;
+}): Promise<TextbookSubject> {
+  return expectJson<TextbookSubject>(
+    await apiFetch(apiUrl("/api/question-notebook/curriculum/from-kb"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  );
+}
+
+export async function deleteCustomCurriculum(subjectId: string): Promise<void> {
+  await expectJson<{ deleted: boolean }>(
+    await apiFetch(
+      apiUrl(`/api/question-notebook/curriculum/custom/${encodeURIComponent(subjectId)}`),
+      { method: "DELETE" },
+    ),
+  );
+}
+
+export async function listCurriculumKnowledgeBases(): Promise<CurriculumKnowledgeBaseOption[]> {
+  const response = await apiFetch(apiUrl("/api/dashboard/source-library/knowledge"), {
+    cache: "no-store",
+  });
+  if (!response.ok) return [];
+  const body = (await response.json()) as { items?: Record<string, unknown>[] };
+  return (body.items ?? [])
+    .filter(row => (row.metadata as Record<string, unknown> | undefined)?.type !== "subagent")
+    .map(row => ({
+      id: String(row.id || row.name || ""),
+      name: String(row.name || row.id || ""),
+      provenance_label: String(row.provenance_label || row.content_workspace_name || ""),
+    }))
+    .filter(item => Boolean(item.id));
 }
 
 export interface NotebookEntryListResponse {
@@ -541,6 +656,7 @@ export async function lookupNotebookEntryByOrigin(
 }
 
 export interface NotebookEntryPatch {
+  parts?: QuestionPart[];
   bookmarked?: boolean;
   followup_session_id?: string;
   ai_judgment?: string;

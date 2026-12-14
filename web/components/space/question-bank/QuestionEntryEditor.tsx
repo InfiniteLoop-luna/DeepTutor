@@ -11,6 +11,7 @@ import {
   type ErrorCause,
   type NotebookEntry,
   type NotebookEntryPatch,
+  type QuestionPart,
 } from "@/lib/notebook-api";
 import { editedPdfMarkdown, practiceMarkdown } from "@/lib/practice-content";
 import { optionIsAnswer } from "@/lib/question-bank-answers";
@@ -112,7 +113,10 @@ export default function QuestionEntryEditor({
   const initialJudgment = entry?.ai_judgment ?? "";
   const initialCauses = useMemo(() => entry?.error_causes ?? [], [entry?.error_causes]);
 
-  const [draft, setDraft] = useState(question);
+  const initialStem = entry?.shared_stem || question;
+  const [draft, setDraft] = useState(initialStem);
+  const [parts, setParts] = useState<QuestionPart[]>(() => entry?.parts ?? []);
+  const partsChanged = JSON.stringify(parts) !== JSON.stringify(entry?.parts ?? []);
   const [questionType, setQuestionType] = useState<CanonicalType>(initialType);
   const [typeTouched, setTypeTouched] = useState(false);
   const [difficulty, setDifficulty] = useState(initialDifficulty);
@@ -140,7 +144,7 @@ export default function QuestionEntryEditor({
   const answerOrOptionsChanged = Boolean(
     entry &&
       onSavePatch &&
-      (correctAnswer.trim() !== initialAnswer.trim() ||
+      (partsChanged || correctAnswer.trim() !== initialAnswer.trim() ||
         (optionsTouched && !sameOptions(options, initialOptions)) ||
         (typeTouched && questionType !== initialType)),
   );
@@ -148,12 +152,13 @@ export default function QuestionEntryEditor({
 
   const patch = useMemo<NotebookEntryPatch>(() => {
     const delta: NotebookEntryPatch = {};
-    if (trimmed !== question.trim()) {
+    if (trimmed !== initialStem.trim()) {
       delta.question = editedPdfMarkdown(trimmed);
     }
     if (!entry || !onSavePatch) {
       return delta;
     }
+    if (partsChanged) delta.parts = parts;
     if (typeTouched && questionType !== initialType) {
       delta.question_type = questionType;
     }
@@ -184,7 +189,9 @@ export default function QuestionEntryEditor({
     return delta;
   }, [
     trimmed,
-    question,
+    initialStem,
+    parts,
+    partsChanged,
     entry,
     onSavePatch,
     typeTouched,
@@ -209,7 +216,8 @@ export default function QuestionEntryEditor({
   ]);
 
   const changed = Object.keys(patch).length > 0;
-  const canSave = !saving && changed && !empty && !invalidChoiceOptions;
+  const canSave = !saving && changed && !empty && !invalidChoiceOptions &&
+    parts.every(part => part.question.trim() && part.points > 0 && part.points <= 10000);
   const nextOptionKey = OPTION_KEYS.find(k => !Object.prototype.hasOwnProperty.call(options, k));
 
   const save = async () => {
@@ -300,7 +308,7 @@ export default function QuestionEntryEditor({
 
             <div className="space-y-3.5 border-t border-[var(--border)] p-3.5">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="block space-y-1 text-xs font-medium">
+                {!parts.length && <label className="block space-y-1 text-xs font-medium">
                   <span>{t("Question type")}</span>
                   <select
                     value={questionType}
@@ -316,7 +324,7 @@ export default function QuestionEntryEditor({
                     <option value="fill_blank">{t("Fill in the Blank")}</option>
                     <option value="short_answer">{t("Short Answer")}</option>
                   </select>
-                </label>
+                </label>}
 
                 <label className="block space-y-1 text-xs font-medium">
                   <span>{t("Difficulty")}</span>
@@ -392,7 +400,11 @@ export default function QuestionEntryEditor({
                 </div>
               )}
 
-              <label className="block space-y-1 text-xs font-medium">
+              {parts.length ? parts.map((part, index) => (
+                <PartEditor key={index} part={part} number={index + 1}
+                  update={patch => setParts(current => current.map((p, i) => i === index ? { ...p, ...patch } : p))}
+                />
+              )) : <label className="block space-y-1 text-xs font-medium">
                 <span>{t("Reference Answer")}</span>
                 <textarea
                   rows={2}
@@ -408,7 +420,7 @@ export default function QuestionEntryEditor({
                   }
                   className={field}
                 />
-              </label>
+              </label>}
 
               {canOfferRegrade && (
                 <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-amber-300/60 bg-amber-50/40 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200">
@@ -424,7 +436,7 @@ export default function QuestionEntryEditor({
                 </label>
               )}
 
-              <label className="block space-y-1 text-xs font-medium">
+              {!parts.length && <label className="block space-y-1 text-xs font-medium">
                 <span>{t("Explanation")}</span>
                 <textarea
                   rows={4}
@@ -434,7 +446,7 @@ export default function QuestionEntryEditor({
                   placeholder={t("Worked solution or key takeaways…")}
                   className={field}
                 />
-              </label>
+              </label>}
 
               <div className="space-y-1.5">
                 <span className="block text-xs font-medium">{t("Error cause")}</span>
@@ -533,5 +545,49 @@ export default function QuestionEntryEditor({
         </div>
       </div>
     </Modal>
+  );
+}
+
+function PartEditor({ part, number, update }: {
+  part: QuestionPart;
+  number: number;
+  update: (patch: Partial<QuestionPart>) => void;
+}) {
+  const { t } = useTranslation();
+  const [topics, setTopics] = useState(() => part.knowledge_points.join(", "));
+  return (
+    <fieldset className="space-y-2 rounded-lg border border-border p-3 text-xs">
+      <legend className="px-1 font-medium">{t("Part {{number}}", { number })}</legend>
+      <label className="block">{t("Question")}
+        <textarea className={field} value={part.question} maxLength={MAX_STEM_LENGTH}
+          onChange={e => update({ question: e.target.value })} />
+      </label>
+      {Object.entries(part.options).map(([key, value]) => (
+        <label key={key} className="flex items-center gap-2">{key}
+          <input className={field} value={value}
+            onChange={e => update({ options: { ...part.options, [key]: e.target.value } })} />
+        </label>
+      ))}
+      <div className="grid grid-cols-[1fr_6rem] gap-3">
+        <label>{t("Reference Answer")}
+          <input className={field} value={part.correct_answer}
+            onChange={e => update({ correct_answer: e.target.value })} />
+        </label>
+        <label>{t("practiceSet.points")}
+          <input type="number" min="0" max="10000" step="any" className={field} value={part.points || ""}
+            onChange={e => update({ points: Number(e.target.value) })} />
+        </label>
+      </div>
+      <label className="block">{t("Explanation")}
+        <textarea className={field} value={part.explanation}
+          onChange={e => update({ explanation: e.target.value })} />
+      </label>
+      <label className="block">{t("guidedLearning.knowledgePointsLabel")}
+        <input className={field} value={topics} onChange={e => {
+          setTopics(e.target.value);
+          update({ knowledge_points: e.target.value.split(/[,，]/).map(t => t.trim()).filter(Boolean) });
+        }} />
+      </label>
+    </fieldset>
   );
 }

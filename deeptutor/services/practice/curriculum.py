@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 import re
+import sqlite3
 
 
 @dataclass(frozen=True)
@@ -37,6 +39,38 @@ class CurriculumSubject(Curriculum):
     id: str
     title: str
     kb_ref: str
+    custom: bool = False
+    source_kind: str = "builtin"
+    spec_text: str = ""
+    version: int = 1
+
+
+@dataclass(frozen=True, slots=True)
+class CurriculumNodeMatch:
+    subject: CurriculumSubject
+    volume: Volume | None = None
+    chapter: Chapter | None = None
+    section: Section | None = None
+
+    @property
+    def node_id(self) -> str:
+        if self.section is not None:
+            return self.section.id
+        if self.chapter is not None:
+            return self.chapter.id
+        if self.volume is not None:
+            return self.volume.id
+        return self.subject.id
+
+    @property
+    def title(self) -> str:
+        if self.section is not None:
+            return f"{self.section.number} {self.section.title}".strip()
+        if self.chapter is not None:
+            return f"{self.chapter.number} {self.chapter.title}".strip()
+        if self.volume is not None:
+            return self.volume.title
+        return self.subject.title
 
 
 @dataclass(frozen=True)
@@ -226,18 +260,53 @@ def get_curriculum() -> Curriculum:
     return _CURRICULUM
 
 
-def get_question_bank_catalog() -> QuestionBankCatalog:
+def db_path_from_conn(conn: sqlite3.Connection) -> Path | None:
+    try:
+        for row in conn.execute("PRAGMA database_list"):
+            if row[1] == "main" and row[2]:
+                return Path(str(row[2]))
+    except sqlite3.Error:
+        pass
+    return None
+
+
+def get_question_bank_catalog(db_path: Path | None = None) -> QuestionBankCatalog:
     from deeptutor.modules.catalog import module_enabled
 
-    subjects = [_MATH]
+    from .custom_curriculum import load_custom_curricula
+
+    custom_by_id = {item.id: item for item in load_custom_curricula(db_path)}
+    subjects: list[CurriculumSubject] = [_MATH]
+    seen_ids: set[str] = {_MATH.id}
+
     if module_enabled("knowledge"):
+        from deeptutor.services.workbench.taxonomy import SUBJECT_BY_ID
         from deeptutor.services.workbench.textbooks import list_textbook_catalogs
 
         catalogs = list_textbook_catalogs()
-        for subject_id, title in _SCIENCE_SUBJECTS.items():
-            catalog = next((row for row in catalogs if row.subject == subject_id), None)
-            if catalog is None:
+        ordered_catalogs = [
+            *(
+                next((row for row in catalogs if row.subject == subject_id), None)
+                for subject_id in _SCIENCE_SUBJECTS
+            ),
+            *(
+                row
+                for row in catalogs
+                if row.subject not in _SCIENCE_SUBJECTS and row.subject != _MATH.id
+            ),
+        ]
+        for catalog in ordered_catalogs:
+            if catalog is None or catalog.subject in seen_ids:
                 continue
+            seen_ids.add(catalog.subject)
+            if catalog.subject in custom_by_id:
+                subjects.append(custom_by_id.pop(catalog.subject))
+                continue
+            title = _SCIENCE_SUBJECTS.get(catalog.subject) or (
+                SUBJECT_BY_ID[catalog.subject].en
+                if catalog.subject in SUBJECT_BY_ID
+                else catalog.subject.replace("-", " ").title()
+            )
             volumes = tuple(
                 Volume(
                     volume.id,
@@ -247,25 +316,65 @@ def get_question_bank_catalog() -> QuestionBankCatalog:
                             f"{volume.id}-{chapter.number}",
                             str(chapter.number),
                             chapter.title,
-                            tuple(Section(item.id, item.number, item.title) for item in chapter.sections),
+                            tuple(
+                                Section(item.id, item.number, item.title)
+                                for item in chapter.sections
+                            ),
                         )
                         for chapter in volume.chapters
                     ),
                 )
                 for volume in catalog.volumes
             )
-            subjects.append(CurriculumSubject(catalog.edition, volumes, subject_id, title, catalog.kb_ref))
+            subjects.append(
+                CurriculumSubject(
+                    catalog.edition,
+                    volumes,
+                    catalog.subject,
+                    title,
+                    catalog.kb_ref,
+                    custom=False,
+                    source_kind="workbench",
+                )
+            )
+
+    for subject_id, custom_subject in custom_by_id.items():
+        if subject_id not in seen_ids:
+            seen_ids.add(subject_id)
+            subjects.append(custom_subject)
+
     # Older clients still read the math-specific fields at the top level.
     return QuestionBankCatalog(_CURRICULUM.edition, _CURRICULUM.volumes, tuple(subjects))
 
 
-def _science_volumes(node_id: str) -> tuple[Volume, ...]:
-    subject_id = node_id.partition("-")[0]
-    if subject_id in _SCIENCE_SUBJECTS:
-        for subject in get_question_bank_catalog().subjects:
-            if subject.id == subject_id:
-                return subject.volumes
-    return ()
+def find_curriculum_node(
+    node_id: str,
+    catalog: QuestionBankCatalog | None = None,
+    *,
+    db_path: Path | None = None,
+) -> CurriculumNodeMatch | None:
+    clean = str(node_id or "").strip()
+    if not clean:
+        return None
+    active_catalog = catalog or get_question_bank_catalog(db_path=db_path)
+    for subject in active_catalog.subjects:
+        if subject.id == clean:
+            return CurriculumNodeMatch(subject=subject)
+        for volume in subject.volumes:
+            if volume.id == clean:
+                return CurriculumNodeMatch(subject=subject, volume=volume)
+            for chapter in volume.chapters:
+                if chapter.id == clean:
+                    return CurriculumNodeMatch(subject=subject, volume=volume, chapter=chapter)
+                for section in chapter.sections:
+                    if section.id == clean:
+                        return CurriculumNodeMatch(
+                            subject=subject,
+                            volume=volume,
+                            chapter=chapter,
+                            section=section,
+                        )
+    return None
 
 
 def iter_textbook_sections(volumes: Iterable[Volume]) -> Iterable[Section]:
@@ -275,48 +384,71 @@ def iter_textbook_sections(volumes: Iterable[Volume]) -> Iterable[Section]:
             yield from chapter.sections
 
 
-def textbook_section_ids(locators: Iterable[str]) -> set[str]:
+def textbook_section_ids(
+    locators: Iterable[str],
+    *,
+    db_path: Path | None = None,
+) -> set[str]:
     """Validate a batch against a single snapshot of the current account's catalog."""
-    requested = set(locators)
+    requested = {str(item or "").strip() for item in locators if str(item or "").strip()}
+    if not requested:
+        return set()
     known = _SECTION_IDS & requested
-    subjects = {item.partition("-")[0] for item in requested} & _SCIENCE_SUBJECTS.keys()
-    if subjects:
-        known.update(
-            section.id
-            for subject in get_question_bank_catalog().subjects
-            if subject.id in subjects
-            for section in iter_textbook_sections(subject.volumes)
-            if section.id in requested
-        )
+    remaining = requested - known
+    if remaining:
+        for subject in get_question_bank_catalog(db_path=db_path).subjects:
+            if subject.id == _MATH.id:
+                continue
+            for section in iter_textbook_sections(subject.volumes):
+                if section.id in remaining:
+                    known.add(section.id)
     return known
 
 
-def is_textbook_section_id(section_id: str) -> bool:
-    return bool(textbook_section_ids((section_id,)))
+def is_textbook_section_id(section_id: str, *, db_path: Path | None = None) -> bool:
+    return bool(textbook_section_ids((section_id,), db_path=db_path))
 
 
-def is_textbook_node_id(node_id: str) -> bool:
-    if node_id == _MATH.id or node_id in _VOLUME_IDS or node_id in _SECTION_IDS:
+def is_textbook_node_id(node_id: str, *, db_path: Path | None = None) -> bool:
+    clean = str(node_id or "").strip()
+    if not clean:
+        return False
+    if clean == _MATH.id or clean in _VOLUME_IDS or clean in _SECTION_IDS:
         return True
-    volumes = _science_volumes(node_id)
-    return bool(volumes) and (
-        node_id in _SCIENCE_SUBJECTS
-        or any(volume.id == node_id for volume in volumes)
-        or any(section.id == node_id for section in iter_textbook_sections(volumes))
-    )
+    return find_curriculum_node(clean, db_path=db_path) is not None
 
 
-def textbook_descendant_prefixes(node_id: str) -> tuple[str, ...]:
+def textbook_descendant_prefixes(node_id: str, *, db_path: Path | None = None) -> tuple[str, ...]:
     """Match descendants while keeping existing math locators intact."""
-    if node_id == _MATH.id:
+    clean = str(node_id or "").strip()
+    if not clean:
+        return ()
+    if clean == _MATH.id:
         return tuple(f"{volume.id}-" for volume in _MATH.volumes)
-    subject, *parts = node_id.split("-")
+    if clean in _VOLUME_IDS:
+        return (f"{clean}-",)
+    if clean in _SECTION_IDS:
+        return (f"{clean}.",)
+
+    matched = find_curriculum_node(clean, db_path=db_path)
+    if matched is not None:
+        if matched.section is not None:
+            return (f"{matched.section.id}.",)
+        if matched.chapter is not None:
+            return (f"{matched.chapter.id}.",)
+        if matched.volume is not None:
+            return (f"{matched.volume.id}-",)
+        return tuple(f"{volume.id}-" for volume in matched.subject.volumes) or (
+            f"{matched.subject.id}-",
+        )
+
+    subject, *parts = clean.split("-")
     if subject in _SCIENCE_SUBJECTS:
         # The subject namespace precedes the volume in science locators.
         separator = "-" if len(parts) < 2 else "."
     else:
         separator = "." if parts else "-"
-    return (f"{node_id}{separator}",)
+    return (f"{clean}{separator}",)
 
 
 def textbook_section_from_legacy_tags(tags: Iterable[str]) -> str | None:

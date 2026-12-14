@@ -278,3 +278,44 @@ it("keeps a successful preview available when import saving fails", async () => 
   await waitFor(() => expect(onImported).toHaveBeenCalledOnce());
   expect(api.previewPracticeImport).toHaveBeenCalledWith(expect.any(File), "mistakes");
 });
+
+it("collects each part in order and reveals weighted scores only after checking", async () => {
+  const initial = await api.getPracticeQuestion(8);
+  vi.mocked(api.getPracticeQuestion).mockResolvedValueOnce({
+    ...initial,
+    entry: {
+      ...initial.entry,
+      question: "Shared stem and flattened prompts",
+      shared_stem: "Shared stem",
+      question_type: "multipart",
+      options: {},
+      parts: [
+        { question: "Select both", question_type: "multi_choice", options: { A: "First", B: "Second" },
+          correct_answer: "A,B", explanation: "Private details", points: 2, knowledge_points: ["Sets"], textbook_section_id: "" },
+        { question: "Compute", question_type: "fill_blank", options: {},
+          correct_answer: "42", explanation: "Private calculation", points: 3, knowledge_points: [], textbook_section_id: "" },
+      ],
+    },
+  });
+  vi.mocked(api.evaluatePracticeAnswer).mockResolvedValueOnce({
+    correct: false, verdict: "partial",
+    part_results: [
+      { verdict: "correct", points: 2, earned_points: 2, correct_answer: "A,B", explanation: "Private details" },
+      { verdict: "incorrect", points: 3, earned_points: 0, correct_answer: "42", explanation: "Private calculation" },
+    ],
+  });
+  render(<PracticeSession ids={[8]} onClose={vi.fn()} />);
+  await screen.findByText("Shared stem");
+  expect(screen.queryByText("Shared stem and flattened prompts")).not.toBeInTheDocument();
+  expect(screen.queryByText("Private details")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox", { name: "B Second" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "A First" }));
+  const input = screen.getByRole("textbox", { name: /Part 2/ });
+  fireEvent.change(input, { target: { value: "17" } });
+  expect(screen.queryByText(/2 \/ 2 · Sets/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Check and reveal answer" }));
+  await screen.findByText("2 / 2 · Sets");
+  expect(screen.getByText("0 / 3")).toBeInTheDocument();
+  expect(input).toBeDisabled();
+  expect(api.evaluatePracticeAnswer).toHaveBeenCalledWith(8, '["A,B","17"]', undefined);
+});

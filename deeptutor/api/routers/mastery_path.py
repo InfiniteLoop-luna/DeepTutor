@@ -194,6 +194,7 @@ class KnowledgePointInput(BaseModel):
     prerequisite_refs: list[str] = Field(default_factory=list)
     topic_source_ids: list[str] = Field(default_factory=list)
     topic_source_refs: list[str] = Field(default_factory=list)
+    curriculum_section_id: str = Field(default="", max_length=80)
 
 
 class ModuleInput(BaseModel):
@@ -278,6 +279,8 @@ class ConfirmTopicRequest(GenerateTopicDraftRequest):
     name: str = Field(default="", max_length=120)
     description: str = Field(default="", max_length=500)
     emoji: str = Field(default="🧭", max_length=16)
+    curriculum_subject_id: str = Field(default="", max_length=64)
+    curriculum_node_id: str = Field(default="", max_length=80)
     # Optional: a mastery goal is created *before* it has an outline, and the
     # outline is then designed with the tutor in the goal's first session.
     # The region ceiling is the generator's, not a second opinion: a route
@@ -611,6 +614,8 @@ async def create_topic(body: ConfirmTopicRequest):
         description=body.description.strip(),
         emoji=body.emoji.strip() or "🧭",
         map_seed=store._default_map_seed(path_id),
+        curriculum_subject_id=body.curriculum_subject_id.strip(),
+        curriculum_node_id=body.curriculum_node_id.strip(),
     )
     # A name is a different object from a goal: the goal is the sentence they
     # wrote, the name is the label they will recognise in a list months later.

@@ -6,11 +6,12 @@ import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
-import { Printer } from "lucide-react";
+import { Download, Printer } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "katex/dist/katex.min.css";
 import { hasMarkdownMath, processMarkdownContent } from "@/lib/latex";
 import { markdownUrlTransform, normalizeMarkdownForDisplay } from "@/lib/markdown-display";
+import { downloadQuestions, type QuestionExportFormat } from "@/lib/practice-api";
 import type { NotebookEntry } from "@/lib/notebook-api";
 import { hasOriginalPdfQuestion, practiceMarkdown } from "@/lib/practice-content";
 import { rehypeDirAuto } from "@/lib/rehype-dir-auto";
@@ -155,7 +156,21 @@ export default function QuestionPrintPreview({
   /** Optional mother-question positioning, deconstruction, and SOP table. */
   studyGuide?: PrintableStudyGuide;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [format, setFormat] = useState<QuestionExportFormat>("word");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
+  async function download() {
+    setExporting(true);
+    setExportError("");
+    try {
+      await downloadQuestions(format, entries, worksheetTitle ?? "", i18n.language.startsWith("zh") ? "zh" : "en");
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : t("Export failed."));
+    } finally {
+      setExporting(false);
+    }
+  }
   const answerHeadingId = useId();
   const sheet = useRef<HTMLElement>(null);
   const [mode, setMode] = useState<QuestionPrintMode>(initialMode);
@@ -342,6 +357,31 @@ export default function QuestionPrintPreview({
                   />
                   {t("Include summary and positioning")}
                 </label>
+              )}
+              {!studyGuide && !summaryOnly && entries.length > 0 && entries.every(e => e.id > 0) && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <select
+                    aria-label={t("Export format")}
+                    className="rounded-lg border border-border bg-background p-2"
+                    value={format}
+                    disabled={exporting}
+                    onChange={e => setFormat(e.target.value as QuestionExportFormat)}
+                  >
+                    <option value="word">{t("Word")} · {t("Questions")} + {t("Solutions")}</option>
+                    <option value="latex">{t("LaTeX")} · {t("Questions")} + {t("Solutions")}</option>
+                    <option value="anki">{t("Export flashcards (Anki)") + " (.apkg)"}</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-2 font-medium hover:bg-muted disabled:opacity-50"
+                    disabled={exporting}
+                    onClick={() => void download()}
+                  >
+                    <Download size={14} aria-hidden="true" />
+                    {t("Export")}{exporting && "…"}
+                  </button>
+                  {exportError && <span role="alert" className="text-destructive">{exportError}</span>}
+                </div>
               )}
               {assets !== "ready" && (
                 <p role="status" className="min-w-0 text-xs text-muted-foreground">

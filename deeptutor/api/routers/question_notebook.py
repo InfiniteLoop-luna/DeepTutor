@@ -11,7 +11,7 @@ import logging
 from typing import Any, Literal
 import uuid as _uuid
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
@@ -21,13 +21,27 @@ from deeptutor.core.assessment import (
     ErrorCause,
     QuestionOriginType,
 )
+from deeptutor.core.errors import AccessError
+from deeptutor.modules.catalog import ModuleUnavailable
 from deeptutor.services.practice.answer_images import image_storage_owner
 from deeptutor.services.practice.curriculum import (
+    CurriculumSubject,
     QuestionBankCatalog,
     get_question_bank_catalog,
     is_textbook_node_id,
     is_textbook_section_id,
 )
+from deeptutor.services.practice.custom_curriculum import (
+    delete_custom_curriculum,
+    derive_subject_id,
+    generate_curriculum_from_kb,
+    load_custom_curricula,
+    parse_uploaded_curriculum_bytes,
+    render_volumes_as_outline,
+    save_custom_curriculum,
+    stabilize_volumes,
+)
+from deeptutor.services.practice.parts import QuestionPart, shared_stem
 from deeptutor.services.session import get_sqlite_session_store
 from deeptutor.services.storage import get_attachment_store
 
@@ -110,6 +124,8 @@ class NotebookEntryItem(BaseModel):
     question_id: str = ""
     question: str
     question_type: str = ""
+    parts: list[QuestionPart] = Field(default_factory=list)
+    shared_stem: str = ""
     options: dict[str, str] = {}
     correct_answer: str = ""
     explanation: str = ""
@@ -168,6 +184,7 @@ class EntryUpdateRequest(BaseModel):
     # or explanation.
     question: str | None = Field(default=None, max_length=20000)
     question_type: str | None = Field(default=None, max_length=50)
+    parts: list[dict[str, Any]] | None = Field(default=None, min_length=1, max_length=20)
     options: dict[str, str] | None = None
     correct_answer: str | None = Field(default=None, max_length=20000)
     explanation: str | None = Field(default=None, max_length=20000)
@@ -441,9 +458,141 @@ async def upsert_single_entry(payload: UpsertEntryRequest):
     return entry
 
 
+class CustomCurriculumSaveRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+    subject_id: str = Field(default="", max_length=48)
+    edition: str = Field(default="", max_length=120)
+    kb_ref: str = Field(default="", max_length=300)
+    spec_text: str = Field(default="", max_length=200_000)
+    volumes: list[dict[str, Any]] | None = None
+
+
+class GenerateCurriculumFromKbRequest(BaseModel):
+    kb_ref: str = Field(..., min_length=1, max_length=300)
+    subject_id: str = Field(default="", max_length=48)
+    title: str = Field(default="", max_length=120)
+    edition: str = Field(default="", max_length=120)
+    save: bool = True
+
+
+class DeleteCurriculumResponse(BaseModel):
+    deleted: bool
+
+
 @router.get("/curriculum", response_model=QuestionBankCatalog)
 def list_curriculum() -> QuestionBankCatalog:
-    return get_question_bank_catalog()
+    return get_question_bank_catalog(db_path=get_sqlite_session_store().db_path)
+
+
+@router.post("/curriculum/custom", response_model=CurriculumSubject)
+async def upsert_custom_curriculum(payload: CustomCurriculumSaveRequest) -> CurriculumSubject:
+    store = get_sqlite_session_store()
+    try:
+        return await run_in_threadpool(
+            save_custom_curriculum,
+            title=payload.title,
+            subject_id=payload.subject_id,
+            edition=payload.edition,
+            kb_ref=payload.kb_ref,
+            source_kind="declarative",
+            spec_text=payload.spec_text,
+            raw_volumes=payload.volumes,
+            db_path=store.db_path,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/curriculum/upload", response_model=CurriculumSubject)
+async def upload_custom_curriculum(
+    file: UploadFile = File(...),
+    subject_id: str = Form(default=""),
+    title: str = Form(default=""),
+    edition: str = Form(default=""),
+    kb_ref: str = Form(default=""),
+    save: bool = Form(default=True),
+) -> CurriculumSubject:
+    store = get_sqlite_session_store()
+    raw_bytes = await file.read(2 * 1024 * 1024 + 1)
+    try:
+        meta, raw_volumes, spec_text = await run_in_threadpool(
+            parse_uploaded_curriculum_bytes,
+            file.filename or "curriculum.txt",
+            raw_bytes,
+        )
+        final_title = title.strip() or meta.get("title") or "Custom Course"
+        final_subject_id = subject_id.strip() or meta.get("subject_id") or ""
+        final_edition = edition.strip() or meta.get("edition") or final_title
+        final_kb_ref = kb_ref.strip() or meta.get("kb_ref") or ""
+        if not save:
+            resolved_id = derive_subject_id(final_title, final_subject_id)
+            existing = {
+                item.id: item
+                for item in await run_in_threadpool(load_custom_curricula, store.db_path)
+            }
+            prev = existing[resolved_id].volumes if resolved_id in existing else ()
+            stabilized = stabilize_volumes(resolved_id, raw_volumes, previous_volumes=prev)
+            return CurriculumSubject(
+                final_edition,
+                stabilized,
+                resolved_id,
+                final_title,
+                final_kb_ref,
+                custom=True,
+                source_kind="upload",
+                spec_text=render_volumes_as_outline(stabilized),
+                version=1,
+            )
+        return await run_in_threadpool(
+            save_custom_curriculum,
+            title=final_title,
+            subject_id=final_subject_id,
+            edition=final_edition,
+            kb_ref=final_kb_ref,
+            source_kind="upload",
+            spec_text=spec_text,
+            raw_volumes=raw_volumes,
+            db_path=store.db_path,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/curriculum/from-kb", response_model=CurriculumSubject)
+async def create_curriculum_from_kb(
+    payload: GenerateCurriculumFromKbRequest,
+) -> CurriculumSubject:
+    store = get_sqlite_session_store()
+    try:
+        return await run_in_threadpool(
+            generate_curriculum_from_kb,
+            kb_ref=payload.kb_ref,
+            subject_id=payload.subject_id,
+            title=payload.title,
+            edition=payload.edition,
+            save=payload.save,
+            db_path=store.db_path,
+        )
+    except ModuleUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except AccessError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/curriculum/custom/{subject_id}", response_model=DeleteCurriculumResponse)
+async def remove_custom_curriculum(subject_id: str) -> DeleteCurriculumResponse:
+    store = get_sqlite_session_store()
+    try:
+        deleted = await run_in_threadpool(
+            delete_custom_curriculum, subject_id, db_path=store.db_path
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Custom curriculum not found")
+    return DeleteCurriculumResponse(deleted=True)
 
 
 @router.get("/entries", response_model=NotebookEntryListResponse)
@@ -479,14 +628,14 @@ async def list_entries(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> NotebookEntryListResponse:
+    store = get_sqlite_session_store()
     textbook_section_id = textbook_section_id.strip()
     if textbook_section_id and not await run_in_threadpool(
-        is_textbook_node_id, textbook_section_id
+        lambda: is_textbook_node_id(textbook_section_id, db_path=store.db_path)
     ):
         raise HTTPException(
             status_code=422, detail="Unknown textbook subject, volume, chapter or section ID"
         )
-    store = get_sqlite_session_store()
     listing = await store.list_notebook_entries(
         category_id=category_id,
         mistakes_only=mistakes_only,
@@ -579,7 +728,9 @@ async def update_entry(entry_id: int, payload: EntryUpdateRequest):
 
     if payload.textbook_section_id is not None:
         section_id = payload.textbook_section_id.strip()
-        if section_id and not await run_in_threadpool(is_textbook_section_id, section_id):
+        if section_id and not await run_in_threadpool(
+            lambda: is_textbook_section_id(section_id, db_path=store.db_path)
+        ):
             raise HTTPException(status_code=422, detail="Unknown textbook section ID")
         updates["textbook_section_id"] = section_id
     if payload.question is not None:
@@ -603,12 +754,27 @@ async def update_entry(entry_id: int, payload: EntryUpdateRequest):
         key in updates for key in ("question_type", "options", "correct_answer")
     )
     existing_entry: dict[str, Any] | None = None
-    if content_shape_touched or regrade_requested:
+    if content_shape_touched or regrade_requested or {"parts", "question", "explanation"} & updates.keys():
         existing_entry = await store.get_notebook_entry(entry_id)
         if existing_entry is None:
             raise HTTPException(status_code=404, detail="Entry not found")
 
-    if content_shape_touched and existing_entry is not None:
+    if existing_entry and (payload.parts is not None or existing_entry.get("parts")):
+        if {"correct_answer", "explanation", "options"} & updates.keys() or payload.question_type not in (None, "multipart"):
+            raise HTTPException(422, "Update the answer, explanation and options on each part")
+        if "question" in updates or payload.parts is not None:
+            stem = shared_stem(updates.get("question", existing_entry["question"]), existing_entry["parts"])
+            try:
+                normalized = await run_in_threadpool(
+                    normalize_question,
+                    {"question": stem, "parts": payload.parts or existing_entry["parts"]},
+                    db_path=store.db_path,
+                )
+            except (ValueError, TypeError) as exc:
+                raise HTTPException(422, str(exc)) from exc
+            for key in ("question", "question_type", "options", "parts", "correct_answer", "explanation"):
+                updates[key] = normalized[key]
+    elif content_shape_touched and existing_entry is not None:
         raw_kind = (
             payload.question_type.strip().lower()
             if payload.question_type is not None
@@ -695,7 +861,10 @@ async def update_entry(entry_id: int, payload: EntryUpdateRequest):
         }
         user_ans = str(existing_entry.get("user_answer") or "").strip()
         if user_ans:
-            eval_res = evaluate_answer(candidate, user_ans)
+            try:
+                eval_res = evaluate_answer(candidate, user_ans)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
             if eval_res.verdict is not None:
                 new_correct = eval_res.verdict == "correct"
                 prev_correct = bool(existing_entry.get("is_correct"))

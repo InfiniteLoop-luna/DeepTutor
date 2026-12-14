@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import QuestionParts from "./QuestionParts";
 import { useTranslation } from "react-i18next";
 import Markdown from "@/components/common/MarkdownRenderer";
 import { practiceRoute, questionBankRoute } from "@/lib/learning-routes";
@@ -230,12 +231,15 @@ function PaperQuestion({
           {t("paper.points", { points: item.points })}
         </span>
       </h2>
-      {markdown(item.question)}
+      {markdown(item.shared_stem || item.question)}
       <fieldset disabled={busy || !!result} className="my-4 space-y-2">
         <legend className="mb-2 text-sm font-medium">
           {t(multi ? "Select all correct answers" : "Your answer")}
         </legend>
-        {choices.length ? (
+        {item.parts?.length ? (
+          <QuestionParts parts={item.parts} answer={answer} renderContent={markdown}
+            onChange={setAnswer} disabled={busy || !!result} results={result?.part_results} />
+        ) : choices.length ? (
           choices.map(([key, value]) => {
             const selected = multi ? answer.split(",").includes(key) : answer === key;
             return (

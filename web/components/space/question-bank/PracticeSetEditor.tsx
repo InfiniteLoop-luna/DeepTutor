@@ -158,8 +158,8 @@ export default function PracticeSetEditor({
           {addOpen && (
             <PracticeSetBankSearch
               selectedIds={new Set(items.map(item => item.entry_id))}
-              onAdd={(entry_id, question) =>
-                setItems([...items, { entry_id, question, points: "1" }])
+              onAdd={(entry_id, question, points) =>
+                setItems([...items, { entry_id, question, points: String(points) }])
               }
             />
           )}

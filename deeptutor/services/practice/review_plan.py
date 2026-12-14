@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .curriculum import is_textbook_node_id, textbook_descendant_prefixes
+from .curriculum import db_path_from_conn, is_textbook_node_id, textbook_descendant_prefixes
 from .scheduler import DAY, DEFAULT_RETENTION, MAX_DAYS, RATINGS, day_bounds, schedule
 
 # The first placeholder is always the projection time. Keep the same effective
@@ -127,7 +127,8 @@ def save_plan(
         raise ValueError("Choose an exam within the next 365 days")
     if plan.section_ids and not plan.exam_date:
         raise ValueError("Choose an exam date before selecting chapters")
-    if any(not is_textbook_node_id(section) for section in plan.section_ids):
+    db_path = db_path_from_conn(conn)
+    if any(not is_textbook_node_id(section, db_path=db_path) for section in plan.section_ids):
         raise ValueError("Unknown textbook chapter")
     plan = plan.model_copy(
         update={
@@ -159,7 +160,12 @@ def _build_sprint(conn: sqlite3.Connection, plan: ReviewPlan, today: date, now: 
     days = (plan.exam_date - today).days
     expires = datetime.combine(plan.exam_date, time.min, zone).timestamp()
     sections = set(plan.section_ids)
-    prefixes = tuple(prefix for node in sections for prefix in textbook_descendant_prefixes(node))
+    db_path = db_path_from_conn(conn)
+    prefixes = tuple(
+        prefix
+        for node in sections
+        for prefix in textbook_descendant_prefixes(node, db_path=db_path)
+    )
     rows = conn.execute("""
         SELECT n.id, COALESCE(n.textbook_section_id,'') AS section_id
         FROM notebook_entries n LEFT JOIN sessions s ON n.session_id=s.id

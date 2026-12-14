@@ -13,7 +13,11 @@ import uuid
 
 from deeptutor.core.assessment import ERROR_CAUSES, normalize_error_causes
 
-from .curriculum import textbook_descendant_prefixes, textbook_section_from_legacy_tags
+from .curriculum import (
+    db_path_from_conn,
+    textbook_descendant_prefixes,
+    textbook_section_from_legacy_tags,
+)
 from .review_plan import (
     DUE_AT_SQL,
     IS_NEW_SQL,
@@ -40,10 +44,14 @@ class ReviewConflict(ValueError):
 
 
 def initialize_practice(conn: sqlite3.Connection) -> None:
+    from .custom_curriculum import initialize_custom_curricula
     from .pdf_import import initialize_pdf_imports
 
     initialize_pdf_imports(conn)
+    initialize_custom_curricula(conn)
     entry_columns = {row[1] for row in conn.execute("PRAGMA table_info(notebook_entries)")}
+    if "parts_json" not in entry_columns:
+        conn.execute("ALTER TABLE notebook_entries ADD COLUMN parts_json TEXT NOT NULL DEFAULT '[]'")
     if "mistake_content_hash" not in entry_columns:
         conn.execute("ALTER TABLE notebook_entries ADD COLUMN mistake_content_hash TEXT")
     # An edit also invalidates an open practice tab before the first review.
@@ -144,10 +152,11 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
         BEGIN IMMEDIATE;
         DROP TRIGGER IF EXISTS practice_invalidate_question;
         CREATE TRIGGER practice_invalidate_question
-        AFTER UPDATE OF question, question_type, options_json, correct_answer, explanation,
+        AFTER UPDATE OF question, question_type, options_json, parts_json, correct_answer, explanation,
                         difficulty, textbook_section_id, ai_judgment, error_causes_json ON notebook_entries
         WHEN (OLD.question IS NOT NEW.question OR OLD.question_type IS NOT NEW.question_type
-              OR OLD.options_json IS NOT NEW.options_json OR OLD.correct_answer IS NOT NEW.correct_answer
+              OR OLD.options_json IS NOT NEW.options_json OR OLD.parts_json IS NOT NEW.parts_json
+              OR OLD.correct_answer IS NOT NEW.correct_answer
               OR OLD.explanation IS NOT NEW.explanation OR OLD.difficulty IS NOT NEW.difficulty
               OR OLD.textbook_section_id IS NOT NEW.textbook_section_id
               OR OLD.ai_judgment IS NOT NEW.ai_judgment OR OLD.error_causes_json IS NOT NEW.error_causes_json)
@@ -348,12 +357,12 @@ def record_mistake_in_conn(conn: sqlite3.Connection, item: dict, now: float) -> 
             f"""
             INSERT INTO notebook_entries(
                 session_id, origin_type, origin_ref, turn_id, question_id, question,
-                question_type, options_json, correct_answer, explanation, difficulty,
+                question_type, options_json, parts_json, correct_answer, explanation, difficulty,
                 user_answer, user_answer_images_json, ai_judgment, error_causes_json,
                 source, material_id, material_title, textbook_section_id, result,
                 assessment_type, mistake_content_hash, created_at, updated_at{lineage_cols})
             VALUES(:session, :origin_type, :origin_ref, :turn, :qid, :question,
-                :kind, :options, :answer, :explanation, :difficulty,
+                :kind, :options, :parts, :answer, :explanation, :difficulty,
                 :user_answer, :images, :judgment, :causes,
                 :source, :material, :title, :section, :result, 'quiz', :digest, :now, :now{lineage_vals})
             """,  # nosec B608
@@ -367,6 +376,7 @@ def record_mistake_in_conn(conn: sqlite3.Connection, item: dict, now: float) -> 
                 "question": question,
                 "kind": item.get("question_type") or "",
                 "options": json.dumps(options, ensure_ascii=False),
+                "parts": json.dumps(item.get("parts") or [], ensure_ascii=False),
                 "difficulty": item.get("difficulty") or "",
                 "source": item["source"],
                 "material": item.get("material_id") or "",
@@ -549,7 +559,7 @@ class PracticeStore:
             params.append(category_id)
         clean_section = (textbook_section_id or "").strip()
         if clean_section:
-            prefixes = textbook_descendant_prefixes(clean_section)
+            prefixes = textbook_descendant_prefixes(clean_section, db_path=db_path_from_conn(conn))
             escaped = [
                 prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
                 for prefix in prefixes
@@ -893,6 +903,26 @@ class PracticeStore:
                     int(introduced),
                 ),
             )
+        from .mastery_bridge import sync_practice_review_to_mastery
+
+        mastery_sync = sync_practice_review_to_mastery(
+            entry_id=entry_id,
+            request_id=request_id,
+            rating=rating,
+            verdict=verdict,
+            answer=answer,
+            hints_used=clean_hints,
+            now=now,
+            db_path=self.db_path,
+        )
+        if mastery_sync is not None:
+            outcome["mastery_sync"] = mastery_sync
+            # Replay the same receipt without applying the cross-store evidence twice.
+            with self.connect() as conn:
+                conn.execute(
+                    "UPDATE practice_review_events SET outcome_json=? WHERE request_id=? AND entry_id=?",
+                    (json.dumps(outcome), request_id, entry_id),
+                )
         return outcome
 
     def preview_import_matches(
@@ -1190,16 +1220,17 @@ class PracticeStore:
             f"""
                 INSERT OR IGNORE INTO notebook_entries(
                     session_id, origin_type, origin_ref, question_id, question, question_type,
-                    options_json, correct_answer, explanation, difficulty, user_answer, source,
+                    options_json, parts_json, correct_answer, explanation, difficulty, user_answer, source,
                     result, assessment_type, mistake_content_hash, created_at, updated_at,
                     material_title, material_id, textbook_section_id{lineage_cols})
-                VALUES(NULL, 'external_import', 'practice-import', ?, ?, ?, ?, ?, ?, ?, ?, 'import', 'ungraded', 'quiz', ?, ?, ?, ?, ?, ?{lineage_vals})
+                VALUES(NULL, 'external_import', 'practice-import', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'import', 'ungraded', 'quiz', ?, ?, ?, ?, ?, ?{lineage_vals})
             """,  # nosec B608
             (
                 question["question_id"],
                 question["question"],
                 question["question_type"],
                 json.dumps(question["options"], ensure_ascii=False),
+                json.dumps(question.get("parts") or [], ensure_ascii=False),
                 question["correct_answer"],
                 question["explanation"],
                 question["difficulty"],

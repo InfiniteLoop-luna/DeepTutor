@@ -31,14 +31,14 @@ import {
 } from "@/lib/notebook-api";
 import { questionImportSourceUrl } from "@/lib/question-bank-pdf-api";
 import { optionIsAnswer, questionResult, questionResultBadge } from "@/lib/question-bank-answers";
-import { bookRoute, masterySessionRoute } from "@/lib/learning-routes";
+import { bookRoute, masterySessionRoute, masteryTopicRoute } from "@/lib/learning-routes";
 import { setPendingPrompt } from "@/lib/pending-prompt";
 import { scopedUrl } from "@/lib/workspace-scope";
 import CategoryMenu from "./CategoryMenu";
 import { NotebookAnswerImages } from "./NotebookAnswerImages";
 import QuestionEntryEditor from "./QuestionEntryEditor";
 import QuestionVariantsDialog from "./QuestionVariantsDialog";
-import { hasOriginalPdfQuestion, practiceMarkdown } from "@/lib/practice-content";
+import { displayPracticeAnswer, hasOriginalPdfQuestion, practiceMarkdown } from "@/lib/practice-content";
 import Tooltip from "@/shared/ui/Tooltip";
 import { findTextbookSection, TextbookSectionPicker } from "./BankCurriculum";
 
@@ -80,6 +80,7 @@ const QUESTION_TYPE_LABELS: Record<string, string> = {
   true_false: "True or False",
   fill_blank: "Fill in the Blank",
   short_answer: "Short Answer",
+  multipart: "Multipart question",
   free_response: "Short Answer",
   essay: "Short Answer",
   coding: "Coding",
@@ -335,6 +336,12 @@ export default function QuestionCard({
                 {requiresTransfer ? resolveLabel : entry.resolved ? t("Resolved") : t("Needs Review")}
               </span>
             )}
+            {(entry.practice?.due_reason === "mastery_pass" ||
+              entry.practice?.due_reason === "mastery_objective") && (
+              <span className="rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                {t("Mastery interval boost")}
+              </span>
+            )}
           </div>
         </div>
 
@@ -517,7 +524,7 @@ export default function QuestionCard({
                 label={`${t("Your Answer")}${
                   result === "correct" ? " ✓" : result === "incorrect" ? " ✗" : ""
                 }`}
-                body={entry.user_answer}
+                body={displayPracticeAnswer(entry.user_answer, entry.parts?.length)}
                 tone={
                   result === "correct" ? "correct" : result === "incorrect" ? "wrong" : "neutral"
                 }
@@ -533,7 +540,7 @@ export default function QuestionCard({
           )}
 
           {hasOptions && !originalPdf && showReviewState && entry.user_answer && (
-            <AnswerBlock label={t("Your Answer")} body={entry.user_answer} tone="neutral" isCode={isCode} />
+            <AnswerBlock label={t("Your Answer")} body={displayPracticeAnswer(entry.user_answer, entry.parts?.length)} tone="neutral" isCode={isCode} />
           )}
           <NotebookAnswerImages images={entry.user_answer_images} />
           {entry.ai_judgment && <AnswerBlock label={t("Mistake diagnosis")} body={entry.ai_judgment} tone="neutral" isCode={false} />}
@@ -557,7 +564,7 @@ export default function QuestionCard({
           {!!entry.practice?.review_count && (
             <AnswerBlock
               label={t("Latest practice answer")}
-              body={entry.practice.last_answer || ""}
+              body={displayPracticeAnswer(entry.practice.last_answer, entry.parts?.length)}
               tone={entry.practice.last_rating === "again" ? "wrong" : "neutral"}
               isCode={isCode}
             />
@@ -773,6 +780,15 @@ export default function QuestionCard({
               >
                 <ExternalLink size={10} />
                 {entry.session_title || t("Original Session")}
+              </Link>
+            )}
+            {entry.mastery_path_id && entry.source !== "mastery_path" && (
+              <Link
+                href={masteryTopicRoute(entry.mastery_path_id)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-emerald-700 transition-colors hover:bg-emerald-500/15 dark:text-emerald-300"
+              >
+                <ExternalLink size={10} />
+                {t("Mastery Path")}
               </Link>
             )}
             {independentProvenance && (

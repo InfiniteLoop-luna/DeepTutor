@@ -9,6 +9,7 @@ import sqlite3
 import time
 import uuid
 
+from .parts import default_points, rescale_parts
 from .storage import PracticeStore
 
 
@@ -120,7 +121,14 @@ class PracticeSetStore(PracticeStore):
                 "INSERT INTO practice_sets (id, name, created_at) VALUES (?, ?, ?)",
                 (set_id, name, time.time()),
             )
-            self._insert_items(conn, set_id, [(entry_id, 1) for entry_id in unique_ids])
+            weights = {
+                row["id"]: default_points(row["parts_json"])
+                for row in conn.execute(
+                    "SELECT id, parts_json FROM notebook_entries WHERE id IN (SELECT value FROM json_each(?))",
+                    (json.dumps(unique_ids),),
+                )
+            }
+            self._insert_items(conn, set_id, [(key, weights.get(key, 1)) for key in unique_ids])
         return {"id": set_id, "name": name, "entry_ids": unique_ids}
 
     @staticmethod
@@ -250,7 +258,7 @@ class PracticeSetStore(PracticeStore):
                 raise LookupError("Practice set not found")
             items = []
             for row in conn.execute(
-                """SELECT n.id, i.points, n.question, n.options_json, n.correct_answer, n.explanation
+                """SELECT n.id, i.points, n.question, n.options_json, n.correct_answer, n.explanation, n.parts_json
                    FROM practice_set_items i JOIN notebook_entries n ON n.id=i.entry_id
                    LEFT JOIN sessions s ON s.id=n.session_id
                    WHERE i.set_id=? AND s.deleted_at IS NULL ORDER BY i.position""",
@@ -258,6 +266,8 @@ class PracticeSetStore(PracticeStore):
             ):
                 item = dict(row)
                 item["options"] = json.loads(item.pop("options_json") or "{}")
+                if parts := json.loads(item.pop("parts_json")):
+                    item["parts"] = rescale_parts(parts, item["points"])
                 items.append(item)
             if not items:
                 raise LookupError("Practice set has no available questions")

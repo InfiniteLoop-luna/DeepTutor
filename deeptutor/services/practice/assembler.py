@@ -18,13 +18,14 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from deeptutor.core.assessment import ErrorCause, normalize_error_causes
 
-from .curriculum import is_textbook_node_id, textbook_descendant_prefixes
+from .curriculum import db_path_from_conn, is_textbook_node_id, textbook_descendant_prefixes
 from .importing import TYPES
+from .parts import default_points
 from .review_plan import DUE_AT_SQL, REVIEW_JOINS
 from .scheduler import day_bounds
 from .sets import PracticeSetConflict, PracticeSetStore
 
-QuestionType = Literal["single_choice", "multi_choice", "fill_blank", "short_answer", "true_false"]
+QuestionType = Literal["single_choice", "multi_choice", "fill_blank", "short_answer", "true_false", "multipart"]
 Difficulty = Literal["easy", "medium", "hard"]
 _CHAPTER_COUNTS = {"single_choice": 8, "multi_choice": 3, "fill_blank": 3, "short_answer": 3}
 _TYPES = {**TYPES, "multiple_select": "multi_choice", "fill_in_blank": "fill_blank",
@@ -105,13 +106,18 @@ def _candidates(conn: sqlite3.Connection, plan: PracticeBlueprint, timezone: str
     monday = (local - timedelta(days=local.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
     sections = set(plan.section_ids)
     week_start = monday.timestamp()
-    prefixes = tuple(prefix for node in sections for prefix in textbook_descendant_prefixes(node))
+    db_path = db_path_from_conn(conn)
+    prefixes = tuple(
+        prefix
+        for node in sections
+        for prefix in textbook_descendant_prefixes(node, db_path=db_path)
+    )
     for section in sections:
-        if not is_textbook_node_id(section):
+        if not is_textbook_node_id(section, db_path=db_path):
             raise ValueError(f"Unknown textbook section: {section}")
     causes = set(plan.error_causes)
     rows = conn.execute(
-        f"""SELECT n.id AS entry_id, n.question_type, n.difficulty, n.parent_entry_id,
+        f"""SELECT n.id AS entry_id, n.question_type, n.difficulty, n.parent_entry_id, n.parts_json,
                    COALESCE(n.textbook_section_id, '') AS textbook_section_id,
                    n.error_causes_json, r.first_wrong_at, r.is_mistake, COALESCE(r.lapses, 0) AS lapses,
                    {DUE_AT_SQL} AS due_at
@@ -127,6 +133,7 @@ def _candidates(conn: sqlite3.Connection, plan: PracticeBlueprint, timezone: str
     for row in rows:
         item = dict(row)
         item["question_type"] = canonical_question_type(item["question_type"])
+        item["points"] = default_points(item.pop("parts_json"))
         level = (item["difficulty"] or "").strip().lower()
         item["difficulty"] = _LEVELS.get(level, level)
         section = item["textbook_section_id"]
@@ -344,8 +351,7 @@ class _AssemblyStore(PracticeSetStore):
                 "name": plan.name,
                 "requested": plan.total,
                 "items": [
-                    {key: item[key] for key in ("entry_id", "question_type", "difficulty", "is_variant")}
-                    | {"points": 1}
+                    {key: item[key] for key in ("entry_id", "question_type", "difficulty", "is_variant", "points")}
                     for item in chosen
                 ],
                 **gaps,
@@ -360,7 +366,7 @@ class _AssemblyStore(PracticeSetStore):
                        VALUES (?, ?, ?, ?, ?)""",
                     (set_id, plan.name, time.time(), plan.duration_minutes, plan.model_dump_json()),
                 )
-                self._insert_items(conn, set_id, [(q["entry_id"], 1) for q in chosen])
+                self._insert_items(conn, set_id, [(q["entry_id"], q["points"]) for q in chosen])
                 conn.execute(
                     """UPDATE practice_assemblies SET set_id=?, result_json=?
                        WHERE request_id=? AND owner=?""",

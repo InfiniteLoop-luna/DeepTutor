@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import time
 import uuid
 
 from .answers import AnswerEvaluation, allows_multiple_selections, evaluate_answer
+from .parts import public_parts, shared_stem
 from .sets import PracticeSetStore
 from .storage import PracticeStore
 
@@ -48,6 +50,8 @@ class PracticePaperStore(PracticeStore):
             )
         """)
 
+        if "parts_json" not in {row[1] for row in conn.execute("PRAGMA table_info(practice_paper_questions)")}:
+            conn.execute("ALTER TABLE practice_paper_questions ADD COLUMN parts_json TEXT NOT NULL DEFAULT '[]'")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS practice_exams (
                 id TEXT PRIMARY KEY REFERENCES practice_papers(id) ON DELETE CASCADE,
@@ -119,9 +123,9 @@ class PracticePaperStore(PracticeStore):
             """
             INSERT INTO practice_paper_questions
                 (paper_id, entry_id, position, points, question, question_type,
-                 options_json, correct_answer, explanation)
+                 options_json, correct_answer, explanation, parts_json)
             SELECT ?, i.entry_id, i.position, i.points, n.question, COALESCE(n.question_type, ''),
-                   COALESCE(n.options_json, '{}'), COALESCE(n.correct_answer, ''), COALESCE(n.explanation, '')
+                   COALESCE(n.options_json, '{}'), COALESCE(n.correct_answer, ''), COALESCE(n.explanation, ''), n.parts_json
             FROM practice_set_items i
             JOIN notebook_entries n ON n.id = i.entry_id
             LEFT JOIN sessions s ON s.id = n.session_id
@@ -146,7 +150,7 @@ class PracticePaperStore(PracticeStore):
             raise LookupError("Practice paper not found")
         questions = conn.execute(
             """
-            SELECT entry_id, points, question, question_type, options_json, correct_answer
+            SELECT entry_id, points, question, question_type, options_json, correct_answer, parts_json
             FROM practice_paper_questions WHERE paper_id = ? ORDER BY position
             """,
             (paper_id,),
@@ -157,6 +161,9 @@ class PracticePaperStore(PracticeStore):
         for row in questions:
             item = dict(row)
             item["options"] = json.loads(item.pop("options_json"))
+            if parts := json.loads(item.pop("parts_json")):
+                item["shared_stem"] = shared_stem(item["question"], parts)
+                item["parts"] = public_parts(parts, item["points"])
             item["multiple_select"] = allows_multiple_selections(
                 item["question_type"], item["options"], item.pop("correct_answer")
             )
@@ -194,7 +201,7 @@ class PracticePaperStore(PracticeStore):
             self._initialize(conn)
             question = conn.execute(
                 """
-                SELECT points, question_type, options_json, correct_answer, explanation
+                SELECT points, question_type, options_json, correct_answer, explanation, parts_json
                 FROM practice_paper_questions q WHERE paper_id = ? AND entry_id = ?
                 AND NOT EXISTS(SELECT 1 FROM practice_exams e WHERE e.id = q.paper_id)
                 """,
@@ -213,8 +220,12 @@ class PracticePaperStore(PracticeStore):
         elif evaluation.verdict == "incorrect":
             earned_points = 0
         elif evaluation.verdict == "partial":
-            earned_points = points * (evaluation.matched_blanks / evaluation.total_blanks)
+            earned_points = (
+                math.fsum(p["earned_points"] for p in evaluation.part_results)
+                if evaluation.part_results else points * (evaluation.matched_blanks / evaluation.total_blanks)
+            )
         return {
+            **({"part_results": list(evaluation.part_results)} if evaluation.part_results else {}),
             "verdict": evaluation.verdict,
             "matched_blanks": evaluation.matched_blanks,
             "total_blanks": evaluation.total_blanks,

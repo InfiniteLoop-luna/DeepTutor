@@ -1448,6 +1448,45 @@
         "title": "Body_upload_avatar_api_auth_profile_avatar_put",
         "type": "object"
       },
+      "Body_upload_custom_curriculum_api_question_notebook_curriculum_upload_post": {
+        "properties": {
+          "edition": {
+            "default": "",
+            "title": "Edition",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "kb_ref": {
+            "default": "",
+            "title": "Kb Ref",
+            "type": "string"
+          },
+          "save": {
+            "default": true,
+            "title": "Save",
+            "type": "boolean"
+          },
+          "subject_id": {
+            "default": "",
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_custom_curriculum_api_question_notebook_curriculum_upload_post",
+        "type": "object"
+      },
       "Body_upload_files_api_knowledge_bases__kb_name__upload_post": {
         "properties": {
           "dest_subdir": {
@@ -3422,6 +3461,18 @@
       },
       "ConfirmTopicRequest": {
         "properties": {
+          "curriculum_node_id": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Curriculum Node Id",
+            "type": "string"
+          },
+          "curriculum_subject_id": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Curriculum Subject Id",
+            "type": "string"
+          },
           "description": {
             "default": "",
             "maxLength": 500,
@@ -4478,6 +4529,11 @@
       },
       "CurriculumSubject": {
         "properties": {
+          "custom": {
+            "default": false,
+            "title": "Custom",
+            "type": "boolean"
+          },
           "edition": {
             "title": "Edition",
             "type": "string"
@@ -4490,9 +4546,24 @@
             "title": "Kb Ref",
             "type": "string"
           },
+          "source_kind": {
+            "default": "builtin",
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "spec_text": {
+            "default": "",
+            "title": "Spec Text",
+            "type": "string"
+          },
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "version": {
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
           },
           "volumes": {
             "items": {
@@ -4510,6 +4581,60 @@
           "kb_ref"
         ],
         "title": "CurriculumSubject",
+        "type": "object"
+      },
+      "CustomCurriculumSaveRequest": {
+        "properties": {
+          "edition": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Edition",
+            "type": "string"
+          },
+          "kb_ref": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Kb Ref",
+            "type": "string"
+          },
+          "spec_text": {
+            "default": "",
+            "maxLength": 200000,
+            "title": "Spec Text",
+            "type": "string"
+          },
+          "subject_id": {
+            "default": "",
+            "maxLength": 48,
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "volumes": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volumes"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "CustomCurriculumSaveRequest",
         "type": "object"
       },
       "DailyUsage": {
@@ -4769,6 +4894,19 @@
           "block_id"
         ],
         "title": "DeleteBlockRequest",
+        "type": "object"
+      },
+      "DeleteCurriculumResponse": {
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "title": "DeleteCurriculumResponse",
         "type": "object"
       },
       "DeleteKnowledgeBaseRequest": {
@@ -5724,6 +5862,23 @@
             ],
             "title": "Options"
           },
+          "parts": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parts"
+          },
           "question": {
             "anyOf": [
               {
@@ -6237,6 +6392,15 @@
                 "type": "number"
               },
               {
+                "items": {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                "maxItems": 20,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -6431,6 +6595,13 @@
             "title": "Options",
             "type": "object"
           },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/PartPrompt"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
           "points": {
             "title": "Points",
             "type": "number"
@@ -6452,6 +6623,17 @@
                 "type": "null"
               }
             ]
+          },
+          "shared_stem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared Stem"
           }
         },
         "required": [
@@ -6513,6 +6695,13 @@
           "matched_blanks": {
             "title": "Matched Blanks",
             "type": "integer"
+          },
+          "part_results": {
+            "items": {
+              "$ref": "#/components/schemas/PartResult"
+            },
+            "title": "Part Results",
+            "type": "array"
           },
           "points": {
             "title": "Points",
@@ -6585,6 +6774,34 @@
           }
         },
         "title": "ExportDocxRequest",
+        "type": "object"
+      },
+      "ExportItem": {
+        "properties": {
+          "entry_id": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9.223372036854776e+18,
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "points": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points"
+          }
+        },
+        "required": [
+          "entry_id"
+        ],
+        "title": "ExportItem",
         "type": "object"
       },
       "FetchModelsPayload": {
@@ -6696,6 +6913,44 @@
           "title"
         ],
         "title": "FootprintSession",
+        "type": "object"
+      },
+      "GenerateCurriculumFromKbRequest": {
+        "properties": {
+          "edition": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Edition",
+            "type": "string"
+          },
+          "kb_ref": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Kb Ref",
+            "type": "string"
+          },
+          "save": {
+            "default": true,
+            "title": "Save",
+            "type": "boolean"
+          },
+          "subject_id": {
+            "default": "",
+            "maxLength": 48,
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kb_ref"
+        ],
+        "title": "GenerateCurriculumFromKbRequest",
         "type": "object"
       },
       "GenerateFromNotebookRequest": {
@@ -7683,6 +7938,12 @@
           "client_ref": {
             "default": "",
             "title": "Client Ref",
+            "type": "string"
+          },
+          "curriculum_section_id": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Curriculum Section Id",
             "type": "string"
           },
           "id": {
@@ -10362,6 +10623,13 @@
               }
             ]
           },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
           "pdf_sources": {
             "items": {
               "$ref": "#/components/schemas/PdfSourceItem"
@@ -10470,6 +10738,11 @@
           "session_title": {
             "default": "",
             "title": "Session Title",
+            "type": "string"
+          },
+          "shared_stem": {
+            "default": "",
+            "title": "Shared Stem",
             "type": "string"
           },
           "source": {
@@ -11025,6 +11298,13 @@
             "title": "Matched Blanks",
             "type": "integer"
           },
+          "part_results": {
+            "items": {
+              "$ref": "#/components/schemas/PartResult"
+            },
+            "title": "Part Results",
+            "type": "array"
+          },
           "points": {
             "title": "Points",
             "type": "number"
@@ -11133,6 +11413,13 @@
             "title": "Options",
             "type": "object"
           },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/PartPrompt"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
           "points": {
             "title": "Points",
             "type": "number"
@@ -11144,6 +11431,17 @@
           "question_type": {
             "title": "Question Type",
             "type": "string"
+          },
+          "shared_stem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared Stem"
           }
         },
         "required": [
@@ -11188,6 +11486,110 @@
           "id"
         ],
         "title": "ParentEntrySummary",
+        "type": "object"
+      },
+      "PartPrompt": {
+        "properties": {
+          "knowledge_points": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Knowledge Points",
+            "type": "array"
+          },
+          "options": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "object"
+          },
+          "points": {
+            "exclusiveMinimum": 0.0,
+            "title": "Points",
+            "type": "number"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "question_type": {
+            "enum": [
+              "single_choice",
+              "multi_choice",
+              "true_false",
+              "fill_blank",
+              "short_answer"
+            ],
+            "title": "Question Type",
+            "type": "string"
+          },
+          "textbook_section_id": {
+            "title": "Textbook Section Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "question_type",
+          "options",
+          "points",
+          "knowledge_points",
+          "textbook_section_id"
+        ],
+        "title": "PartPrompt",
+        "type": "object"
+      },
+      "PartResult": {
+        "properties": {
+          "correct_answer": {
+            "title": "Correct Answer",
+            "type": "string"
+          },
+          "earned_points": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earned Points"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "points": {
+            "title": "Points",
+            "type": "number"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "correct",
+                  "partial",
+                  "incorrect"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "verdict",
+          "earned_points",
+          "points",
+          "correct_answer",
+          "explanation"
+        ],
+        "title": "PartResult",
         "type": "object"
       },
       "PartnerGroupMessageRequest": {
@@ -12105,7 +12507,8 @@
                 "multi_choice",
                 "fill_blank",
                 "short_answer",
-                "true_false"
+                "true_false",
+                "multipart"
               ]
             },
             "title": "Type Counts",
@@ -12186,6 +12589,16 @@
             "title": "Id",
             "type": "string"
           },
+          "mastery_topic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PracticeCurriculumMasteryLink"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mistakes": {
             "title": "Mistakes",
             "type": "integer"
@@ -12238,6 +12651,39 @@
         "title": "PracticeCurriculumChapterNode",
         "type": "object"
       },
+      "PracticeCurriculumMasteryLink": {
+        "properties": {
+          "complete": {
+            "default": false,
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "mastered": {
+            "default": 0,
+            "title": "Mastered",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path_id": {
+            "title": "Path Id",
+            "type": "string"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path_id",
+          "name"
+        ],
+        "title": "PracticeCurriculumMasteryLink",
+        "type": "object"
+      },
       "PracticeCurriculumSectionNode": {
         "properties": {
           "average_retention": {
@@ -12277,6 +12723,16 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "mastery_topic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PracticeCurriculumMasteryLink"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "mistakes": {
             "title": "Mistakes",
@@ -12664,6 +13120,133 @@
           "first_attempt_correct"
         ],
         "title": "PracticeFirstAttemptCoverage",
+        "type": "object"
+      },
+      "PracticeMasteryHandoffRequest": {
+        "properties": {
+          "entry_ids": {
+            "items": {
+              "exclusiveMinimum": 0.0,
+              "maximum": 9.223372036854776e+18,
+              "type": "integer"
+            },
+            "maxItems": 100,
+            "title": "Entry Ids",
+            "type": "array"
+          },
+          "include_kb": {
+            "default": true,
+            "title": "Include Kb",
+            "type": "boolean"
+          },
+          "node_id": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id"
+        ],
+        "title": "PracticeMasteryHandoffRequest",
+        "type": "object"
+      },
+      "PracticeMasteryHandoffResponse": {
+        "properties": {
+          "carried_mistake_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Carried Mistake Ids",
+            "type": "array"
+          },
+          "complete": {
+            "default": false,
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "curriculum_node_id": {
+            "title": "Curriculum Node Id",
+            "type": "string"
+          },
+          "curriculum_subject_id": {
+            "title": "Curriculum Subject Id",
+            "type": "string"
+          },
+          "curriculum_title": {
+            "title": "Curriculum Title",
+            "type": "string"
+          },
+          "knowledge_points": {
+            "items": {
+              "$ref": "#/components/schemas/PracticeMasteryKnowledgePointSummary"
+            },
+            "title": "Knowledge Points",
+            "type": "array"
+          },
+          "linked_entry_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Linked Entry Ids",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "opening_message": {
+            "default": "",
+            "title": "Opening Message",
+            "type": "string"
+          },
+          "path_id": {
+            "title": "Path Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path_id",
+          "name",
+          "created",
+          "curriculum_subject_id",
+          "curriculum_node_id",
+          "curriculum_title"
+        ],
+        "title": "PracticeMasteryHandoffResponse",
+        "type": "object"
+      },
+      "PracticeMasteryKnowledgePointSummary": {
+        "properties": {
+          "curriculum_section_id": {
+            "default": "",
+            "title": "Curriculum Section Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PracticeMasteryKnowledgePointSummary",
         "type": "object"
       },
       "PracticePaper": {
@@ -13457,6 +14040,111 @@
           }
         },
         "title": "QuestionBankStats",
+        "type": "object"
+      },
+      "QuestionExport": {
+        "properties": {
+          "format": {
+            "enum": [
+              "anki",
+              "word",
+              "latex"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExportItem"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "language": {
+            "default": "en",
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "format"
+        ],
+        "title": "QuestionExport",
+        "type": "object"
+      },
+      "QuestionPart": {
+        "properties": {
+          "correct_answer": {
+            "title": "Correct Answer",
+            "type": "string"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "knowledge_points": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Knowledge Points",
+            "type": "array"
+          },
+          "options": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "object"
+          },
+          "points": {
+            "exclusiveMinimum": 0.0,
+            "title": "Points",
+            "type": "number"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "question_type": {
+            "enum": [
+              "single_choice",
+              "multi_choice",
+              "true_false",
+              "fill_blank",
+              "short_answer"
+            ],
+            "title": "Question Type",
+            "type": "string"
+          },
+          "textbook_section_id": {
+            "title": "Textbook Section Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "question_type",
+          "options",
+          "points",
+          "knowledge_points",
+          "textbook_section_id",
+          "correct_answer",
+          "explanation"
+        ],
+        "title": "QuestionPart",
         "type": "object"
       },
       "QuestionVariantItem": {
@@ -20260,6 +20948,13 @@
             },
             "title": "Options",
             "type": "object"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionPart"
+            },
+            "title": "Parts",
+            "type": "array"
           },
           "points": {
             "title": "Points",
@@ -52169,6 +52864,305 @@
         ]
       }
     },
+    "/api/question-notebook/curriculum/custom": {
+      "post": {
+        "operationId": "upsert_custom_curriculum_api_question_notebook_curriculum_custom_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomCurriculumSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurriculumSubject"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upsert Custom Curriculum",
+        "tags": [
+          "question-notebook"
+        ]
+      }
+    },
+    "/api/question-notebook/curriculum/custom/{subject_id}": {
+      "delete": {
+        "operationId": "remove_custom_curriculum_api_question_notebook_curriculum_custom__subject_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subject_id",
+            "required": true,
+            "schema": {
+              "title": "Subject Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteCurriculumResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Custom Curriculum",
+        "tags": [
+          "question-notebook"
+        ]
+      }
+    },
+    "/api/question-notebook/curriculum/from-kb": {
+      "post": {
+        "operationId": "create_curriculum_from_kb_api_question_notebook_curriculum_from_kb_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateCurriculumFromKbRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurriculumSubject"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Curriculum From Kb",
+        "tags": [
+          "question-notebook"
+        ]
+      }
+    },
+    "/api/question-notebook/curriculum/upload": {
+      "post": {
+        "operationId": "upload_custom_curriculum_api_question_notebook_curriculum_upload_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_custom_curriculum_api_question_notebook_curriculum_upload_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurriculumSubject"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Custom Curriculum",
+        "tags": [
+          "question-notebook"
+        ]
+      }
+    },
     "/api/question-notebook/entries": {
       "get": {
         "operationId": "list_entries_api_question_notebook_entries_get",
@@ -54258,6 +55252,74 @@
         ]
       }
     },
+    "/api/question-notebook/practice/export": {
+      "post": {
+        "operationId": "download_questions_api_question_notebook_practice_export_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionExport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Questions",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
     "/api/question-notebook/practice/import/commit": {
       "post": {
         "operationId": "import_commit_api_question_notebook_practice_import_commit_post",
@@ -54416,7 +55478,8 @@
               "default": "csv",
               "enum": [
                 "csv",
-                "xlsx"
+                "xlsx",
+                "json"
               ],
               "title": "Format",
               "type": "string"
@@ -54591,6 +55654,81 @@
           }
         },
         "summary": "Local Exercises",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/mastery-handoff": {
+      "post": {
+        "operationId": "create_mastery_handoff_api_question_notebook_practice_mastery_handoff_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PracticeMasteryHandoffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeMasteryHandoffResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Mastery Handoff",
         "tags": [
           "practice"
         ]

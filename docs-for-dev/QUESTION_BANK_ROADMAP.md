@@ -2,16 +2,26 @@
 
 初次核对日期为 2026-12-10，代码基线为 `codex/question-bank-redesign` 分支的 `c90b02639`。需求来自 `question_bank_review_and_proposal.md` 的三阶段路线图与 `phase1_implementation_plan.md` 的一期定稿。2026-12-11 已按下表补齐一期收尾及回归测试。
 
-**2026-12-14 进度**　一期、二期及三期前两项已完成本地专项验收。当前可以配置 FSRS-5 复习计划、安排考前冲刺，并按需开启顽固题的变式验证。下一项是自定义课程树与 MasteryPath 双向联动，随后是多小问与题库导出。各项入口和限制见[练习指南](PRACTICE.md)。
+**2026-12-14 进度**　一期、二期和三期路线图列出的功能均已在当前工作区实现并完成本地专项验证。三期最后两项涉及自定义课程与专题学习联动、多小问和离线导出。新版本运行前需更新题库模块依赖，使用入口和限制见[练习指南](PRACTICE.md)。
 
 ## 三期开发记录
+
+- **多小问与题库导出**　每问独立保存题干、选项、答案、分值、解析和知识点。题库以整题组织复习，组卷时可按比例调整每问分值。试卷保留开卷时的题目与答案，交卷前不返回答案。自评或 AI 批阅只更新待批小问。题库和练习单共用打印预览中的导出入口。[数据结构](../deeptutor/services/practice/parts.py) · [导出服务](../deeptutor/services/practice/exporting.py) · [评分测试](../tests/api/test_practice_multipart.py) · [导出测试](../tests/api/test_practice_export.py)
+
+- **样卷验收**　使用 [College Board 2024 AP Calculus AB 第 3 题及评分指南](https://apcentral.collegeboard.org/media/pdf/ap24-sg-calculus-ab.pdf#page=9) 的中文改编题，按方程重绘方向场。3 个小问分别占 1、3、5 分。Word 打开试卷和解析册后分别识别 5 和 10 个可编辑公式，各含一幅图。XeLaTeX 编译两份源文件成功，Word 和 LaTeX 的试卷与解析册均各一页。用 Anki 26.11 导入器两次导入同一牌组，均保留 3 张卡和 1 张共享图片。自动化回归另用自制三角形题验证试卷与解析分离。
+
+- **课程联动修复**　补齐课程标识的持久化，修复单章目录识别、重复进入同一专题以及专题测验章节回写。重放同一次复习请求时返回原联动回执，不重复增加遗忘次数。
+
+- **本地专项回归**　题库、会话、路由及契约相关的 35 个后端测试文件共 473 项通过，专题学习相关的 14 个文件共 355 项通过。前端 `npm run test:unit -- practice- question-bank quiz- chat-messages` 共 21 个文件、127 项通过。TypeScript、Ruff、ESLint、接口契约、依赖清单同步、前后端架构与语言键一致性检查通过。使用隔离数据库，AI 批阅使用模拟响应。以上为本地验证，尚未在运行中的用户实例上升级或验收。
+
+- **自定义课程树与 MasteryPath 双向联动**　支持声明式大纲／JSON、文件上传（`.md`／`.txt`／`.json`／`.csv`／`.tsv`）及从任意可访问知识库（文件夹、Markdown 标题、PDF 书签与目录页）提取课程树，重排、插入章节或微调标题时保留稳定层级章节 ID（`{subject}-{vol}-{chap}.{sec}`）。薄弱章／节可从学情热力树或题库目录一键携带待解决错题创建或复用 MasteryPath 专题并映射至带 `curriculum_section_id` 的同一知识点；题库练习提交实时写入 MasteryPath 对应知识点的记忆状态，MasteryPath 内测验自动回填 `textbook_section_id`，知识点达标与整专题通关后自动延展关联题的 FSRS-5 稳定性与复习间隔（遵循目标保持率、负载均衡及顽固题变式门禁）。[自定义课程](../deeptutor/services/practice/custom_curriculum.py) · [双向联动](../deeptutor/services/practice/mastery_bridge.py) · [课程管理界面](../web/components/space/question-bank/CurriculumManagerDialog.tsx) · [专项测试](../tests/api/test_practice_custom_curriculum_and_mastery.py)
 
 - **二期收尾**　修正同题重新导入导致遗忘次数虚高的问题。原题答对、后来模考失分时，回流后保留原答案并在题库、材料、聊天诊断和看板中按错题计数。同步相似题查询、查重决策、学情字段和复习计划的前后端接口契约。[错题回流测试](../tests/api/test_practice_exam_mistakes.py)
 - **调度与历史迁移**　按时间顺序重放完整评级，保留原到期时间和请求回执。已有记录不全时延后到下次评级再估算。六次同日和跨日评级的稳定性、难度与 [py-fsrs 5.1.3](https://github.com/open-spaced-repetition/py-fsrs/blob/v5.1.3/fsrs/fsrs.py) 逐次对照。保持率采用默认参数估算，未做个人参数拟合。[调度测试](../tests/api/test_practice_review_plan.py)
 - **复习计划**　在隔离题库的桌面和手机尺寸页面检查了设置与保存。将目标设为 94%、新题上限设为 5，选择 3 天后的考试及一个含 6 道已复习题的章，当天可练 2 题。取消考试后当天可练恢复到 0，未作答题的下一次复习时间恢复原值，保持率与新题上限保留。[设置界面](../web/components/learning/practice/ReviewPlanPanel.tsx) · [设置测试](../web/tests/practice-review-plan.spec.tsx)
 - **顽固题验证**　浏览器实测遗忘 3 次的母题。独立答对母题后，旧的变式通过记录不能解除待解决状态。再次独立答对关联变式后，母题变为已解决，复习次数、到期时间均未重写。测试另覆盖答错后重试、用了提示、自评、缺少变式、改题、重判和关闭开关。[验证逻辑](../deeptutor/services/practice/transfer.py) · [接口测试](../tests/api/test_practice_transfer.py) · [练习流程测试](../web/tests/practice-workflow.spec.tsx)
 
-**本轮专项验收**　在隔离环境中，题库、练习、会话存储、聊天协议和接口契约共 32 个后端测试文件、451 项通过，另有 5 个日历测试文件、56 项通过。前端 `npm run test:unit -- practice- question-bank quiz- chat-messages` 共 20 个文件、121 项通过。TypeScript、前后端架构、接口契约、语言键一致性以及相关文件的 Ruff 和 ESLint 检查通过。真实页面验收使用合成题库和本地客观题判分，未连接真实模型或用户数据库。
+**调度与变式验证阶段的专项验收**　在隔离环境中，题库、练习、会话存储、聊天协议和接口契约共 32 个后端测试文件、451 项通过，另有 5 个日历测试文件、56 项通过。前端 `npm run test:unit -- practice- question-bank quiz- chat-messages` 共 20 个文件、121 项通过。TypeScript、前后端架构、接口契约、语言键一致性以及相关文件的 Ruff 和 ESLint 检查通过。真实页面验收使用合成题库和本地客观题判分，未连接真实模型或用户数据库。
 
 ## 二期开发记录
 
@@ -66,8 +76,8 @@
 | --- | --- | --- |
 | FSRS-5、队列负载均衡与考前冲刺（已交付） | [调度器](../deeptutor/services/practice/scheduler.py)根据实际评级和间隔更新记忆状态。[复习计划](../deeptutor/services/practice/review_plan.py)负责旧记录迁移、日期分散与冲刺范围。 | 支持 70% 至 99% 的目标保持率、每日新题上限、按章节或全库排程。已覆盖重复升级、缺失历史、跨夏令时午夜、版本冲突、冲刺到期与取消。 |
 | 顽固题迁移验证（已交付） | 可在复习计划中开启。对累计遗忘至少 3 次的未解决母题，独立答对母题后仍需独立通过一道直接关联变式。[复习提交](../deeptutor/services/practice/storage.py) | 通过验证自动解除未解决状态。失败、暂时跳过和无可用变式时保留待解决状态。关闭验证后恢复原手动标记流程。 |
-| 自定义课程树与 MasteryPath 双向联动 | 数学目录已内置，启用知识库且有相应教材目录时可加载物理、化学。来源于 MasteryPath 的题可返回原学习会话。[现有课程目录](../deeptutor/services/practice/curriculum.py#L229) · [题卡](../web/components/space/question-bank/QuestionCard.tsx) | 支持声明式课程、上传或从任意知识库目录生成课程树，保留稳定章节 ID。薄弱章节可携错题进入专题学习，专题通关后调整关联题复习频率，验证两个方向均反映到同一知识点。 |
-| 多小问与题库导出 | 单题已有谱系、配图、解析与三种浏览器打印模式。[打印预览](../web/components/space/question-bank/QuestionPrintPreview.tsx) | 建立每小问的题干、答案、分值、解析和知识点结构，贯通导入、判题和试卷。题库可导出带配图和公式的 Anki `.apkg`、可编辑 Word／LaTeX 试卷及独立解析册；用一份带图多小问真题验收各格式。 |
+| 自定义课程树与 MasteryPath 双向联动（已交付） | 数学目录已内置，启用知识库且有相应教材目录时可加载物理、化学及其他学科，并支持工作空间自定义课程树与专题联动。[课程目录](../deeptutor/services/practice/curriculum.py) · [自定义课程](../deeptutor/services/practice/custom_curriculum.py) · [专题桥接](../deeptutor/services/practice/mastery_bridge.py) · [题卡](../web/components/space/question-bank/QuestionCard.tsx) | 支持声明式课程、上传或从任意知识库目录生成课程树，保留稳定章节 ID。薄弱章节可携错题进入专题学习，专题通关后调整关联题复习频率，两个方向均反映到同一知识点。[后端回归](../tests/api/test_practice_custom_curriculum_and_mastery.py) · [前端回归](../web/tests/practice-curriculum-and-mastery.spec.tsx) |
+| 多小问与题库导出（本地验收通过） | [导入](../deeptutor/services/practice/importing.py) · [分问作答](../web/components/learning/practice/QuestionParts.tsx) · [打印预览与导出](../web/components/space/question-bank/QuestionPrintPreview.tsx) | 支持逐问编辑、独立计分、试卷快照及按问批阅。带图和公式的改编真题已完成 Anki 牌组、Word／LaTeX 试卷和独立解析册的导出验证。 |
 
 ## 一期验收记录（2026-12-11）
 

@@ -5,6 +5,7 @@ import QuestionPrintPreview from "@/components/space/question-bank/QuestionPrint
 import { initI18n } from "@/i18n/init";
 import type { NotebookEntry } from "@/lib/notebook-api";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 initI18n("en");
 
 function question(
@@ -193,4 +194,24 @@ it("can append an answer key and waits for solution illustrations without exposi
   fireEvent.click(toggle);
   expect(preview.queryByRole("heading", { name: "Answer and explanation" })).not.toBeInTheDocument();
   expect(printButton).toBeEnabled();
+});
+
+it("exports only the ordered preview ids and scores, and handles a failed export", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({ detail: "Question removed" }, { status: 404 }),
+  );
+  try {
+    const entries = [{ ...question(7, "Second"), points: 3 }, question(2, "First")];
+    render(<QuestionPrintPreview entries={entries} worksheetTitle="Geometry" onClose={vi.fn()} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Export format" }), { target: { value: "anki" } });
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    await screen.findByText("Question removed");
+    const request = fetch.mock.calls.find(([url]) => String(url).includes("/practice/export"));
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+      format: "anki", language: "en", name: "Geometry", items: [{ entry_id: 7, points: 3 }, { entry_id: 2 }],
+    });
+    expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+  } finally {
+    fetch.mockRestore();
+  }
 });

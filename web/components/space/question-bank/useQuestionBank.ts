@@ -126,6 +126,7 @@ export interface QuestionBankController {
   setSort: (sort: BankSort) => void;
   setSearchInput: (value: string) => void;
   refresh: () => Promise<void>;
+  reloadCurriculum: () => Promise<void>;
   page: number;
   setPage: (page: number) => void;
 
@@ -276,6 +277,15 @@ export function useQuestionBank(
   useEffect(() => {
     void loadMeta();
   }, [loadMeta]);
+
+  const reloadCurriculum = useCallback(async () => {
+    try {
+      const catalog = await getTextbookCatalog();
+      setCurriculum(catalog);
+    } catch {
+      /* keep existing catalog if refresh fails */
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -534,6 +544,7 @@ export function useQuestionBank(
       setSort,
       setSearchInput,
       refresh,
+      reloadCurriculum,
       toggleSelected,
       selectAll,
       clearSelection,
@@ -571,6 +582,7 @@ export function useQuestionBank(
       setScope,
       setReviewFilters,
       refresh,
+      reloadCurriculum,
       toggleSelected,
       selectAll,
       clearSelection,

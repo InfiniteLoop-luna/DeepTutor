@@ -391,10 +391,12 @@ class LearningTransaction:
             """
             INSERT INTO mastery_topic_meta (
                 path_id, goal, description, emoji, map_seed, status,
-                created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                created_at, updated_at, curriculum_subject_id, curriculum_node_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(path_id) DO UPDATE SET
                 goal = excluded.goal,
+                curriculum_subject_id = excluded.curriculum_subject_id,
+                curriculum_node_id = excluded.curriculum_node_id,
                 description = excluded.description,
                 emoji = excluded.emoji,
                 map_seed = excluded.map_seed,
@@ -410,6 +412,8 @@ class LearningTransaction:
                 metadata.status,
                 metadata.created_at,
                 now,
+                metadata.curriculum_subject_id,
+                metadata.curriculum_node_id,
             ),
         )
         self._conn.execute(
@@ -673,6 +677,13 @@ class LearningStore:
                         ON mastery_review_strategies(created_at DESC);
                     """
                 )
+                conn.execute("BEGIN IMMEDIATE")
+                columns = {row["name"] for row in conn.execute("PRAGMA table_info(mastery_topic_meta)")}
+                for column in ("curriculum_subject_id", "curriculum_node_id"):
+                    if column not in columns:
+                        conn.execute(
+                            f"ALTER TABLE mastery_topic_meta ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"  # nosec B608
+                        )
                 self._converge_single_membership(conn)
                 # V2 metadata is a persisted part of every topic, not a
                 # runtime-only fallback. Existing V1 paths receive neutral,
@@ -1736,6 +1747,8 @@ class LearningStore:
                 emoji=meta_row["emoji"] or "🧭",
                 map_seed=int(meta_row["map_seed"] or self._default_map_seed(path_id)),
                 status=meta_row["status"] or "active",
+                curriculum_subject_id=meta_row["curriculum_subject_id"],
+                curriculum_node_id=meta_row["curriculum_node_id"],
                 created_at=float(meta_row["created_at"]),
                 updated_at=float(meta_row["updated_at"]),
             )

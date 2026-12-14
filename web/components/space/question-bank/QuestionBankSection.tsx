@@ -2,14 +2,20 @@
 
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, ClipboardList, Inbox, Loader2, Search, Sparkles } from "lucide-react";
+import { AlertTriangle, ClipboardList, GraduationCap, Inbox, Loader2, Search, Sparkles } from "lucide-react";
 import SpaceSectionHeader from "@/components/space/SpaceSectionHeader";
+import { masterySessionsRoute } from "@/lib/learning-routes";
 import type { NotebookEntry } from "@/lib/notebook-api";
-import BankCurriculum from "./BankCurriculum";
+import { notify } from "@/lib/notifications";
+import { setPendingPrompt } from "@/lib/pending-prompt";
+import { launchPracticeMasteryHandoff } from "@/lib/practice-api";
+import BankCurriculum, { findTextbookNode } from "./BankCurriculum";
 import BankSelectionBar from "./BankSelectionBar";
 import BankToolbar from "./BankToolbar";
 import CategoryManager from "./CategoryManager";
+import CurriculumManagerDialog from "./CurriculumManagerDialog";
 import QuestionCard from "./QuestionCard";
 import { SavePracticeSet } from "./PracticeSets";
 import { DEFAULT_SCOPE, useQuestionBank } from "./useQuestionBank";
@@ -58,11 +64,14 @@ export default function QuestionBankSection({
   onClearPdfSource?: () => void;
 }) {
   const { t } = useTranslation();
+  const router = useRouter();
   const bank = useQuestionBank({ mistakesOnly, pdfSourceId });
   useEffect(() => {
     onChanged?.();
   }, [bank.stats, onChanged]);
   const [managerOpen, setManagerOpen] = useState(false);
+  const [curriculumManagerOpen, setCurriculumManagerOpen] = useState(false);
+  const [masteryLaunching, setMasteryLaunching] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [printEntries, setPrintEntries] = useState<NotebookEntry[] | null>(null);
 
@@ -72,11 +81,45 @@ export default function QuestionBankSection({
   const familyView = Boolean(bank.reviewFilters.familyRootId);
   const similarView = Boolean(bank.reviewFilters.similarToId);
   const curriculumSidebar = familyView || similarView ? null : bank.curriculum;
+  const activeTextbookNodeId = bank.reviewFilters.textbookNode ?? "";
+  const activeTextbookNode = findTextbookNode(bank.curriculum, activeTextbookNodeId);
+
+  const handleLaunchMastery = async () => {
+    if (!activeTextbookNode || masteryLaunching) return;
+    setMasteryLaunching(true);
+    try {
+      const handoff = await launchPracticeMasteryHandoff({
+        node_id: activeTextbookNodeId,
+        entry_ids: selectedIds.length ? selectedIds : undefined,
+      });
+      if (handoff.opening_message) {
+        setPendingPrompt(handoff.opening_message, "mastery_path");
+      }
+      router.push(masterySessionsRoute(handoff.path_id));
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err), { tone: "error" });
+    } finally {
+      setMasteryLaunching(false);
+    }
+  };
 
   return (
     <div className="space-y-3">
       {printEntries && (
         <QuestionPrintPreview entries={printEntries} onClose={() => setPrintEntries(null)} />
+      )}
+      {curriculumManagerOpen && bank.curriculum && (
+        <CurriculumManagerDialog
+          catalog={bank.curriculum}
+          onClose={() => setCurriculumManagerOpen(false)}
+          onSaved={async selectedNodeId => {
+            await bank.reloadCurriculum();
+            if (selectedNodeId !== undefined) {
+              bank.setReviewFilters({ ...bank.reviewFilters, textbookNode: selectedNodeId });
+            }
+            await bank.refresh();
+          }}
+        />
       )}
       {!embedded && (
         <SpaceSectionHeader
@@ -102,6 +145,7 @@ export default function QuestionBankSection({
             onChange={textbookNode =>
               bank.setReviewFilters({ ...bank.reviewFilters, textbookNode })
             }
+            onManage={() => setCurriculumManagerOpen(true)}
           />
         )}
         <div className="min-w-0 space-y-3">
@@ -112,6 +156,23 @@ export default function QuestionBankSection({
                 : t("{{count}} matching questions", { count: bank.total })}
             </p>
             <div className="flex flex-wrap items-center gap-2">
+              {activeTextbookNode && (
+                <button
+                  type="button"
+                  disabled={masteryLaunching}
+                  onClick={() => void handleLaunchMastery()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-500/15 disabled:opacity-40 dark:text-emerald-300"
+                >
+                  {masteryLaunching ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <GraduationCap size={15} />
+                  )}
+                  {mistakesOnly
+                    ? t("Study mistakes in Mastery Path")
+                    : t("Study in Mastery Path")}
+                </button>
+              )}
               {!mistakesOnly && !pdfSourceId && (
                 <button
                   type="button"

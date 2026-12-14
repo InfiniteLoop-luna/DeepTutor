@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import QuestionParts from './QuestionParts'
 import { useTranslation } from 'react-i18next'
 import { Clock3, Flag, ImagePlus, X } from 'lucide-react'
 import Markdown from '@/components/common/MarkdownRenderer'
@@ -503,12 +504,15 @@ function ExamQuestion({
 
   return (
     <>
-      {markdown(item.question)}
+      {markdown(item.shared_stem || item.question)}
       <fieldset className="my-4 space-y-2" disabled={disabled}>
         <legend className="mb-2 text-sm font-medium">
           {t(multi ? 'Select all correct answers' : 'Your answer')}
         </legend>
-        {choices.length ? (
+        {item.parts?.length ? (
+          <QuestionParts parts={item.parts} answer={answer} renderContent={markdown}
+            onChange={change ? next => change({ answer: next }, true) : undefined} disabled={!!disabled || !change} results={item.result?.part_results} />
+        ) : choices.length ? (
           choices.map(([key, text]) => {
             const selected = multi ? answer.split(',').includes(key) : answer === key
             return (
@@ -846,10 +850,14 @@ function GradeQuestion({
   setBusy: (busy: boolean) => void
 }) {
   const { t, i18n } = useTranslation()
-  const [value, setValue] = useState('')
+  const pending = item.result?.part_results?.flatMap((part, index) =>
+    part.earned_points == null ? [{ number: index + 1, points: part.points }] : []
+  )
+  const fields = pending?.length ? pending : [{ number: 0, points: item.points }]
+  const [values, setValues] = useState<string[]>(() => fields.map(() => ''))
   const [error, setError] = useState('')
-  const valid = value !== '' && Number(value) >= 0 && Number(value) <= item.points
-  async function grade(points: number | null) {
+  const valid = fields.every(({ points }, i) => values[i] !== '' && Number(values[i]) >= 0 && Number(values[i]) <= points)
+  async function grade(points: number | number[] | null) {
     setBusy(true)
     setError('')
     try {
@@ -863,23 +871,26 @@ function GradeQuestion({
   }
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <label>
-        {t('exam.self')}
-        <input
-          type="number"
-          min={0}
-          max={item.points}
-          step="any"
-          value={value}
-          onChange={e => setValue(e.target.value)}
-          className="ml-2 w-20 rounded-lg border border-border bg-background p-2"
-          disabled={busy}
-        />
-      </label>
+      {fields.map(({ number, points }, i) => (
+        <label key={number}>
+          {number > 0 && t('Part {{number}}', { number }) + ' · '}
+          {t('exam.self')}
+          <input
+            type="number"
+            min={0}
+            max={points}
+            step="any"
+            value={values[i]}
+            onChange={e => setValues(values.map((v, index) => index === i ? e.target.value : v))}
+            className="ml-2 w-20 rounded-lg border border-border bg-background p-2"
+            disabled={busy}
+          />
+        </label>
+      ))}
       <button
         className={BUTTON}
         disabled={busy || !valid}
-        onClick={() => void grade(Number(value))}
+        onClick={() => void grade(pending?.length ? values.map(Number) : Number(values[0]))}
       >
         {t('Save')}
       </button>

@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from deeptutor.core.assessment import ERROR_CAUSE_ORDER, normalize_error_causes
 
-from .curriculum import get_question_bank_catalog
+from .curriculum import db_path_from_conn, get_question_bank_catalog
 from .review_plan import DUE_AT_SQL, REVIEW_JOINS
 from .scheduler import day_bounds, retrievability
 from .similarity import strip_pdf_excerpt_images
@@ -215,7 +215,10 @@ def _compute_curriculum_and_coverage(
         for k in target:
             target[k] += delta[k]
 
-    catalog = get_question_bank_catalog()
+    from .mastery_bridge import list_curriculum_mastery_links
+
+    mastery_links = list_curriculum_mastery_links()
+    catalog = get_question_bank_catalog(db_path=db_path_from_conn(conn))
     for subject in catalog.subjects:
         section_title_lookup[subject.id] = subject.title
         subj_counts = empty_counts()
@@ -255,6 +258,7 @@ def _compute_curriculum_and_coverage(
                                 "number": sec.number,
                                 "title": sec.title,
                                 **_with_acc(sec_counts),
+                                "mastery_topic": mastery_links.get(sec.id),
                             }
                         )
                 if chap_counts["total"] > 0:
@@ -267,6 +271,7 @@ def _compute_curriculum_and_coverage(
                             "volume_title": volume.title,
                             **_with_acc(chap_counts),
                             "sections": sections_out,
+                            "mastery_topic": mastery_links.get(chapter.id),
                         }
                     )
         if subj_counts["total"] > 0:

@@ -369,6 +369,22 @@ async def _resolve_pending_choice(
     return options, resolve_answer(pending.expected_answer, options) or pending.expected_answer
 
 
+def _curriculum_section_for_objective(path_id: str, knowledge_point_id: str) -> str:
+    if not path_id or not knowledge_point_id:
+        return ""
+    try:
+        from deeptutor.learning.storage import LearningStore
+
+        progress = LearningStore().load(path_id)
+        if progress is None:
+            return ""
+        kp, _, _ = find_knowledge_point(progress, knowledge_point_id)
+        return str(kp.curriculum_section_id or "").strip() if kp is not None else ""
+    except Exception:
+        logger.warning("Unable to load the curriculum link for %s", path_id, exc_info=True)
+        return ""
+
+
 async def _sync_mastery_attempt_to_question_bank(
     *,
     path_id: str,
@@ -397,6 +413,9 @@ async def _sync_mastery_attempt_to_question_bank(
         record_assessment,
     )
 
+    curriculum_section_id = await asyncio.to_thread(
+        _curriculum_section_for_objective, path_id, pending.knowledge_point_id
+    )
     record = AssessmentRecord(
         session_id=session_id,
         turn_id=turn_id,
@@ -416,6 +435,7 @@ async def _sync_mastery_attempt_to_question_bank(
         material_title=material_title,
         section_id=pending.knowledge_point_id,
         section_title=section_title,
+        textbook_section_id=curriculum_section_id,
         mastery_path_id=path_id,
         knowledge_point_id=pending.knowledge_point_id,
         attempt_count=attempt_count,
@@ -458,6 +478,9 @@ async def _sync_qualitative_to_question_bank(
         record_assessment,
     )
 
+    curriculum_section_id = await asyncio.to_thread(
+        _curriculum_section_for_objective, path_id, knowledge_point_id
+    )
     record = AssessmentRecord(
         session_id=session_id,
         turn_id=turn_id,
@@ -474,6 +497,7 @@ async def _sync_qualitative_to_question_bank(
         material_title=material_title,
         section_id=knowledge_point_id,
         section_title=knowledge_point_name,
+        textbook_section_id=curriculum_section_id,
         mastery_path_id=path_id,
         knowledge_point_id=knowledge_point_id,
         quality=1.0 if passed else 0.2 if quality is None else quality,

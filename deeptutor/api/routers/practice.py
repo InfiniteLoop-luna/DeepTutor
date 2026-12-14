@@ -7,6 +7,7 @@ import base64
 from contextlib import contextmanager
 import csv
 import io
+import json
 import time
 from typing import Annotated, Any, Literal
 import zipfile
@@ -17,7 +18,7 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from deeptutor.core.assessment import ErrorCause
 from deeptutor.services.auth import TokenPayload
-from deeptutor.services.practice.answers import AnswerVerdict, check_answer, evaluate_answer
+from deeptutor.services.practice.answers import AnswerVerdict, evaluate_answer
 from deeptutor.services.practice.assembler import PracticeBlueprint, assemble_set
 from deeptutor.services.practice.curriculum import is_textbook_node_id
 from deeptutor.services.practice.exam_grading import (
@@ -27,9 +28,11 @@ from deeptutor.services.practice.exam_grading import (
 )
 from deeptutor.services.practice.exam_mistakes import add_exam_mistakes
 from deeptutor.services.practice.exams import PracticeExamStore
+from deeptutor.services.practice.exporting import ExportUnavailable, export_questions
 from deeptutor.services.practice.hints import HintsUnavailable, generate_question_hints
 from deeptutor.services.practice.importing import MAX_BYTES, preview
 from deeptutor.services.practice.papers import PaperConflict, PracticePaperStore
+from deeptutor.services.practice.parts import PartPrompt, PartResult, QuestionPart
 from deeptutor.services.practice.review_plan import ReviewPlan
 from deeptutor.services.practice.scheduler import Rating, day_bounds
 from deeptutor.services.practice.sets import PracticeSetConflict, PracticeSetStore
@@ -155,6 +158,14 @@ class PracticeRetention(BaseModel):
     retention_count: int = 0
 
 
+class PracticeCurriculumMasteryLink(BaseModel):
+    path_id: str
+    name: str
+    mastered: int = 0
+    total: int = 0
+    complete: bool = False
+
+
 class PracticeCurriculumSectionNode(PracticeRetention):
     id: str
     number: str
@@ -166,6 +177,7 @@ class PracticeCurriculumSectionNode(PracticeRetention):
     mistakes: int
     unresolved: int
     due: int
+    mastery_topic: PracticeCurriculumMasteryLink | None = None
 
 
 class PracticeCurriculumChapterNode(PracticeCurriculumSectionNode):
@@ -324,6 +336,7 @@ class AssemblyRequest(BaseModel):
 
 class WorksheetQuestion(BaseModel):
     id: int
+    parts: list[QuestionPart] = Field(default_factory=list)
     points: float
     question: str
     options: dict[str, str]
@@ -397,7 +410,7 @@ async def get_set(set_id: str):
         raise HTTPException(404, str(exc)) from exc
 
 
-@router.get("/sets/{set_id}/print", response_model=PracticeWorksheet)
+@router.get("/sets/{set_id}/print", response_model=PracticeWorksheet, response_model_exclude_unset=True)
 async def print_practice_set(set_id: str):
     try:
         return await asyncio.to_thread(_practice_sets().printable_set, set_id)
@@ -465,6 +478,57 @@ async def summary(timezone: str = "UTC"):
         raise HTTPException(422, str(exc)) from exc
 
 
+class PracticeMasteryKnowledgePointSummary(BaseModel):
+    id: str
+    name: str
+    curriculum_section_id: str = ""
+    status: str = ""
+
+
+class PracticeMasteryHandoffRequest(BaseModel):
+    node_id: str = Field(..., min_length=1, max_length=80)
+    entry_ids: list[Annotated[int, Field(gt=0, le=2**63 - 1)]] = Field(
+        default_factory=list, max_length=100
+    )
+    include_kb: bool = True
+
+
+class PracticeMasteryHandoffResponse(BaseModel):
+    path_id: str
+    name: str
+    created: bool
+    curriculum_subject_id: str
+    curriculum_node_id: str
+    curriculum_title: str
+    carried_mistake_ids: list[int] = Field(default_factory=list)
+    linked_entry_ids: list[int] = Field(default_factory=list)
+    knowledge_points: list[PracticeMasteryKnowledgePointSummary] = Field(default_factory=list)
+    complete: bool = False
+    opening_message: str = ""
+
+
+@router.post("/mastery-handoff", response_model=PracticeMasteryHandoffResponse)
+async def create_mastery_handoff(payload: PracticeMasteryHandoffRequest):
+    from deeptutor.modules.catalog import ModuleUnavailable
+    from deeptutor.services.practice.mastery_bridge import launch_mastery_for_curriculum_node
+
+    store = get_sqlite_session_store()
+    try:
+        return await asyncio.to_thread(
+            launch_mastery_for_curriculum_node,
+            payload.node_id.strip(),
+            entry_ids=payload.entry_ids,
+            include_kb=payload.include_kb,
+            db_path=store.db_path,
+        )
+    except ModuleUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @router.put("/plan", response_model=ReviewPlan)
 async def update_review_plan(payload: ReviewPlan):
     store = PracticeStore(get_sqlite_session_store().db_path)
@@ -484,7 +548,10 @@ async def _queue_filters(
     difficulty: str = Query(default="", max_length=50),
 ) -> dict:
     clean_section = textbook_section_id.strip()
-    if clean_section and not await asyncio.to_thread(is_textbook_node_id, clean_section):
+    store = get_sqlite_session_store()
+    if clean_section and not await asyncio.to_thread(
+        is_textbook_node_id, clean_section, db_path=store.db_path
+    ):
         raise HTTPException(422, "Unknown textbook subject, volume, chapter or section ID")
     return {
         "timezone": timezone,
@@ -546,6 +613,8 @@ class OpenPracticePaper(BaseModel):
 
 class PaperQuestion(BaseModel):
     entry_id: int
+    shared_stem: str | None = None
+    parts: list[PartPrompt] = Field(default_factory=list)
     points: float
     question: str
     question_type: str
@@ -581,6 +650,7 @@ class PaperAnswerRequest(BaseModel):
 
 class PaperAnswerResult(BaseModel):
     verdict: AnswerVerdict | None
+    part_results: list[PartResult] = Field(default_factory=list)
     matched_blanks: int
     total_blanks: int
     points: float
@@ -593,7 +663,7 @@ def _practice_papers() -> PracticePaperStore:
     return PracticePaperStore(get_sqlite_session_store().db_path)
 
 
-@router.post("/sets/{set_id}/papers", response_model=PracticePaper, status_code=201)
+@router.post("/sets/{set_id}/papers", response_model=PracticePaper, response_model_exclude_unset=True, status_code=201)
 async def open_paper(set_id: str, payload: OpenPracticePaper):
     try:
         return await asyncio.to_thread(
@@ -612,7 +682,7 @@ async def list_papers(
     return await asyncio.to_thread(_practice_papers().list_papers, limit, offset)
 
 
-@router.get("/papers/{paper_id}", response_model=PracticePaper)
+@router.get("/papers/{paper_id}", response_model=PracticePaper, response_model_exclude_unset=True)
 async def get_paper(paper_id: str):
     try:
         return await asyncio.to_thread(_practice_papers().get_paper, paper_id)
@@ -620,12 +690,14 @@ async def get_paper(paper_id: str):
         raise HTTPException(404, str(exc)) from exc
 
 
-@router.post("/papers/{paper_id}/questions/{entry_id}/check", response_model=PaperAnswerResult)
+@router.post("/papers/{paper_id}/questions/{entry_id}/check", response_model=PaperAnswerResult, response_model_exclude_unset=True)
 async def check_paper_answer(paper_id: str, entry_id: int, payload: PaperAnswerRequest):
     try:
         return await asyncio.to_thread(_practice_papers().check, paper_id, entry_id, payload.answer)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 class StartExam(OpenPracticePaper):
@@ -709,9 +781,12 @@ class ExamBatchGrade(BaseModel):
     language: str = Field(default="zh", max_length=32)
 
 
+GradePoints = Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]
+
+
 class ExamGrade(ExamBatchGrade):
-    # Require an explicit null to request model inference.
-    earned_points: float | None = Field(strict=True, ge=0, allow_inf_nan=False)
+    # Explicit null requests model inference. Arrays score only pending parts, in order.
+    earned_points: GradePoints | Annotated[list[GradePoints], Field(min_length=1, max_length=20)] | None
 
 
 class ExamMistakes(BaseModel):
@@ -743,7 +818,7 @@ def _exam_errors():
         raise HTTPException(422, str(exc)) from exc
 
 
-@router.post("/sets/{set_id}/exams", response_model=PracticeExam, status_code=201)
+@router.post("/sets/{set_id}/exams", response_model=PracticeExam, response_model_exclude_unset=True, status_code=201)
 async def start_exam(set_id: str, payload: StartExam):
     with _exam_errors():
         return await asyncio.to_thread(
@@ -762,7 +837,7 @@ async def list_exams(
     return await asyncio.to_thread(_practice_exams().history, limit, offset)
 
 
-@router.get("/exams/{exam_id}", response_model=PracticeExam)
+@router.get("/exams/{exam_id}", response_model=PracticeExam, response_model_exclude_unset=True)
 async def get_exam(exam_id: str):
     with _exam_errors():
         return await asyncio.to_thread(_practice_exams().get, exam_id)
@@ -773,7 +848,7 @@ class ExamSaved(BaseModel):
     submitted_at: None
 
 
-@router.post("/exams/{exam_id}/save", response_model=PracticeExam | ExamSaved)
+@router.post("/exams/{exam_id}/save", response_model=PracticeExam | ExamSaved, response_model_exclude_unset=True)
 async def save_exam(exam_id: str, payload: ExamChanges, compact: bool = False):
     with _exam_errors():
         result = await asyncio.to_thread(
@@ -789,7 +864,7 @@ async def save_exam(exam_id: str, payload: ExamChanges, compact: bool = False):
         return result
 
 
-@router.post("/exams/{exam_id}/submit", response_model=PracticeExam)
+@router.post("/exams/{exam_id}/submit", response_model=PracticeExam, response_model_exclude_unset=True)
 async def submit_exam(exam_id: str, payload: ExamChanges):
     with _exam_errors():
         return await asyncio.to_thread(
@@ -800,7 +875,7 @@ async def submit_exam(exam_id: str, payload: ExamChanges):
         )
 
 
-@router.post("/exams/{exam_id}/questions/{entry_id}/grade", response_model=PracticeExam)
+@router.post("/exams/{exam_id}/questions/{entry_id}/grade", response_model=PracticeExam, response_model_exclude_unset=True)
 async def grade_exam(exam_id: str, entry_id: int, payload: ExamGrade):
     with _exam_errors():
         return await grade_exam_question(
@@ -812,7 +887,7 @@ async def grade_exam(exam_id: str, entry_id: int, payload: ExamGrade):
         )
 
 
-@router.post("/exams/{exam_id}/grade", response_model=PracticeExam)
+@router.post("/exams/{exam_id}/grade", response_model=PracticeExam, response_model_exclude_unset=True)
 async def grade_pending_questions(exam_id: str, payload: ExamBatchGrade):
     with _exam_errors():
         return await grade_pending_exam(_practice_exams(), exam_id, language=payload.language)
@@ -852,10 +927,14 @@ async def practice_question(entry_id: int):
 @router.post("/questions/{entry_id}/check")
 async def check(entry_id: int, payload: AnswerRequest):
     entry = await _entry(entry_id)
+    try:
+        evaluation = evaluate_answer(entry, payload.answer)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     if not payload.include_verdict:
-        return {"correct": check_answer(entry, payload.answer)}
-    evaluation = evaluate_answer(entry, payload.answer)
+        return {"correct": evaluation.correct_bool}
     return {
+        **({"part_results": evaluation.part_results} if evaluation.part_results else {}),
         "correct": evaluation.correct_bool,
         "verdict": evaluation.verdict,
         "matched_blanks": evaluation.matched_blanks,
@@ -926,8 +1005,73 @@ async def review(entry_id: int, payload: ReviewRequest):
         raise HTTPException(422, str(exc)) from exc
 
 
+class ExportItem(BaseModel):
+    entry_id: int = Field(gt=0, le=2**63 - 1)
+    points: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+
+
+class QuestionExport(BaseModel):
+    items: list[ExportItem] = Field(min_length=1, max_length=200)
+    format: Literal["anki", "word", "latex"]
+    name: str = Field(default="", max_length=200)
+    language: Literal["zh", "en"] = "en"
+
+
+@router.post("/export", response_class=Response)
+async def download_questions(payload: QuestionExport):
+    try:
+        content = await asyncio.to_thread(
+            export_questions,
+            get_sqlite_session_store().db_path,
+            [(item.entry_id, item.points) for item in payload.items],
+            payload.format,
+            payload.name.strip(),
+            payload.language,
+        )
+    except ExportUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    anki = payload.format == "anki"
+    filename = "deeptutor.apkg" if anki else f"deeptutor-{payload.format}.zip"
+    return Response(
+        content, media_type="application/octet-stream" if anki else "application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )
+
+
 @router.get("/import/template")
-async def import_template(format: Literal["csv", "xlsx"] = "csv"):
+async def import_template(format: Literal["csv", "xlsx", "json"] = "csv"):
+    if format == "json":
+        example = {
+            "question": "Let $f(x) = x^2$.",
+            "parts": [
+                {
+                    "question": "Find $f(2)$.",
+                    "question_type": "single_choice",
+                    "options": {"A": "4", "B": "8"},
+                    "correct_answer": "A",
+                    "points": 2,
+                    "explanation": "$2^2 = 4$.",
+                    "knowledge_points": ["Function evaluation"],
+                },
+                {
+                    "question": "Find $f(-3)$.",
+                    "question_type": "fill_blank",
+                    "correct_answer": "9",
+                    "points": 3,
+                    "explanation": "$(-3)^2 = 9$.",
+                    "knowledge_points": ["Negative numbers"],
+                },
+            ],
+        }
+        return Response(
+            json.dumps([example], indent=2),
+            media_type="application/json",
+            headers={"Content-Disposition": 'attachment; filename="practice-template.json"'},
+        )
     rows = [
         [
             "question",
@@ -997,12 +1141,12 @@ async def import_preview(
 ):
     try:
         data = await file.read(MAX_BYTES + 1)
-        parsed = await asyncio.to_thread(preview, data, file.filename or "")
+        practice = PracticeStore(get_sqlite_session_store().db_path)
+        parsed = await asyncio.to_thread(preview, data, file.filename or "", db_path=practice.db_path)
     except (ValueError, UnicodeError, OSError, zipfile.BadZipFile, KeyError, ParseError) as exc:
         raise HTTPException(422, str(exc)) from exc
     finally:
         await file.close()
-    practice = PracticeStore(get_sqlite_session_store().db_path)
     matches = await asyncio.to_thread(
         practice.preview_import_matches, parsed["questions"], target
     )

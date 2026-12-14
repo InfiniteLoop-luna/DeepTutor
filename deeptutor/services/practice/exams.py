@@ -11,6 +11,7 @@ from deeptutor.core.assessment import normalize_error_causes
 
 from .answers import AnswerEvaluation, evaluate_answer
 from .papers import PaperConflict, PracticePaperStore
+from .parts import decode_answers
 
 _MAX_EXAM_IMAGE_BYTES = 32 * 1024 * 1024
 
@@ -140,12 +141,14 @@ class PracticeExamStore(PracticePaperStore):
 
     @staticmethod
     def _patch(drafts: dict, answers: list[dict], items: list[dict]) -> None:
-        valid = {item["entry_id"] for item in items}
+        valid = {item["entry_id"]: item for item in items}
         for patch in answers:
             entry_id = patch["entry_id"]
             if entry_id not in valid:
                 raise ValueError("Invalid or duplicate exam question")
-            valid.remove(entry_id)
+            item = valid.pop(entry_id)
+            if item.get("parts") and "answer" in patch:
+                decode_answers(patch["answer"], len(item["parts"]))
             draft = drafts.setdefault(
                 str(entry_id), {"answer": "", "flagged": False, "answer_images": []}
             )
@@ -171,7 +174,7 @@ class PracticeExamStore(PracticePaperStore):
         report = {}
         questions = conn.execute(
             """
-            SELECT entry_id, points, question_type, options_json, correct_answer, explanation
+            SELECT entry_id, points, question_type, options_json, correct_answer, explanation, parts_json
             FROM practice_paper_questions WHERE paper_id = ?
             """,
             (exam["id"],),
@@ -182,7 +185,7 @@ class PracticeExamStore(PracticePaperStore):
             answer = draft.get("answer", "")
             if draft.get("answer_images"):
                 evaluation = AnswerEvaluation(None)
-            elif not answer.strip():
+            elif not answer.strip() and question["question_type"] != "multipart":
                 evaluation = AnswerEvaluation("incorrect")
             else:
                 evaluation = evaluate_answer(dict(question), answer)

@@ -2,3 +2,6 @@
 -r ../core.txt
 -r parsing.txt
 rapidocr-onnxruntime>=1.2.3,<2
+genanki>=0.13.1,<0.14
+latex2mathml>=3.77,<4
+mathml2omml==0.0.2

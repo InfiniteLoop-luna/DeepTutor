@@ -98,6 +98,7 @@ class AssessmentRecord(BaseModel):
     material_title: str = ""
     section_id: str = ""
     section_title: str = ""
+    textbook_section_id: str = ""
     mastery_path_id: str = ""
     knowledge_point_id: str = ""
     attempt_count: int = 1
@@ -151,6 +152,7 @@ class AssessmentRecord(BaseModel):
         "material_title",
         "section_id",
         "section_title",
+        "textbook_section_id",
         "mastery_path_id",
         "knowledge_point_id",
         "attempt_id",
@@ -421,6 +423,8 @@ def to_notebook_item(record: AssessmentRecord, diagnostics: list[str]) -> dict[s
         "response_time": record.response_time,
         "quality": record.quality,
     }
+    if record.textbook_section_id:
+        item["textbook_section_id"] = record.textbook_section_id
     return item
 
 

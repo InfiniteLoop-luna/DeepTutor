@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { BookOpen, ChevronDown, ChevronRight } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronRight, Settings2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { TextbookCatalog, TextbookSubject } from "@/lib/notebook-api";
 
@@ -35,6 +35,26 @@ export function findTextbookSection(catalog: TextbookCatalog | null, id: string)
   return null;
 }
 
+export function findTextbookNode(catalog: TextbookCatalog | null, id: string) {
+  if (!catalog || !id || id === "unassigned") return null;
+  for (const subject of textbookSubjects(catalog)) {
+    if (subject.id === id) return { subject, label: subject.title };
+    for (const volume of subject.volumes) {
+      if (volume.id === id) return { subject, label: volume.title };
+      for (const chapter of volume.chapters) {
+        if (chapter.id === id) {
+          return { subject, label: `${volume.title} · ${chapter.number} ${chapter.title}` };
+        }
+        const section = chapter.sections.find(item => item.id === id);
+        if (section) {
+          return { subject, label: `${volume.title} · ${section.number} ${section.title}` };
+        }
+      }
+    }
+  }
+  return null;
+}
+
 function textbookNodes(
   catalog: TextbookCatalog,
   subjectLabel: (subject: string) => string,
@@ -42,7 +62,9 @@ function textbookNodes(
 ): TextbookNode[] {
   return textbookSubjects(catalog).map(subject => ({
     id: subject.id,
-    label: subjectLabel(subject.title),
+    label: subject.custom
+      ? `${subjectLabel(subject.title)} (${subjectLabel("Custom")})`
+      : subjectLabel(subject.title),
     selectable: selectBranches,
     children: subject.volumes.map(volume => ({
       id: volume.id,
@@ -192,10 +214,12 @@ export default function BankCurriculum({
   catalog,
   value,
   onChange,
+  onManage,
 }: {
   catalog: TextbookCatalog;
   value: string;
   onChange: (id: string) => void;
+  onManage?: () => void;
 }) {
   const { t } = useTranslation();
   const nodes: TextbookNode[] = [
@@ -208,9 +232,22 @@ export default function BankCurriculum({
       aria-label={t("Textbook contents")}
       className="min-w-0 self-start rounded-xl border border-border bg-card"
     >
-      <div className="flex items-center gap-2 border-b border-border px-3.5 py-3">
-        <BookOpen size={16} className="text-primary" aria-hidden="true" />
-        <h2 className="text-sm font-semibold">{t("Textbook contents")}</h2>
+      <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-3">
+        <div className="flex items-center gap-2">
+          <BookOpen size={16} className="text-primary" aria-hidden="true" />
+          <h2 className="text-sm font-semibold">{t("Textbook contents")}</h2>
+        </div>
+        {onManage && (
+          <button
+            type="button"
+            onClick={onManage}
+            aria-label={t("Manage curriculum")}
+            className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <Settings2 size={12} />
+            {t("Manage curriculum")}
+          </button>
+        )}
       </div>
       <ul className="max-h-[42vh] space-y-0.5 overflow-y-auto p-2 lg:max-h-[65vh]">
         {nodes.map(node => (

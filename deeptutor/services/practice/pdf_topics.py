@@ -212,18 +212,21 @@ def prefill_pdf_topics(questions: list[dict], subject: str, *, use_model: bool =
     ]
     science_topics = []
     sections_by_subject = {row.id: tuple(iter_textbook_sections(row.volumes)) for row in subjects}
-    for subject_id, sections in sections_by_subject.items():
-        if subject_id == "math":
+    for row in subjects:
+        if row.id == "math":
             continue
-        # Chapter headings can repeat their first section heading. Match the section.
-        for section in sections:
-            if "." not in section.id:
-                continue
-            title = _topic_text(section.title)
-            aliases = (_topic_text(alias) for alias in _SCIENCE_ALIASES.get(section.id, ()))
-            science_topics.extend((alias, section.id) for alias in aliases)
-            if len(title) >= 4:
-                science_topics.append((title, section.id))
+        # Chapter headings can repeat their first section heading. Prefer sections when present.
+        for volume in row.volumes:
+            for chapter in volume.chapters:
+                targets = chapter.sections if chapter.sections else (chapter,)
+                for section in targets:
+                    title = _topic_text(section.title)
+                    aliases = (
+                        _topic_text(alias) for alias in _SCIENCE_ALIASES.get(section.id, ())
+                    )
+                    science_topics.extend((alias, section.id) for alias in aliases)
+                    if len(title) >= 4:
+                        science_topics.append((title, section.id))
 
     for question in questions:
         if question["textbook_section_id"]:

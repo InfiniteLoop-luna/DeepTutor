@@ -1,7 +1,7 @@
 import { scopedUrl } from '@/lib/workspace-scope'
 import { apiFetch, apiUrl } from '@/lib/api'
 import { browserTimeZone } from '@/lib/datetime'
-import type { ErrorCause, NotebookEntry } from '@/lib/notebook-api'
+import type { ErrorCause, NotebookEntry, QuestionPartPrompt } from '@/lib/notebook-api'
 
 const ROOT = '/api/question-notebook/practice'
 export type PracticeRating = 'again' | 'hard' | 'good' | 'easy'
@@ -68,6 +68,13 @@ export interface PracticeRetention {
   average_retention?: number | null
   retention_count?: number
 }
+export interface PracticeCurriculumMasteryLink {
+  path_id: string
+  name: string
+  mastered: number
+  total: number
+  complete: boolean
+}
 export interface PracticeCurriculumSectionNode extends PracticeRetention {
   id: string
   number: string
@@ -79,6 +86,7 @@ export interface PracticeCurriculumSectionNode extends PracticeRetention {
   mistakes: number
   unresolved: number
   due: number
+  mastery_topic?: PracticeCurriculumMasteryLink | null
 }
 export interface PracticeCurriculumChapterNode extends PracticeCurriculumSectionNode {
   volume_title?: string
@@ -146,6 +154,30 @@ export interface PracticeAnalytics extends PracticeRetention {
   error_cause_trend?: PracticeErrorCauseTrend | null
   stubborn_questions?: PracticeStubbornQuestion[]
 }
+export interface PracticeMasteryHandoffKnowledgePoint {
+  id: string
+  name: string
+  curriculum_section_id: string
+  status: string
+}
+export interface PracticeMasteryHandoffResponse {
+  path_id: string
+  name: string
+  created: boolean
+  curriculum_subject_id: string
+  curriculum_node_id: string
+  curriculum_title: string
+  carried_mistake_ids: number[]
+  linked_entry_ids: number[]
+  knowledge_points: PracticeMasteryHandoffKnowledgePoint[]
+  complete: boolean
+  opening_message: string
+}
+export const launchPracticeMasteryHandoff = (payload: {
+  node_id: string
+  entry_ids?: number[]
+  include_kb?: boolean
+}) => request<PracticeMasteryHandoffResponse>('/mastery-handoff', json(payload))
 export const getPracticeAnalytics = (days = 30) =>
   request<PracticeAnalytics>(`/analytics?${params()}&days=${days}`)
 export type ImportDedupAction =
@@ -287,7 +319,7 @@ export interface PracticeSetUpdate {
   blueprint: Record<string, unknown>
   items: PracticeSetItem[]
 }
-export type AssemblyType = 'single_choice' | 'multi_choice' | 'fill_blank' | 'short_answer' | 'true_false'
+export type AssemblyType = 'single_choice' | 'multi_choice' | 'fill_blank' | 'short_answer' | 'true_false' | 'multipart'
 export interface PracticeBlueprint {
   name: string
   preset: 'weekly' | 'weakness' | 'chapter' | 'custom'
@@ -345,6 +377,8 @@ export const renamePracticeSet = (id: string, name: string) =>
 export const deletePracticeSet = (id: string) =>
   request<{ deleted: boolean }>(`/sets/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export interface PracticePaperQuestion extends PracticeSetItem {
+  shared_stem?: string
+  parts?: QuestionPartPrompt[]
   question: string
   question_type: string
   options: Record<string, string>
@@ -362,7 +396,15 @@ export interface PracticePaperPage {
   total: number
   items: { id: string; set_id: string; name: string; created_at: number; question_count: number }[]
 }
+export interface PartResult {
+  verdict: PracticeVerdict | null
+  points: number
+  earned_points: number | null
+  correct_answer: string
+  explanation: string
+}
 export interface PracticePaperResult {
+  part_results?: PartResult[]
   verdict: PracticeVerdict | null
   correct_answer: string
   explanation: string
@@ -384,6 +426,7 @@ export const checkPracticePaperAnswer = (id: string, entryId: number, answer: st
     `/papers/${encodeURIComponent(id)}/questions/${entryId}/check`, json({ answer }), workspaceId
   )
 export interface PracticeAnswerEvaluation {
+  part_results?: PartResult[]
   correct: boolean | null
   verdict?: PracticeVerdict | null
   matched_blanks?: number
@@ -449,7 +492,7 @@ export const submitPracticeExam = (
   id: string, version: number, answers: PracticeExamPatch[], workspaceId: string
 ) => request<PracticeExam>(`/exams/${encodeURIComponent(id)}/submit`, json({ version, answers }), workspaceId)
 export const gradeExamQuestion = (
-  id: string, entryId: number, earnedPoints: number | null, language: string, workspaceId: string
+  id: string, entryId: number, earnedPoints: number | number[] | null, language: string, workspaceId: string
 ) => request<PracticeExam>(
   `/exams/${encodeURIComponent(id)}/questions/${entryId}/grade`,
   json({ earned_points: earnedPoints, language }), workspaceId
@@ -528,13 +571,38 @@ export const commitPracticeImport = (
         : { token }
     )
   )
-export async function downloadPracticeTemplate(format: 'csv' | 'xlsx') {
+export async function downloadPracticeTemplate(format: 'csv' | 'xlsx' | 'json') {
   const response = await apiFetch(apiUrl(`${ROOT}/import/template?format=${format}`))
   if (!response.ok) throw new Error(`Request failed: ${response.status}`)
-  const url = URL.createObjectURL(await response.blob())
+  downloadFile(await response.blob(), `practice-template.${format}`)
+}
+
+export type QuestionExportFormat = 'word' | 'latex' | 'anki'
+export async function downloadQuestions(
+  format: QuestionExportFormat,
+  entries: readonly { id: number; points?: number }[],
+  name: string,
+  language: 'zh' | 'en',
+) {
+  const response = await apiFetch(apiUrl(`${ROOT}/export`), json({
+    format, name, language,
+    items: entries.map(({ id, points }) => ({ entry_id: id, points })),
+  }))
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}))
+    throw new PracticeRequestError(
+      typeof body.detail === 'string' ? body.detail : `Request failed: ${response.status}`,
+      response.status
+    )
+  }
+  downloadFile(await response.blob(), format === 'anki' ? 'deeptutor.apkg' : `deeptutor-${format}.zip`)
+}
+
+function downloadFile(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `practice-template.${format}`
+  anchor.download = filename
   anchor.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

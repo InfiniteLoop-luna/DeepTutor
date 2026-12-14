@@ -370,3 +370,37 @@ it('allows self-grading after an AI failure and selectively imports missed quest
   expect(await screen.findByRole('status')).toHaveTextContent('Added 1')
   expect(button(/Add selected to mistakes/)).toBeDisabled()
 })
+
+it('only asks for scores on pending parts and keeps the objective mark intact', async () => {
+  exam = report(draft)
+  const question = exam.items[1]
+  question.question_type = 'multipart'
+  question.shared_stem = 'Mixed question'
+  question.parts = [
+    { question: 'Find x', question_type: 'fill_blank', points: 1, options: {}, knowledge_points: [], textbook_section_id: '' },
+    { question: 'Prove it', question_type: 'short_answer', points: 3, options: {}, knowledge_points: [], textbook_section_id: '' },
+  ]
+  question.answer = '["4","Sketch"]'
+  question.result!.part_results = [
+    { points: 1, earned_points: 1, verdict: 'correct', correct_answer: '4', explanation: '' },
+    { points: 3, earned_points: null, verdict: null, correct_answer: 'Proof', explanation: '' },
+  ]
+  open()
+  const score = await screen.findByRole('spinbutton', { name: /Part 2/ })
+  expect(screen.queryByRole('spinbutton', { name: /Part 1/ })).toBeNull()
+  expect(within(screen.getByRole('group', { name: /Part 1/ })).getByText('1 / 1')).toBeVisible()
+  expect(screen.getByDisplayValue('Sketch')).toBeDisabled()
+  fireEvent.change(score, { target: { value: '4' } })
+  expect(button('Save')).toBeDisabled()
+  fireEvent.change(score, { target: { value: '2' } })
+  vi.mocked(globalThis.fetch).mockImplementationOnce(async (_url, request) => {
+    expect(JSON.parse(String(request?.body)).earned_points).toEqual([2])
+    question.result!.part_results![1].earned_points = 2
+    question.result!.earned_points = 3
+    question.result!.verdict = 'partial'
+    return Response.json(exam)
+  })
+  fireEvent.click(button('Save'))
+  expect(await screen.findByText('2 / 3')).toBeVisible()
+  expect(screen.getByText('Score · 6 / 10')).toBeVisible()
+})

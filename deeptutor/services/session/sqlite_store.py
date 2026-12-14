@@ -4427,7 +4427,10 @@ class SQLiteSessionStore:
 
     @staticmethod
     def _serialize_notebook_entry(row: sqlite3.Row) -> dict[str, Any]:
+        from deeptutor.services.practice.parts import shared_stem
+
         keys = set(row.keys())
+        parts = _json_loads(row["parts_json"], []) if "parts_json" in keys else []
         images: list[dict[str, Any]] = []
         if "user_answer_images_json" in keys:
             raw_images = _json_loads(row["user_answer_images_json"], [])
@@ -4455,6 +4458,8 @@ class SQLiteSessionStore:
             "question": row["question"],
             "question_type": row["question_type"] or "",
             "options": _json_loads(row["options_json"], {}),
+            "parts": parts,
+            "shared_stem": shared_stem(row["question"], parts) if parts else "",
             "correct_answer": row["correct_answer"] or "",
             "explanation": row["explanation"] or "",
             "difficulty": row["difficulty"] or "",
@@ -4510,7 +4515,10 @@ class SQLiteSessionStore:
 
     @staticmethod
     def _question_bank_filters(
-        query: QuestionBankQuery, *, include_literal_search: bool = True
+        query: QuestionBankQuery,
+        *,
+        include_literal_search: bool = True,
+        db_path: Path | None = None,
     ) -> tuple[str, str, list[Any]]:
         """Build the ``(join, where, params)`` triple shared by list + count.
 
@@ -4582,7 +4590,7 @@ class SQLiteSessionStore:
             params.append(query.section_id)
         if query.textbook_section_id:
             section_id = query.textbook_section_id
-            prefixes = textbook_descendant_prefixes(section_id)
+            prefixes = textbook_descendant_prefixes(section_id, db_path=db_path)
             matches = ["n.textbook_section_id = ?"] + [
                 "n.textbook_section_id LIKE ? ESCAPE '\\'" for _ in prefixes
             ]
@@ -4776,7 +4784,7 @@ class SQLiteSessionStore:
         query = query.normalized()
         use_hybrid = bool(query.search) or query.similar_to is not None
         join_sql, where_sql, params = self._question_bank_filters(
-            query, include_literal_search=not use_hybrid
+            query, include_literal_search=not use_hybrid, db_path=self.db_path
         )
         order = "ASC" if query.sort == "oldest" else "DESC"
         family_order = "(n.id = ?) DESC, " if query.family_root_id is not None else ""
@@ -4785,7 +4793,7 @@ class SQLiteSessionStore:
             SELECT
                 n.id, n.session_id, COALESCE(s.title, '') AS session_title,
                 n.origin_type, n.origin_ref, n.turn_id, n.question_id,
-                n.question, n.question_type, n.options_json,
+                n.question, n.question_type, n.options_json, n.parts_json,
                 n.correct_answer, n.explanation, n.difficulty,
                 n.user_answer, n.user_answer_images_json, n.source, n.material_id,
                 n.material_title, n.section_id, n.section_title, n.score_trend,
@@ -5223,6 +5231,7 @@ class SQLiteSessionStore:
             # keeps the same row, so the answer and review schedule survive.
             # Practice storage owns the content hash and open-review version.
             "question",
+            "parts",
             "question_type",
             "options",
             "correct_answer",
@@ -5238,12 +5247,15 @@ class SQLiteSessionStore:
         if "options" in fields:
             raw_opts = fields.pop("options")
             fields["options_json"] = _json_dumps(raw_opts if isinstance(raw_opts, dict) else {})
+        if "parts" in fields:
+            fields["parts_json"] = _json_dumps(fields.pop("parts"))
         if "error_causes" in fields:
             fields["error_causes_json"] = _json_dumps(normalize_error_causes(fields.pop("error_causes")))
         # Pure content/metadata edits correct transcription or lineage, not the
         # review history. Leaving ``updated_at`` alone keeps a mastered entry's
         # three-day due anchor where the learner earned it.
         anchor_safe_fields = {
+            "parts_json",
             "textbook_section_id",
             "question",
             "question_type",

@@ -107,7 +107,7 @@ export function PracticeImport({
             <option value="mistakes">{t("Mistakes")}</option>
           </select>
         </label>
-        {(["xlsx", "csv"] as const).map(format => (
+        {(["xlsx", "csv", "json"] as const).map(format => (
           <button
             key={format}
             type="button"
@@ -117,7 +117,7 @@ export function PracticeImport({
             className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs hover:bg-muted"
           >
             <Download size={14} />
-            {t("Download {{format}} template", { format: format.toUpperCase() })}
+            {t("Download {{format}} template", { format: format === "json" ? "JSON · " + t("Multipart question") : format.toUpperCase() })}
           </button>
         ))}
       </div>

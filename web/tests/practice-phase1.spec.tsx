@@ -5,6 +5,7 @@ import { PracticeSession } from "@/components/learning/practice/PracticeSession"
 import { initI18n } from "@/i18n/init";
 import type { NotebookEntry } from "@/lib/notebook-api";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 initI18n("en");
 
 function makeEntry(id: number, overrides: Partial<NotebookEntry> = {}): NotebookEntry {

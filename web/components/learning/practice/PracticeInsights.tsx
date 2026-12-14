@@ -11,16 +11,21 @@ import {
   ChartNoAxesCombined,
   ChevronRight,
   Flame,
+  GraduationCap,
   Layers,
+  Loader2,
   Play,
   RefreshCw,
   Sparkles,
 } from "lucide-react";
-import { practiceRoute } from "@/lib/learning-routes";
+import { masterySessionsRoute, practiceRoute } from "@/lib/learning-routes";
 import { ERROR_CAUSE_LABELS, type ErrorCause } from "@/lib/notebook-api";
+import { notify } from "@/lib/notifications";
+import { setPendingPrompt } from "@/lib/pending-prompt";
 import Tooltip from "@/shared/ui/Tooltip";
 import {
   getPracticeAnalytics,
+  launchPracticeMasteryHandoff,
   type PracticeAnalytics,
   type PracticeCurriculumChapterNode,
   type PracticeCurriculumSubjectNode,
@@ -400,6 +405,25 @@ function CurriculumMasteryCard({
   unassigned: number;
 }) {
   const { t } = useTranslation();
+  const router = useRouter();
+  const [launchingNodeId, setLaunchingNodeId] = useState<string | null>(null);
+
+  const handleStudyNode = async (nodeId: string) => {
+    if (launchingNodeId) return;
+    setLaunchingNodeId(nodeId);
+    try {
+      const handoff = await launchPracticeMasteryHandoff({ node_id: nodeId });
+      if (handoff.opening_message) {
+        setPendingPrompt(handoff.opening_message, "mastery_path");
+      }
+      router.push(masterySessionsRoute(handoff.path_id));
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err), { tone: "error" });
+    } finally {
+      setLaunchingNodeId(null);
+    }
+  };
+
   return (
     <section
       aria-label={t("Curriculum mastery heatmap")}
@@ -439,7 +463,12 @@ function CurriculumMasteryCard({
                 </div>
                 <div className="space-y-1.5">
                   {subject.chapters.map(chapter => (
-                    <ChapterHeatmapRow key={chapter.id} chapter={chapter} />
+                    <ChapterHeatmapRow
+                      key={chapter.id}
+                      chapter={chapter}
+                      launchingNodeId={launchingNodeId}
+                      onStudyNode={handleStudyNode}
+                    />
                   ))}
                 </div>
               </div>
@@ -479,10 +508,23 @@ function CurriculumMasteryCard({
   );
 }
 
-function ChapterHeatmapRow({ chapter }: { chapter: PracticeCurriculumChapterNode }) {
+function ChapterHeatmapRow({
+  chapter,
+  launchingNodeId,
+  onStudyNode,
+}: {
+  chapter: PracticeCurriculumChapterNode;
+  launchingNodeId: string | null;
+  onStudyNode: (nodeId: string) => Promise<void>;
+}) {
   const { t } = useTranslation();
   const tone = masteryTone(chapter.first_attempt_accuracy, chapter.unresolved);
   const label = [chapter.number, chapter.title].filter(Boolean).join(" ");
+  const isWeak =
+    chapter.unresolved > 0 ||
+    chapter.mistakes > 0 ||
+    (chapter.first_attempt_accuracy !== null && chapter.first_attempt_accuracy < 0.85);
+  const chapterTopic = chapter.mastery_topic;
   return (
     <details className="group rounded-xl border border-border bg-background/50">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs">
@@ -493,7 +535,7 @@ function ChapterHeatmapRow({ chapter }: { chapter: PracticeCurriculumChapterNode
           />
           <span className="truncate">{label}</span>
         </span>
-        <span className="flex max-w-[62%] shrink-0 flex-wrap items-center justify-end gap-2 tabular-nums">
+        <span className="flex max-w-[68%] shrink-0 flex-wrap items-center justify-end gap-1.5 tabular-nums">
           {chapter.average_retention != null && (
             <span className="text-muted-foreground">
               {t("Retention {{percent}}", { percent: percent(chapter.average_retention) })}
@@ -504,6 +546,36 @@ function ChapterHeatmapRow({ chapter }: { chapter: PracticeCurriculumChapterNode
               {t("{{count}} unresolved", { count: chapter.unresolved })}
             </span>
           )}
+          {chapterTopic?.complete ? (
+            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300">
+              {t("Topic mastered")}
+            </span>
+          ) : (chapterTopic || isWeak) ? (
+            <button
+              type="button"
+              disabled={launchingNodeId !== null}
+              onClick={event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void onStudyNode(chapter.id);
+              }}
+              className="inline-flex items-center gap-1 rounded border border-primary/30 bg-primary/5 px-1.5 py-0.5 text-[10.5px] font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
+            >
+              {launchingNodeId === chapter.id ? (
+                <Loader2 size={10} className="animate-spin" />
+              ) : (
+                <GraduationCap size={11} />
+              )}
+              {chapterTopic
+                ? t("Continue Mastery Path ({{mastered}}/{{total}})", {
+                    mastered: chapterTopic.mastered,
+                    total: chapterTopic.total,
+                  })
+                : chapter.unresolved > 0
+                  ? t("Study mistakes in Mastery Path")
+                  : t("Study in Mastery Path")}
+            </button>
+          ) : null}
           <span className={`rounded-md border px-1.5 py-0.5 text-[11px] font-semibold ${tone.tile}`}>
             {percent(chapter.first_attempt_accuracy)}
           </span>
@@ -513,6 +585,11 @@ function ChapterHeatmapRow({ chapter }: { chapter: PracticeCurriculumChapterNode
         <div className="grid gap-1.5 border-t border-border/60 p-2.5 sm:grid-cols-2">
           {chapter.sections.map(sec => {
             const secTone = masteryTone(sec.first_attempt_accuracy, sec.unresolved);
+            const secWeak =
+              sec.unresolved > 0 ||
+              sec.mistakes > 0 ||
+              (sec.first_attempt_accuracy !== null && sec.first_attempt_accuracy < 0.85);
+            const secTopic = sec.mastery_topic;
             return (
               <div
                 key={sec.id}
@@ -526,15 +603,41 @@ function ChapterHeatmapRow({ chapter }: { chapter: PracticeCurriculumChapterNode
                     {percent(sec.first_attempt_accuracy)}
                   </span>
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[10.5px] opacity-85">
-                  <span>{t("{{count}} questions", { count: sec.total })}</span>
-                  {sec.average_retention != null && (
-                    <span>· {t("Retention {{percent}}", { percent: percent(sec.average_retention) })}</span>
-                  )}
-                  {sec.unresolved > 0 && (
-                    <span>· {t("{{count}} unresolved", { count: sec.unresolved })}</span>
-                  )}
-                  {sec.due > 0 && <span>· {t("{{count}} due", { count: sec.due })}</span>}
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] opacity-90">
+                  <div className="flex flex-wrap items-center gap-x-2">
+                    <span>{t("{{count}} questions", { count: sec.total })}</span>
+                    {sec.average_retention != null && (
+                      <span>· {t("Retention {{percent}}", { percent: percent(sec.average_retention) })}</span>
+                    )}
+                    {sec.unresolved > 0 && (
+                      <span>· {t("{{count}} unresolved", { count: sec.unresolved })}</span>
+                    )}
+                    {sec.due > 0 && <span>· {t("{{count}} due", { count: sec.due })}</span>}
+                  </div>
+                  {secTopic?.complete ? (
+                    <span className="font-medium text-emerald-700 dark:text-emerald-300">
+                      {t("Topic mastered")}
+                    </span>
+                  ) : (secTopic || secWeak) ? (
+                    <button
+                      type="button"
+                      disabled={launchingNodeId !== null}
+                      onClick={() => void onStudyNode(sec.id)}
+                      className="inline-flex items-center gap-1 rounded border border-current/25 px-1.5 py-0.5 text-[10px] font-medium hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/10"
+                    >
+                      {launchingNodeId === sec.id ? (
+                        <Loader2 size={9} className="animate-spin" />
+                      ) : (
+                        <GraduationCap size={10} />
+                      )}
+                      {secTopic
+                        ? t("Continue Mastery Path ({{mastered}}/{{total}})", {
+                            mastered: secTopic.mastered,
+                            total: secTopic.total,
+                          })
+                        : t("Study in Mastery Path")}
+                    </button>
+                  ) : null}
                 </div>
               </div>
             );

@@ -31,6 +31,7 @@ const TYPES: Record<string, string> = {
   fill_blank: "Fill in the Blank",
   short_answer: "Short Answer",
   true_false: "True or False",
+  multipart: "Multipart question",
 };
 const DIFFICULTIES: Record<string, string> = { easy: "Easy", medium: "Medium", hard: "Hard" };
 const DEFAULT_COUNTS = { single_choice: 8, multi_choice: 3, fill_blank: 3, short_answer: 3 };

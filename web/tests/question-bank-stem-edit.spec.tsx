@@ -4,6 +4,7 @@ import QuestionBankSection from "@/components/space/question-bank/QuestionBankSe
 import { initI18n } from "@/i18n/init";
 import type { NotebookEntry } from "@/lib/notebook-api";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 initI18n("en");
 
 const PREFIX = "/api/question-notebook";
@@ -219,4 +220,26 @@ it("refuses to save choice questions with fewer than two options", async () => {
   );
   expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeDisabled();
   expect(state.patches).toHaveLength(0);
+});
+
+it("edits one part while retaining the shared stem and the other part", async () => {
+  const parts: NonNullable<NotebookEntry["parts"]> = [
+    { question: "First prompt", question_type: "fill_blank", points: 2, correct_answer: "4",
+      options: {}, explanation: "", knowledge_points: ["Sum"], textbook_section_id: "" },
+    { question: "Second prompt", question_type: "single_choice", points: 3, correct_answer: "A",
+      options: { A: "Yes", B: "No" }, explanation: "Reason", knowledge_points: [], textbook_section_id: "" },
+  ];
+  const state = mockBank([entry(91, "Combined question", {
+    question_type: "multipart", shared_stem: "Just the stem", user_answer: '["4","B"]', parts,
+  })]);
+  render(<QuestionBankSection embedded />);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit question stem" }));
+  const editor = within(await screen.findByRole("dialog", { name: "Edit question stem" }));
+  expect(editor.getByDisplayValue("Just the stem")).toBeVisible();
+  const second = within(editor.getByRole("group", { name: "Part 2" }));
+  fireEvent.change(second.getByRole("textbox", { name: "Reference Answer" }), { target: { value: "B" } });
+  fireEvent.change(second.getByRole("spinbutton", { name: "Points" }), { target: { value: "6" } });
+  fireEvent.click(editor.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(state.patches).toHaveLength(1));
+  expect(state.patches[0].body).toEqual({ parts: [parts[0], { ...parts[1], correct_answer: "B", points: 6 }] });
 });

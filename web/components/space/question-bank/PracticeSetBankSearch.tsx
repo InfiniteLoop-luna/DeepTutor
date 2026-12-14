@@ -12,7 +12,7 @@ export default function PracticeSetBankSearch({
   onAdd,
 }: {
   selectedIds: Set<number>;
-  onAdd: (id: number, question: string) => void;
+  onAdd: (id: number, question: string, points: number) => void;
 }) {
   const { t } = useTranslation();
   const [search, setSearch] = useState("");
@@ -92,7 +92,8 @@ export default function PracticeSetBankSearch({
                   type="button"
                   className="flex w-full items-center gap-2 rounded px-1 py-2 text-left text-sm hover:bg-muted disabled:opacity-50"
                   disabled={selected || selectedIds.size >= 200}
-                  onClick={() => onAdd(entry.id, entry.question)}
+                  onClick={() => onAdd(entry.id, entry.question,
+                    entry.parts?.reduce((sum, part) => sum + part.points, 0) || 1)}
                 >
                   {selected ? <Check size={14} /> : <Plus size={14} />}
                   <span className="line-clamp-2 flex-1">{entry.question}</span>

@@ -17,6 +17,7 @@ from deeptutor.services.llm.multimodal import prepare_multimodal_messages
 
 from .exams import PracticeExamStore
 from .papers import PaperConflict
+from .parts import decode_answers
 
 
 class ExamGradingUnavailable(Exception):
@@ -102,6 +103,24 @@ def _grade(score: float, points: float) -> dict:
     return {"earned_points": score, "verdict": verdict}
 
 
+def _score_submission(item: dict, scores: float | list[float]) -> dict:
+    """Only pending parts can be scored after submission. Objective marks stay frozen."""
+    original = item["result"].get("part_results")
+    if not original:
+        return _grade(scores, item["points"])
+    parts = [dict(result) for result in original]
+    pending = [part for part in parts if part["earned_points"] is None]
+    if not isinstance(scores, list) or len(scores) != len(pending):
+        raise ValueError("Provide one score for each pending part, in order")
+    for part, score in zip(pending, scores, strict=True):
+        part.update(_grade(score, part["points"]))
+    full = sum(part["verdict"] == "correct" for part in parts)
+    earned = math.fsum(part["earned_points"] for part in parts)
+    # Scaling may introduce rounding at the last decimal place.
+    grade = _grade(item["points"] if full == len(parts) else min(earned, item["points"]), item["points"])
+    return {**grade, "matched_blanks": full, "part_results": parts}
+
+
 async def _model_grade(item: dict, language: str) -> dict:
     images = item["answer_images"]
     if not item["answer"].strip() and not images:
@@ -114,6 +133,22 @@ async def _model_grade(item: dict, language: str) -> dict:
     system = _PROMPT + f" Write feedback in the language with locale code {locale}."
     data = {k: item[k] for k in ("question", "question_type", "options", "answer", "points")}
     data.update({k: item["result"][k] for k in ("correct_answer", "explanation")})
+    if results := item["result"].get("part_results"):
+        answers = decode_answers(item["answer"], len(results))
+        data = {
+            "shared_stem": item["shared_stem"],
+            "pending_parts": [
+                {**part, "answer": answer, "correct_answer": result["correct_answer"],
+                 "explanation": result["explanation"]}
+                for part, answer, result in zip(item["parts"], answers, results, strict=True)
+                if result["earned_points"] is None
+            ],
+        }
+        system += (
+            " This is a multipart submission. The earned_points field must be an array "
+            "of numbers, one per pending_parts item in order. Each score must be between "
+            "zero and that part's points. Give feedback covering all these parts."
+        )
     prompt = json.dumps(data, ensure_ascii=False)
     messages = None
     try:
@@ -141,7 +176,7 @@ async def _model_grade(item: dict, language: str) -> dict:
             timeout=_MODEL_TIMEOUT,
         )
         response = extract_json_object(raw)
-        grade = _grade(response["earned_points"], item["points"])
+        grade = _score_submission(item, response["earned_points"])
         feedback = response.get("feedback")
         if not isinstance(feedback, str) or not feedback.strip():
             raise ValueError("Missing grading feedback")
@@ -204,7 +239,7 @@ async def _grade_with_model(exams: PracticeExamStore, exam_id: str, item: dict, 
 
 
 async def grade_exam_question(
-    store, exam_id: str, entry_id: int, *, earned_points: float | None, language: str
+    store, exam_id: str, entry_id: int, *, earned_points: float | list[float] | None, language: str
 ) -> dict:
     """Score a pending question using its frozen answer and key, never the live bank."""
     exams = PracticeExamStore(store.db_path)
@@ -216,7 +251,7 @@ async def grade_exam_question(
         raise LookupError("Question not found in this exam")
     _require_pending(item["result"])
     if earned_points is not None:
-        grade = _grade(earned_points, item["points"])
+        grade = _score_submission(item, earned_points)
         await asyncio.to_thread(_record, exams, exam_id, entry_id, grade)
     else:
         await _grade_with_model(exams, exam_id, item, language)
