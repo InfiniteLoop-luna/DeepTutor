@@ -310,7 +310,7 @@ class StudyWorkbenchService:
                             workbench_id,
                         ),
                     )
-                    if final_category:
+                    if final_category and not (section_id or existing["textbook_section_id"]):
                         self._ensure_category_row(conn, final_subject, final_category, now)
                     updated = conn.execute(
                         "SELECT * FROM workbenches WHERE id = ?", (workbench_id,)
@@ -363,7 +363,7 @@ class StudyWorkbenchService:
                             dup["id"],
                         ),
                     )
-                    if merged_category:
+                    if merged_category and not (section_id or dup["textbook_section_id"]):
                         self._ensure_category_row(conn, merged_subject, merged_category, now)
                     refreshed = conn.execute(
                         "SELECT * FROM workbenches WHERE id = ?", (dup["id"],)
@@ -400,7 +400,11 @@ class StudyWorkbenchService:
                         now,
                     ),
                 )
-                if final_category:
+                # Textbook-bound workbenches are filed under their textbook
+                # section, not as a free-standing subject folder. Creating a
+                # category row here is what made them show up twice (and look
+                # unbound) in the sidebar.
+                if final_category and not section_id:
                     self._ensure_category_row(conn, final_subject, final_category, now)
                 inserted = conn.execute(
                     "SELECT * FROM workbenches WHERE id = ?", (wb_id,)
@@ -534,6 +538,7 @@ class StudyWorkbenchService:
         summary: str | None = None,
         starred: bool | None = None,
         html: str | None = None,
+        textbook_section_id: str | None = None,
     ) -> dict[str, Any]:
         now = time.time()
         with self._write_lock, self._connect() as conn:
@@ -564,7 +569,24 @@ class StudyWorkbenchService:
                 normalize_stage(stage) if stage is not None else existing["stage"]
             )
             next_section_id = existing["textbook_section_id"]
-            if next_subject != existing["subject"] or next_stage != "senior-high":
+            requested_section = (
+                textbook_section_id.strip() if textbook_section_id is not None else None
+            )
+            if requested_section:
+                location = get_textbook_location(requested_section)
+                if location is None:
+                    raise WorkbenchValidationError(
+                        "Textbook section is unavailable in this workspace."
+                    )
+                next_subject = location.catalog.subject
+                next_category = location.chapter.title
+                next_stage = "senior-high"
+                next_section_id = requested_section
+            elif requested_section == "":
+                next_section_id = ""
+            elif next_subject != existing["subject"] or next_stage != "senior-high":
+                # Changing subject or stage detaches the workbench unless the
+                # caller supplied a new textbook section in the same request.
                 next_section_id = ""
             next_tags_json = (
                 json.dumps(_clean_tags(tags), ensure_ascii=False)
@@ -614,7 +636,7 @@ class StudyWorkbenchService:
                     workbench_id,
                 ),
             )
-            if next_category:
+            if next_category and not next_section_id:
                 self._ensure_category_row(conn, next_subject, next_category, now)
 
             updated = conn.execute(
@@ -704,7 +726,22 @@ class StudyWorkbenchService:
                 "SELECT subject, COUNT(*) AS cnt FROM workbenches GROUP BY subject"
             ).fetchall()
             cat_rows = conn.execute(
-                "SELECT subject, category, COUNT(*) AS cnt FROM workbenches WHERE category != '' GROUP BY subject, category"
+                """
+                SELECT subject, category,
+                       SUM(CASE WHEN textbook_section_id = '' THEN 1 ELSE 0 END) AS unbound_cnt,
+                       SUM(CASE WHEN textbook_section_id != '' THEN 1 ELSE 0 END) AS bound_cnt
+                FROM workbenches
+                WHERE category != ''
+                GROUP BY subject, category
+                """
+            ).fetchall()
+            textbook_rows = conn.execute(
+                """
+                SELECT id, title, subject, textbook_section_id, starred
+                FROM workbenches
+                WHERE textbook_section_id != ''
+                ORDER BY updated_at DESC
+                """
             ).fetchall()
             stage_rows = conn.execute(
                 "SELECT stage, COUNT(*) AS cnt FROM workbenches GROUP BY stage"
@@ -716,10 +753,22 @@ class StudyWorkbenchService:
         subj_counts = {r["subject"]: int(r["cnt"]) for r in subj_rows}
         stage_counts = {r["stage"]: int(r["cnt"]) for r in stage_rows}
         cat_counts: dict[str, dict[str, int]] = {}
+        bound_category_keys: set[tuple[str, str]] = set()
         for r in cat_rows:
-            cat_counts.setdefault(r["subject"], {})[r["category"]] = int(r["cnt"])
+            unbound_count = int(r["unbound_cnt"])
+            if unbound_count > 0:
+                cat_counts.setdefault(r["subject"], {})[r["category"]] = unbound_count
+            if int(r["bound_cnt"]) > 0:
+                bound_category_keys.add((r["subject"], r["category"]))
         custom_by_subj: dict[str, list[str]] = {}
         for r in custom_rows:
+            if (
+                (r["subject"], r["name"]) in bound_category_keys
+                and r["name"] not in cat_counts.get(r["subject"], {})
+            ):
+                # Auto-created chapter folder for textbook-bound items. Those
+                # workbenches are listed under their textbook section instead.
+                continue
             custom_by_subj.setdefault(r["subject"], []).append(r["name"])
 
         subjects_payload: list[dict[str, Any]] = []
@@ -758,12 +807,23 @@ class StudyWorkbenchService:
             }
             for st in STAGE_OPTIONS
         ]
+        textbook_workbenches = [
+            {
+                "id": r["id"],
+                "title": r["title"],
+                "subject": r["subject"],
+                "section_id": r["textbook_section_id"],
+                "starred": bool(r["starred"]),
+            }
+            for r in textbook_rows
+        ]
 
         return {
             "total": total,
             "starred": starred,
             "subjects": subjects_payload,
             "stages": stages_payload,
+            "textbook_workbenches": textbook_workbenches,
         }
 
 

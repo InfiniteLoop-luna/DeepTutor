@@ -7274,5 +7274,7 @@
   "Multipart question": "多小问",
   "Export format": "导出格式",
   "Export": "导出",
-  "LaTeX": "LaTeX"
+  "LaTeX": "LaTeX",
+  "Not bound to a textbook section": "不绑定教材知识点",
+  "Selecting a textbook section files the workbench under that knowledge point and fills in its subject and chapter.": "选择教材知识点后，工作台会归入该知识点，并自动填写学科和章节。"
 }

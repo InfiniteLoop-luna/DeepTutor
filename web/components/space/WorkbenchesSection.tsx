@@ -56,6 +56,7 @@ import {
   type WorkbenchItem,
   type WorkbenchTaxonomy,
   type WorkbenchTextbook,
+  type WorkbenchTextbookWorkbench,
   type WorkbenchTextbookTopic,
 } from "@/lib/workbenches-api";
 
@@ -112,6 +113,7 @@ interface EditorState {
   subject: string;
   category: string;
   stage: string;
+  textbookSectionId: string;
   summary: string;
   tagsInput: string;
   saving: boolean;
@@ -214,6 +216,15 @@ export default function WorkbenchesSection() {
     }
     return topics;
   }, [textbooks]);
+  const textbookWorkbenchesBySection = useMemo(() => {
+    const grouped = new Map<string, WorkbenchTextbookWorkbench[]>();
+    for (const workbench of taxonomy?.textbook_workbenches ?? []) {
+      const linked = grouped.get(workbench.section_id) ?? [];
+      linked.push(workbench);
+      grouped.set(workbench.section_id, linked);
+    }
+    return grouped;
+  }, [taxonomy]);
   const selectedTextbookTopic = textbookTopics.get(selectedTextbookSectionId);
   const hasTextbooksForSubject = textbooks.some((book) => book.subject === selectedSubject);
   const textbookSubjectLabel = (id: string) => {
@@ -427,6 +438,7 @@ export default function WorkbenchesSection() {
       subject: item.subject,
       category: item.category,
       stage: item.stage,
+      textbookSectionId: item.textbook_section_id,
       summary: item.summary,
       tagsInput: item.tags.join(", "),
       saving: false,
@@ -453,6 +465,7 @@ export default function WorkbenchesSection() {
         stage: editor.stage,
         summary: editor.summary.trim(),
         tags,
+        textbook_section_id: editor.textbookSectionId,
       });
       setEditor(null);
       await refreshAll(true);
@@ -496,6 +509,30 @@ export default function WorkbenchesSection() {
       );
     }
   }, []);
+
+  const openTextbookWorkbench = useCallback(
+    async (workbench: WorkbenchTextbookWorkbench) => {
+      setStarredOnly(false);
+      setSelectedSubject(workbench.subject);
+      setSelectedCategory("");
+      setSelectedTextbookSectionId(workbench.section_id);
+      try {
+        const detail = await getWorkbench(workbench.id);
+        setViewer({
+          id: workbench.id,
+          item: detail,
+          detail,
+          loading: false,
+          error: null,
+          viewport: "desktop",
+          fullscreen: false,
+        });
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [],
+  );
 
   const handlePrintViewer = useCallback(() => {
     if (!viewer) return;
@@ -587,6 +624,13 @@ export default function WorkbenchesSection() {
   const editorSubjectNode = useMemo(
     () => (taxonomy?.subjects ?? []).find((s) => s.id === editor?.subject) ?? null,
     [taxonomy, editor?.subject],
+  );
+  const editorTextbookTopics = useMemo(
+    () =>
+      [...textbookTopics.values()].filter(
+        (topic) => topic.catalog.subject === editor?.subject,
+      ),
+    [editor?.subject, textbookTopics],
   );
 
   return (
@@ -768,6 +812,10 @@ export default function WorkbenchesSection() {
                         <WorkbenchTextbookTree
                           catalogs={subjectTextbooks}
                           selectedSectionId={selectedTextbookSectionId}
+                          workbenchesBySection={textbookWorkbenchesBySection}
+                          onOpenWorkbench={(workbench) => {
+                            void openTextbookWorkbench(workbench);
+                          }}
                           onSelect={(sectionId) => {
                             setSelectedCategory("");
                             setSelectedTextbookSectionId(sectionId);
@@ -1066,7 +1114,7 @@ export default function WorkbenchesSection() {
                           >
                             {renderLabel(item.subject_label)}
                           </span>
-                          {item.category && (
+                          {item.category && !textbookTopic && (
                             <button
                               type="button"
                               onClick={() => {
@@ -1270,7 +1318,7 @@ export default function WorkbenchesSection() {
           aria-modal="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-base font-semibold">
                 {t("Edit Workbench Classification")}
@@ -1311,6 +1359,7 @@ export default function WorkbenchesSection() {
                         ...editor,
                         subject: e.target.value,
                         category: "",
+                        textbookSectionId: "",
                       })
                     }
                     className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm outline-none"
@@ -1328,7 +1377,14 @@ export default function WorkbenchesSection() {
                   <select
                     value={editor.stage}
                     onChange={(e) =>
-                      setEditor({ ...editor, stage: e.target.value })
+                      setEditor({
+                        ...editor,
+                        stage: e.target.value,
+                        textbookSectionId:
+                          e.target.value === "senior-high"
+                            ? editor.textbookSectionId
+                            : "",
+                      })
                     }
                     className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm outline-none"
                   >
@@ -1343,6 +1399,46 @@ export default function WorkbenchesSection() {
 
               <div>
                 <label className="mb-1 block font-medium">
+                  {t("Textbook section")}
+                </label>
+                <select
+                  value={editor.textbookSectionId}
+                  onChange={(e) => {
+                    const sectionId = e.target.value;
+                    const topic = textbookTopics.get(sectionId);
+                    if (!topic) {
+                      setEditor({
+                        ...editor,
+                        textbookSectionId: "",
+                      });
+                      return;
+                    }
+                    setEditor({
+                      ...editor,
+                      textbookSectionId: sectionId,
+                      subject: topic.catalog.subject,
+                      category: topic.chapter.title,
+                      stage: "senior-high",
+                    });
+                  }}
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm outline-none"
+                >
+                  <option value="">{t("Not bound to a textbook section")}</option>
+                  {editorTextbookTopics.map((topic) => (
+                    <option key={topic.section.id} value={topic.section.id}>
+                      {topic.volume.title} · {topic.chapter.title} · {topic.section.number} {topic.section.title}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] leading-snug text-[var(--muted-foreground)]">
+                  {t(
+                    "Selecting a textbook section files the workbench under that knowledge point and fills in its subject and chapter.",
+                  )}
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-medium">
                   {t("Chapter / Sub-topic (select preset or type custom)")}
                 </label>
                 <input
@@ -1351,8 +1447,9 @@ export default function WorkbenchesSection() {
                   onChange={(e) =>
                     setEditor({ ...editor, category: e.target.value })
                   }
+                  disabled={Boolean(editor.textbookSectionId)}
                   placeholder={t("e.g. Elementary Functions")}
-                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm outline-none focus:border-[var(--primary)]"
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm outline-none focus:border-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-60"
                 />
                 <datalist id="workbench-category-suggestions">
                   {(editorSubjectNode?.categories ?? []).map((cat) => (

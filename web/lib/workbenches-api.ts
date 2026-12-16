@@ -32,11 +32,20 @@ export interface WorkbenchStageNode {
   count: number;
 }
 
+export interface WorkbenchTextbookWorkbench {
+  id: string;
+  title: string;
+  subject: string;
+  section_id: string;
+  starred: boolean;
+}
+
 export interface WorkbenchTaxonomy {
   total: number;
   starred: number;
   subjects: WorkbenchSubjectNode[];
   stages: WorkbenchStageNode[];
+  textbook_workbenches: WorkbenchTextbookWorkbench[];
 }
 
 export interface WorkbenchTextbookSection {
@@ -137,6 +146,7 @@ export interface UpdateWorkbenchPayload {
   summary?: string;
   starred?: boolean;
   html?: string;
+  textbook_section_id?: string;
 }
 
 export function invalidateWorkbenchesCache(): void {
@@ -172,6 +182,9 @@ export async function getWorkbenchTaxonomy(options?: {
         starred: Number(data?.starred ?? 0),
         subjects: Array.isArray(data?.subjects) ? data.subjects : [],
         stages: Array.isArray(data?.stages) ? data.stages : [],
+        textbook_workbenches: Array.isArray(data?.textbook_workbenches)
+          ? data.textbook_workbenches
+          : [],
       };
     },
     { force: options?.force },

@@ -113,9 +113,33 @@ def _library_access():
         library_request.reset(token)
 
 
+def _catalog_fingerprint(catalog: TextbookCatalog) -> tuple:
+    """Identity of the textbook itself, independent of the KB that stores it.
+
+    The same textbook can be imported into several knowledge bases (for
+    example a plain LlamaIndex copy and a GraphRAG copy). The workbench tree is
+    a textbook library, not a knowledge-base list, so one book must appear once.
+    """
+    return (
+        catalog.subject,
+        catalog.edition,
+        tuple(
+            (
+                volume.id,
+                tuple(
+                    (chapter.number, tuple(section.id for section in chapter.sections))
+                    for chapter in volume.chapters
+                ),
+            )
+            for volume in catalog.volumes
+        ),
+    )
+
+
 def list_textbook_catalogs() -> list[TextbookCatalog]:
     """Load catalogs beside knowledge bases accessible to the current account."""
     catalogs = []
+    seen: set[tuple] = set()
     with _library_access():
         for row in knowledge_catalog():
             try:
@@ -136,18 +160,27 @@ def list_textbook_catalogs() -> list[TextbookCatalog]:
                 if resolve_kb_document_path(row["id"], volume.filename) is not None
             ]
             if volumes:
-                catalogs.append(
-                    catalog.model_copy(update={"volumes": volumes, "kb_ref": row["id"]})
+                deduped = catalog.model_copy(
+                    update={"volumes": volumes, "kb_ref": row["id"]}
                 )
+                fingerprint = _catalog_fingerprint(deduped)
+                if fingerprint in seen:
+                    continue
+                seen.add(fingerprint)
+                catalogs.append(deduped)
     return catalogs
 
 
 def _locations(subject: str = ""):
+    seen_sections: set[str] = set()
     for catalog in list_textbook_catalogs():
         if not subject or catalog.subject == subject:
             for volume in catalog.volumes:
                 for chapter in volume.chapters:
                     for section in chapter.sections:
+                        if section.id in seen_sections:
+                            continue
+                        seen_sections.add(section.id)
                         yield TextbookLocation(catalog, volume, chapter, section)
 
 

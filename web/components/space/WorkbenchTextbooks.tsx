@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import {
   workbenchTextbookPdfUrl,
   type WorkbenchTextbook,
+  type WorkbenchTextbookWorkbench,
   type WorkbenchTextbookTopic,
 } from "@/lib/workbenches-api";
 
@@ -15,10 +16,14 @@ export function WorkbenchTextbookTree({
   catalogs,
   selectedSectionId,
   onSelect,
+  workbenchesBySection,
+  onOpenWorkbench,
 }: {
   catalogs: WorkbenchTextbook[];
   selectedSectionId: string;
   onSelect: (sectionId: string) => void;
+  workbenchesBySection?: Map<string, WorkbenchTextbookWorkbench[]>;
+  onOpenWorkbench?: (workbench: WorkbenchTextbookWorkbench) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -41,6 +46,7 @@ export function WorkbenchTextbookTree({
                     <ul className={NESTED_LIST}>
                       {chapter.sections.map((section) => {
                         const active = section.id === selectedSectionId;
+                        const linked = workbenchesBySection?.get(section.id) ?? [];
                         return (
                           <li key={section.id}>
                             <button
@@ -52,7 +58,28 @@ export function WorkbenchTextbookTree({
                                 : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/60 hover:text-[var(--foreground)]"}`}
                             >
                               {section.number} {section.title}
+                              {linked.length > 0 && (
+                                <span className="ml-1 tabular-nums opacity-75">
+                                  ({linked.length})
+                                </span>
+                              )}
                             </button>
+                            {linked.length > 0 && (
+                              <ul className={NESTED_LIST}>
+                                {linked.map((workbench) => (
+                                  <li key={workbench.id}>
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenWorkbench?.(workbench)}
+                                      className="w-full rounded-md px-2 py-1 text-left text-[11px] leading-snug text-[var(--muted-foreground)] hover:bg-[var(--muted)]/60 hover:text-[var(--foreground)] focus-visible:outline focus-visible:outline-[var(--primary)]"
+                                    >
+                                      {workbench.starred ? "★ " : ""}
+                                      {workbench.title}
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
                           </li>
                         );
                       })}

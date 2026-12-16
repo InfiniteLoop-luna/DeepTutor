@@ -7274,5 +7274,7 @@
   "Multipart question": "Multipart question",
   "Export format": "Export format",
   "Export": "Export",
-  "LaTeX": "LaTeX"
+  "LaTeX": "LaTeX",
+  "Not bound to a textbook section": "Not bound to a textbook section",
+  "Selecting a textbook section files the workbench under that knowledge point and fills in its subject and chapter.": "Selecting a textbook section files the workbench under that knowledge point and fills in its subject and chapter."
 }

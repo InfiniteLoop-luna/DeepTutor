@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+import threading
 from typing import Any
 
 from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolResult
@@ -25,6 +26,30 @@ from deeptutor.tools.prompting import load_prompt_hints
 
 _SUBJECT_ENUM = [opt.id for opt in SUBJECT_OPTIONS]
 _STAGE_ENUM = [opt.id for opt in STAGE_OPTIONS]
+
+_TURN_SECTION_LIMIT = 256
+_turn_sections: dict[str, set[str]] = {}
+_turn_sections_lock = threading.Lock()
+
+
+def _remember_turn_section(turn_id: str, section_id: str) -> None:
+    """Remember which textbook section a turn actually read."""
+    if not turn_id or not section_id:
+        return
+    with _turn_sections_lock:
+        sections = _turn_sections.setdefault(turn_id, set())
+        sections.add(section_id)
+        while len(_turn_sections) > _TURN_SECTION_LIMIT:
+            _turn_sections.pop(next(iter(_turn_sections)))
+
+
+def _single_turn_section(turn_id: str) -> str:
+    """The one section read this turn, when it is unambiguous."""
+    if not turn_id:
+        return ""
+    with _turn_sections_lock:
+        sections = _turn_sections.get(turn_id)
+        return next(iter(sections)) if sections and len(sections) == 1 else ""
 
 
 def _read_html_from_workspace_or_exec(path_arg: str, kwargs: dict[str, Any]) -> str:
@@ -133,7 +158,7 @@ class StudyWorkbenchTool(BaseTool):
                     },
                     "textbook_section_id": {
                         "type": "string",
-                        "description": "Verified section ID returned by `textbook` or selected in the Workbench UI. Pass it to `textbook` to read its pages and to `save` to retain the source and classify by the textbook chapter.",
+                        "description": "Verified section ID returned by `textbook` or selected in the Workbench UI. Pass it to `textbook` to read its pages, and to `save` or `update` to bind (or clear) the textbook knowledge point and classify by the textbook chapter.",
                     },
                     "page": {
                         "type": "integer",
@@ -169,6 +194,9 @@ class StudyWorkbenchTool(BaseTool):
                         raise WorkbenchValidationError(
                             "The textbook PDF could not be read."
                         ) from exc
+                    _remember_turn_section(
+                        str(kwargs.get("_source_turn_id") or ""), section_id
+                    )
                 else:
                     query = str(kwargs.get("query") or "")[:200]
                     matches = await asyncio.to_thread(
@@ -185,6 +213,14 @@ class StudyWorkbenchTool(BaseTool):
                         str(kwargs.get("path") or ""),
                         kwargs,
                     )
+                textbook_section_id = str(kwargs.get("textbook_section_id") or "").strip()
+                if not textbook_section_id:
+                    # The agent read one section in this turn but omitted the
+                    # ID on save. Keep the source binding rather than filing
+                    # the workbench as a free-standing subject folder.
+                    textbook_section_id = _single_turn_section(
+                        str(kwargs.get("_source_turn_id") or "")
+                    )
                 entry = await asyncio.to_thread(
                     service.save_workbench,
                     html=html_text,
@@ -200,7 +236,7 @@ class StudyWorkbenchTool(BaseTool):
                     workspace_id=str(kwargs.get("_workspace_id") or ""),
                     user_prompt=str(kwargs.get("_user_message") or ""),
                     workbench_id=str(kwargs.get("workbench_id") or "").strip(),
-                    textbook_section_id=str(kwargs.get("textbook_section_id") or ""),
+                    textbook_section_id=textbook_section_id,
                 )
                 return ToolResult(
                     content=(
@@ -255,6 +291,7 @@ class StudyWorkbenchTool(BaseTool):
                     tags=kwargs.get("tags") if isinstance(kwargs.get("tags"), list) else None,
                     summary=kwargs.get("summary"),
                     html=kwargs.get("html"),
+                    textbook_section_id=kwargs.get("textbook_section_id"),
                 )
                 return ToolResult(
                     content=json.dumps(updated, ensure_ascii=False, indent=2),

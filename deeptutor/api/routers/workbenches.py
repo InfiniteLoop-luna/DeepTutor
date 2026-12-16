@@ -37,6 +37,7 @@ class UpdateWorkbenchPayload(BaseModel):
     subject: str | None = Field(default=None, max_length=32)
     category: str | None = Field(default=None, max_length=80)
     stage: str | None = Field(default=None, max_length=32)
+    textbook_section_id: str | None = Field(default=None, max_length=80)
     tags: list[str] | None = None
     summary: str | None = Field(default=None, max_length=1000)
     starred: bool | None = None
@@ -177,6 +178,7 @@ async def update_workbench(
             summary=payload.summary,
             starred=payload.starred,
             html=payload.html,
+            textbook_section_id=payload.textbook_section_id,
         )
     except WorkbenchNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
