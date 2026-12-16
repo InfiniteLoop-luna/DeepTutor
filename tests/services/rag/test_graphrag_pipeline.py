@@ -358,6 +358,19 @@ def test_local_api_key_placeholder_when_missing() -> None:
     assert settings["completion_models"]["default_completion_model"]["api_key"] == (
         "sk-no-key-required"
     )
+    assert "extract_graph" not in settings
+
+
+def test_build_settings_forwards_configured_entity_types(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "deeptutor.services.config.load_graphrag_settings",
+        lambda: {"entity_types": ["concept", "function", "theorem"]},
+    )
+    settings = gr_config.build_settings(
+        llm_cfg=_Cfg("gpt-4o-mini", "https://api.example.com/v1", "sk-llm"),
+        embedding_cfg=_Cfg("bge-m3", "http://127.0.0.1:11434/v1/embeddings", "ollama", dim=1024),
+    )
+    assert settings["extract_graph"] == {"entity_types": ["concept", "function", "theorem"]}
 
 
 def test_engine_entry_points_run_on_a_private_loop() -> None:
@@ -1238,6 +1251,46 @@ def test_search_mode_from_kb_config(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(engine, "search", fake_search)
     res = asyncio.run(pipe.search("q", "kb"))
     assert res["mode"] == "global"
+
+
+def test_global_search_forwards_configured_community_level(tmp_path, monkeypatch) -> None:
+    import types
+
+    captured: dict[str, object] = {}
+
+    async def fake_global_search(**kwargs):
+        captured.update(kwargs)
+        return "GLOBAL OVERVIEW", {}
+
+    fake_api = types.ModuleType("graphrag.api")
+    fake_api.global_search = fake_global_search
+    fake_utils_api = types.ModuleType("graphrag.utils.api")
+    fake_utils_api.reformat_context_data = lambda ctx: ctx
+
+    monkeypatch.setitem(sys.modules, "graphrag", types.ModuleType("graphrag"))
+    monkeypatch.setitem(sys.modules, "graphrag.api", fake_api)
+    monkeypatch.setitem(sys.modules, "graphrag.utils", types.ModuleType("graphrag.utils"))
+    monkeypatch.setitem(sys.modules, "graphrag.utils.api", fake_utils_api)
+    monkeypatch.setattr(
+        engine,
+        "query_config_from_settings",
+        lambda: gr_config.GraphRagQueryConfig(
+            response_type="Multiple Paragraphs",
+            community_level=0,
+            dynamic_community_selection=True,
+        ),
+    )
+    monkeypatch.setattr(engine, "_load_config", lambda _root: object())
+
+    async def fake_resolve(_cfg, _names, _opt):
+        return {"entities": "E", "communities": "C", "community_reports": "R"}
+
+    monkeypatch.setattr(engine, "_resolve_outputs", fake_resolve)
+
+    ans, _ctx = asyncio.run(engine._search_impl(tmp_path, "overview", "global"))
+    assert ans == "GLOBAL OVERVIEW"
+    assert captured["community_level"] == 0
+    assert captured["dynamic_community_selection"] is True
 
 
 def test_delete_removes_kb_dir(tmp_path, monkeypatch) -> None:

@@ -145,6 +145,31 @@ def test_response_type_capped(tmp_path: Path) -> None:
     assert len(saved["response_type"]) == 80
 
 
+def test_graphrag_entity_types_round_trip_and_sanitize(tmp_path: Path) -> None:
+    svc = RuntimeSettingsService(tmp_path, process_env={})
+    assert "entity_types" not in svc.load_graphrag()
+
+    saved = svc.save_graphrag(
+        {
+            "entity_types": [
+                " concept ",
+                "theorem",
+                "concept",
+                "$bad_template",
+                "bad,comma",
+                "",
+                123,
+                "closed-interval",
+            ]
+        }
+    )
+    assert saved["entity_types"] == ["concept", "theorem", "closed-interval"]
+    assert svc.load_graphrag()["entity_types"] == ["concept", "theorem", "closed-interval"]
+
+    cleared = svc.save_graphrag({**saved, "entity_types": []})
+    assert "entity_types" not in cleared
+
+
 def test_preflight_shape_for_all_engines() -> None:
     from deeptutor.services.rag.preflight import engine_preflight
 
