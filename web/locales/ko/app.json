@@ -966,5 +966,12 @@
   "Multipart question": "복합 문항",
   "Export format": "내보내기 형식",
   "Export": "내보내기",
-  "LaTeX": "LaTeX"
+  "LaTeX": "LaTeX",
+  "Textbook index": "교재 색인",
+  "Not bound to a textbook index": "교재 색인에 연결 안 함",
+  "No textbook index is available for this subject yet.": "이 과목에는 아직 사용할 수 있는 교재 색인이 없습니다.",
+  "Bind files to a textbook section under this subject.": "이 과목의 교재 단원에 파일을 연결합니다.",
+  "Unknown textbook section": "교재 단원을 인식할 수 없습니다",
+  "Textbook section does not belong to the selected subject": "교재 단원이 선택한 과목에 속하지 않습니다.",
+  "Douyin favorites": "더우인 즐겨찾기"
 }

@@ -7843,5 +7843,12 @@
   "Multipart question": "Question en plusieurs parties",
   "Export format": "Format d’exportation",
   "Export": "Exporter",
-  "LaTeX": "LaTeX"
+  "LaTeX": "LaTeX",
+  "Textbook index": "Index des manuels",
+  "Not bound to a textbook index": "Non lié à un index de manuel",
+  "No textbook index is available for this subject yet.": "Aucun index de manuel n’est encore disponible pour cette matière.",
+  "Bind files to a textbook section under this subject.": "Associe les fichiers à une section du manuel de cette matière.",
+  "Unknown textbook section": "Section de manuel inconnue",
+  "Textbook section does not belong to the selected subject": "La section du manuel n’appartient pas à la matière sélectionnée.",
+  "Douyin favorites": "Favoris Douyin"
 }

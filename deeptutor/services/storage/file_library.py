@@ -4,13 +4,14 @@ Architecture
 ------------
 Files are stored on disk under a library root (default:
 ``data/user/workspace/library/files``).  The SQLite database tracks metadata:
-id (UUID), sha256, subject, filename, mime_type, size_bytes, library_path (relative
-to root), created_at, updated_at, is_deleted, deleted_at.
+id (UUID), sha256, subject, textbook_section_id, filename, mime_type, size_bytes,
+library_path (relative to root), created_at, updated_at, is_deleted, deleted_at.
 
 Deduplication: content is identified by SHA-256.  When ``add_file`` is called,
 we compute the hash of the incoming bytes and deduplicate active entries within
 the selected subject. Uploads from older clients omit the subject and reuse any
-active copy in the library.
+active copy in the library. When an upload supplies a textbook index for an
+already-active entry in that subject, the entry is refiled to the new index.
 
 Soft delete: ``delete_file`` sets ``is_deleted=1`` and records
 ``deleted_at``.  The file on disk is NOT removed — it can be restored.
@@ -56,13 +57,17 @@ def _filename_pattern(query: str) -> str:
 # Schema migrations
 # ---------------------------------------------------------------------------
 
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 
 _MIGRATIONS: list[tuple[int, str]] = [
     (
         2,
         "ALTER TABLE library_files ADD COLUMN subject TEXT NOT NULL "
         f"DEFAULT '{UNCLASSIFIED_SUBJECT}'",
+    ),
+    (
+        3,
+        "ALTER TABLE library_files ADD COLUMN textbook_section_id TEXT NOT NULL DEFAULT ''",
     ),
 ]
 
@@ -170,6 +175,10 @@ class FileLibraryStore:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_library_is_deleted ON library_files(is_deleted)"
             )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_library_textbook_section "
+                "ON library_files(textbook_section_id) WHERE is_deleted = 0"
+            )
             conn.commit()
 
     # ------------------------------------------------------------------
@@ -227,9 +236,17 @@ class FileLibraryStore:
         filename: str,
         mime_type: str = "",
         subject: str | None = None,
+        textbook_section_id: str | None = None,
     ) -> dict[str, Any]:
         """Add a file or return the active entry with matching content and subject."""
-        return await asyncio.to_thread(self._add_file_sync, data, filename, mime_type, subject)
+        return await asyncio.to_thread(
+            self._add_file_sync,
+            data,
+            filename,
+            mime_type,
+            subject,
+            textbook_section_id,
+        )
 
     def _add_file_sync(
         self,
@@ -237,10 +254,12 @@ class FileLibraryStore:
         filename: str,
         mime_type: str,
         subject: str | None = None,
+        textbook_section_id: str | None = None,
     ) -> dict[str, Any]:
 
         sha = _sha256(data)
         now = time.time()
+        section = None if textbook_section_id is None else textbook_section_id.strip()
 
         with self._connect() as conn:
             # Serialize the check and insert across processes sharing this library.
@@ -258,7 +277,15 @@ class FileLibraryStore:
                     (sha, subject),
                 ).fetchone()
             if existing is not None:
-                return self._row_to_entry(dict(existing))
+                entry = self._row_to_entry(dict(existing))
+                if section is not None and entry["textbook_section_id"] != section:
+                    conn.execute(
+                        "UPDATE library_files SET textbook_section_id = ?, updated_at = ? WHERE id = ?",
+                        (section, now, entry["id"]),
+                    )
+                    entry["textbook_section_id"] = section
+                    entry["updated_at"] = now
+                return entry
 
             file_id = str(uuid.uuid4())
             ext = Path(filename).suffix
@@ -270,10 +297,21 @@ class FileLibraryStore:
                     """
                     INSERT INTO library_files
                         (id, sha256, filename, mime_type, size_bytes, library_path,
-                         created_at, updated_at, subject)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         created_at, updated_at, subject, textbook_section_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (file_id, sha, filename, mime_type, len(data), library_path, now, now, subject),
+                    (
+                        file_id,
+                        sha,
+                        filename,
+                        mime_type,
+                        len(data),
+                        library_path,
+                        now,
+                        now,
+                        subject,
+                        section or "",
+                    ),
                 )
                 conn.commit()
             except sqlite3.Error:
@@ -284,6 +322,7 @@ class FileLibraryStore:
                 "id": file_id,
                 "sha256": sha,
                 "subject": subject,
+                "textbook_section_id": section or "",
                 "filename": filename,
                 "mime_type": mime_type,
                 "size_bytes": len(data),
@@ -315,13 +354,24 @@ class FileLibraryStore:
         filename: str | None,
         mime_type: str | None,
         subject: str | None,
+        textbook_section_id: str | None = None,
     ) -> dict[str, Any] | None:
         return await asyncio.to_thread(
-            self._update_file_sync, file_id, filename, mime_type, subject
+            self._update_file_sync,
+            file_id,
+            filename,
+            mime_type,
+            subject,
+            textbook_section_id,
         )
 
     def _update_file_sync(
-        self, file_id: str, filename: str | None, mime_type: str | None, subject: str | None
+        self,
+        file_id: str,
+        filename: str | None,
+        mime_type: str | None,
+        subject: str | None,
+        textbook_section_id: str | None = None,
     ) -> dict[str, Any] | None:
         with self._connect() as conn:
             try:
@@ -329,11 +379,19 @@ class FileLibraryStore:
                     """
                     UPDATE library_files
                     SET filename = COALESCE(?, filename), mime_type = COALESCE(?, mime_type),
-                        subject = COALESCE(?, subject), updated_at = ?
+                        subject = COALESCE(?, subject),
+                        textbook_section_id = COALESCE(?, textbook_section_id), updated_at = ?
                     WHERE id = ? AND is_deleted = 0
                     RETURNING *
                     """,
-                    (filename, mime_type, subject, time.time(), file_id),
+                    (
+                        filename,
+                        mime_type,
+                        subject,
+                        textbook_section_id,
+                        time.time(),
+                        file_id,
+                    ),
                 ).fetchone()
             except sqlite3.IntegrityError as exc:
                 if exc.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_UNIQUE:
@@ -421,18 +479,33 @@ class FileLibraryStore:
     # ------------------------------------------------------------------
 
     async def catalog(
-        self, subject: str | None, query: str, limit: int, offset: int
+        self,
+        subject: str | None,
+        query: str,
+        limit: int,
+        offset: int,
+        textbook_section_id: str | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, int], int, int]:
-        return await asyncio.to_thread(self._catalog_sync, subject, query, limit, offset)
+        return await asyncio.to_thread(
+            self._catalog_sync, subject, query, limit, offset, textbook_section_id
+        )
 
     def _catalog_sync(
-        self, subject: str | None, query: str, limit: int, offset: int
+        self,
+        subject: str | None,
+        query: str,
+        limit: int,
+        offset: int,
+        textbook_section_id: str | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, int], int, int]:
         filters = "is_deleted = 0"
         parameters = []
         if subject is not None:
             filters += " AND subject = ?"
             parameters.append(subject)
+        if textbook_section_id is not None:
+            filters += " AND textbook_section_id = ?"
+            parameters.append(textbook_section_id)
         if query:
             filters += " AND unicode_casefold(filename) LIKE ? ESCAPE '\\'"
             parameters.append(_filename_pattern(query))
@@ -524,6 +597,7 @@ class FileLibraryStore:
             "id": row["id"],
             "sha256": row["sha256"],
             "subject": row["subject"],
+            "textbook_section_id": row.get("textbook_section_id") or "",
             "filename": row["filename"],
             "mime_type": row["mime_type"],
             "size_bytes": row["size_bytes"],

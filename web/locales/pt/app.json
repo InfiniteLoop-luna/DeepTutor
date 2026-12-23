@@ -7069,5 +7069,12 @@
   "Multipart question": "Questão com várias partes",
   "Export format": "Formato de exportação",
   "Export": "Exportar",
-  "LaTeX": "LaTeX"
+  "LaTeX": "LaTeX",
+  "Textbook index": "Índice do livro didático",
+  "Not bound to a textbook index": "Não vinculado a um índice do livro didático",
+  "No textbook index is available for this subject yet.": "Ainda não há um índice do livro didático disponível para esta disciplina.",
+  "Bind files to a textbook section under this subject.": "Vincule arquivos a uma seção do livro didático desta disciplina.",
+  "Unknown textbook section": "Seção do livro didático desconhecida",
+  "Textbook section does not belong to the selected subject": "A seção do livro didático não pertence à disciplina selecionada.",
+  "Douyin favorites": "Favoritos do Douyin"
 }

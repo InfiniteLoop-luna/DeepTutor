@@ -403,3 +403,64 @@ def test_subject_catalog_supports_upload_search_and_refile(library_app: LibraryA
     assert client.get(f"{path}/catalog", params={"subject": "unclassified"}).json()["files"] == []
     assert client.post(f"{item}/restore").status_code == 200
     assert client.get(f"{path}/catalog", params={"subject": "unclassified"}).json()["matches"] == 1
+
+
+def test_subject_files_bind_and_filter_by_textbook_index(
+    library_app: LibraryAppFactory,
+) -> None:
+    client, _ = library_app()
+    path = "/files/library"
+    files = {"file": ("导学案.txt", b"handout bytes", "text/plain")}
+    created = client.post(
+        path,
+        data={"subject": "math", "textbook_section_id": "b1-1.1"},
+        files=files,
+        follow_redirects=False,
+    )
+    assert created.status_code == 200, created.text
+    entry = created.json()
+    assert entry["subject"] == "math"
+    assert entry["textbook_section_id"] == "b1-1.1"
+
+    invalid = client.post(
+        f"{path}/",
+        data={"subject": "math", "textbook_section_id": "not-a-section"},
+        files={"file": ("bad.txt", b"bad", "text/plain")},
+    )
+    assert invalid.status_code == 422
+    mismatch = client.post(
+        f"{path}/",
+        data={"subject": "physics", "textbook_section_id": "b1-1.1"},
+        files={"file": ("mismatch.txt", b"mismatch", "text/plain")},
+    )
+    assert mismatch.status_code == 422
+
+    filtered = client.get(
+        f"{path}/catalog",
+        params={"subject": "math", "textbook_section_id": "b1-1.1"},
+    ).json()
+    assert [row["id"] for row in filtered["files"]] == [entry["id"]]
+    assert (
+        client.get(
+            f"{path}/catalog",
+            params={"subject": "math", "textbook_section_id": "b1-1.2"},
+        ).json()["files"]
+        == []
+    )
+
+    item = f"{path}/{entry['id']}"
+    moved = client.patch(item, json={"textbook_section_id": "b1-1.2"})
+    assert moved.status_code == 200
+    assert moved.json()["textbook_section_id"] == "b1-1.2"
+
+    cleared = client.patch(item, json={"textbook_section_id": ""})
+    assert cleared.status_code == 200
+    assert cleared.json()["textbook_section_id"] == ""
+
+    rebound = client.patch(item, json={"textbook_section_id": "b1-1.1"})
+    assert rebound.status_code == 200
+    refiled_subject = client.patch(item, json={"subject": "physics"})
+    assert refiled_subject.status_code == 200
+    assert refiled_subject.json()["subject"] == "physics"
+    assert refiled_subject.json()["textbook_section_id"] == ""
+    assert client.patch(item, json={"textbook_section_id": "b1-1.1"}).status_code == 422

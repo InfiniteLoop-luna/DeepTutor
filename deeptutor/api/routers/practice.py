@@ -21,6 +21,8 @@ from deeptutor.services.auth import TokenPayload
 from deeptutor.services.practice.answers import AnswerVerdict, evaluate_answer
 from deeptutor.services.practice.assembler import PracticeBlueprint, assemble_set
 from deeptutor.services.practice.curriculum import is_textbook_node_id
+from deeptutor.services.practice.douyin import Clip, DouyinStore, SyncRequest
+from deeptutor.services.practice.douyin_extract import DraftRequest, extract, read_frames
 from deeptutor.services.practice.exam_grading import (
     ExamGradingUnavailable,
     grade_exam_question,
@@ -1040,6 +1042,60 @@ async def download_questions(payload: QuestionExport):
         content, media_type="application/octet-stream" if anki else "application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
     )
+
+
+@router.get("/douyin")
+async def douyin_history(response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await asyncio.to_thread(DouyinStore(get_sqlite_session_store().db_path).history)
+
+
+@router.post("/douyin/preview")
+async def douyin_preview(payload: SyncRequest):
+    return await asyncio.to_thread(DouyinStore(get_sqlite_session_store().db_path).sync, payload)
+
+
+@router.post("/douyin/sync")
+async def douyin_sync(payload: SyncRequest):
+    return await asyncio.to_thread(
+        DouyinStore(get_sqlite_session_store().db_path).sync, payload, commit=True
+    )
+
+
+@router.post("/douyin/frames")
+async def douyin_frames(frames: list[UploadFile] = File(...)):
+    """Read selected question images locally before any model request."""
+    try:
+        if not 1 <= len(frames) <= 4:
+            raise HTTPException(422, "每次可选 1 至 4 张题面截图")
+        images = []
+        remaining = 2 * MAX_BYTES
+        for frame in frames:
+            data = await frame.read(remaining + 1)
+            remaining -= len(data)
+            if remaining < 0:
+                raise HTTPException(413, "截图合计不能超过 10 MB")
+            images.append(data)
+        async with _HINT_WORKERS:
+            return {"text": await asyncio.to_thread(read_frames, images)}
+    except (ImportError, ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(422, "未能识别题面，请检查图片或手动补充文字") from exc
+    finally:
+        for frame in frames:
+            await frame.close()
+
+
+@router.post("/douyin/extract", response_model=list[Clip])
+async def douyin_extract(payload: DraftRequest):
+    from deeptutor.services.llm import LLMConfigError, LLMError, LLMTimeoutError
+
+    try:
+        async with _HINT_WORKERS:
+            return await extract(payload)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (LLMConfigError, LLMError, LLMTimeoutError, TimeoutError) as exc:
+        raise HTTPException(503, "提炼暂时不可用，请检查模型设置或手动录入") from exc
 
 
 @router.get("/import/template")

@@ -7307,6 +7307,94 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/question-notebook/practice/douyin": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Douyin History */
+    readonly get: operations["douyin_history_api_question_notebook_practice_douyin_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/douyin/extract": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Douyin Extract */
+    readonly post: operations["douyin_extract_api_question_notebook_practice_douyin_extract_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/douyin/frames": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Douyin Frames
+     * @description Read selected question images locally before any model request.
+     */
+    readonly post: operations["douyin_frames_api_question_notebook_practice_douyin_frames_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/douyin/preview": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Douyin Preview */
+    readonly post: operations["douyin_preview_api_question_notebook_practice_douyin_preview_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/question-notebook/practice/douyin/sync": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Douyin Sync */
+    readonly post: operations["douyin_sync_api_question_notebook_practice_douyin_sync_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/question-notebook/practice/exams": {
     readonly parameters: {
       readonly query?: never;
@@ -13702,6 +13790,11 @@ export interface components {
        */
       readonly use_original: boolean;
     };
+    /** Body_douyin_frames_api_question_notebook_practice_douyin_frames_post */
+    readonly Body_douyin_frames_api_question_notebook_practice_douyin_frames_post: {
+      /** Frames */
+      readonly frames: readonly string[];
+    };
     /** Body_import_docx_api_documents_import_docx_post */
     readonly Body_import_docx_api_documents_import_docx_post: {
       /** File */
@@ -13743,6 +13836,8 @@ export interface components {
       readonly mime_type: string;
       /** Subject */
       readonly subject?: string | null;
+      /** Textbook Section Id */
+      readonly textbook_section_id?: string | null;
     };
     /** Body_preview_office_upload_api_file_preview_pdf_post */
     readonly Body_preview_office_upload_api_file_preview_pdf_post: {
@@ -14526,6 +14621,100 @@ export interface components {
       readonly maximized?: boolean | null;
       /** Width */
       readonly width?: number | null;
+    };
+    /** Clip */
+    readonly Clip: {
+      /**
+       * Check
+       * @default
+       */
+      readonly check: string;
+      /**
+       * Derived Answer
+       * @default
+       */
+      readonly derived_answer: string;
+      /**
+       * Difficulty
+       * @default
+       */
+      readonly difficulty: string;
+      /** End */
+      readonly end?: number | null;
+      /** Knowledge Points */
+      readonly knowledge_points?: readonly string[];
+      /**
+       * Location
+       * @default
+       */
+      readonly location: string;
+      /**
+       * Method
+       * @default
+       */
+      readonly method: string;
+      /** Options */
+      readonly options?: {
+        readonly [key: string]: string;
+      };
+      /**
+       * Pitfall
+       * @default
+       */
+      readonly pitfall: string;
+      /**
+       * Question
+       * @default
+       */
+      readonly question: string;
+      /**
+       * Question Type
+       * @default short_answer
+       * @enum {string}
+       */
+      readonly question_type:
+        | "short_answer"
+        | "single_choice"
+        | "multi_choice"
+        | "fill_blank"
+        | "true_false";
+      /**
+       * Review Reason
+       * @default
+       */
+      readonly review_reason: string;
+      /** Start */
+      readonly start?: number | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      readonly status: "ready" | "needs_review" | "note";
+      /**
+       * Summary
+       * @default
+       */
+      readonly summary: string;
+      /**
+       * Supplement
+       * @default
+       */
+      readonly supplement: string;
+      /**
+       * Textbook Section Id
+       * @default
+       */
+      readonly textbook_section_id: string;
+      /**
+       * Video Answer
+       * @default
+       */
+      readonly video_answer: string;
+      /**
+       * Video Solution
+       * @default
+       */
+      readonly video_solution: string;
     };
     /** ClipRequest */
     readonly ClipRequest: {
@@ -15349,6 +15538,18 @@ export interface components {
       /** Reasoning Effort */
       readonly reasoning_effort?: string | null;
     };
+    /** SyncRequest */
+    readonly deeptutor__api__routers__marginnote4__SyncRequest: {
+      /**
+       * Cursor
+       * @default
+       */
+      readonly cursor: string;
+      /** Deleted Ids */
+      readonly deleted_ids?: readonly string[];
+      /** Objects */
+      readonly objects?: readonly components["schemas"]["SyncObjectIn"][];
+    };
     /** LLMSelectionPayload */
     readonly deeptutor__api__routers__memory__LLMSelectionPayload: {
       /** Model Id */
@@ -15365,6 +15566,11 @@ export interface components {
       readonly duration_seconds: number;
       /** Time Seconds */
       readonly time_seconds: number;
+    };
+    /** SyncRequest */
+    readonly deeptutor__services__practice__douyin__SyncRequest: {
+      /** Works */
+      readonly works: readonly components["schemas"]["Work"][];
     };
     /** DeleteBlockRequest */
     readonly DeleteBlockRequest: {
@@ -15711,6 +15917,13 @@ export interface components {
        * @default
        */
       readonly user_answer: string;
+    };
+    /** DraftRequest */
+    readonly DraftRequest: {
+      /** Text */
+      readonly text: string;
+      /** Title */
+      readonly title: string;
     };
     /** DuplicateCheckRequest */
     readonly DuplicateCheckRequest: {
@@ -16324,13 +16537,15 @@ export interface components {
     };
     /**
      * GraphRagConfigUpdate
-     * @description Partial update for GraphRAG query knobs (omitted fields kept).
+     * @description Partial update for GraphRAG query and extraction knobs (omitted fields kept).
      */
     readonly GraphRagConfigUpdate: {
       /** Community Level */
       readonly community_level?: number | null;
       /** Dynamic Community Selection */
       readonly dynamic_community_selection?: boolean | null;
+      /** Entity Types */
+      readonly entity_types?: readonly string[] | null;
       /** Response Type */
       readonly response_type?: string | null;
     };
@@ -16833,6 +17048,8 @@ export interface components {
       readonly size_bytes: number;
       /** Subject */
       readonly subject: string;
+      /** Textbook Section Id */
+      readonly textbook_section_id: string;
       /** Updated At */
       readonly updated_at: number;
     };
@@ -16842,6 +17059,8 @@ export interface components {
       readonly filename?: string | null;
       /** Subject */
       readonly subject?: string | null;
+      /** Textbook Section Id */
+      readonly textbook_section_id?: string | null;
     };
     /** LibrarySubject */
     readonly LibrarySubject: {
@@ -20850,18 +21069,6 @@ export interface components {
        */
       readonly updated_at: string;
     };
-    /** SyncRequest */
-    readonly SyncRequest: {
-      /**
-       * Cursor
-       * @default
-       */
-      readonly cursor: string;
-      /** Deleted Ids */
-      readonly deleted_ids?: readonly string[];
-      /** Objects */
-      readonly objects?: readonly components["schemas"]["SyncObjectIn"][];
-    };
     /** SyncResponse */
     readonly SyncResponse: {
       /** Deleted */
@@ -21859,6 +22066,8 @@ export interface components {
       readonly summary?: string | null;
       /** Tags */
       readonly tags?: readonly string[] | null;
+      /** Textbook Section Id */
+      readonly textbook_section_id?: string | null;
       /** Title */
       readonly title?: string | null;
     };
@@ -22438,6 +22647,28 @@ export interface components {
       /** Event Id */
       readonly event_id: string;
     };
+    /** Work */
+    readonly Work: {
+      /**
+       * Author
+       * @default
+       */
+      readonly author: string;
+      /** Items */
+      readonly items: readonly components["schemas"]["Clip"][];
+      /**
+       * Kind
+       * @default video
+       * @enum {string}
+       */
+      readonly kind: "video" | "note";
+      /** Stage */
+      readonly stage: string;
+      /** Title */
+      readonly title: string;
+      /** Video Id */
+      readonly video_id: string;
+    };
     /** WorksheetQuestion */
     readonly WorksheetQuestion: {
       /** Correct Answer */
@@ -22601,6 +22832,8 @@ export type SchemaBodyCreateKnowledgeBaseApiKnowledgeBasesPost =
   components["schemas"]["Body_create_knowledge_base_api_knowledge_bases_post"];
 export type SchemaBodyCreateQuestionLessonApiQuestionNotebookPracticeQuestionLessonsEntryIdPost =
   components["schemas"]["Body_create_question_lesson_api_question_notebook_practice_question_lessons__entry_id__post"];
+export type SchemaBodyDouyinFramesApiQuestionNotebookPracticeDouyinFramesPost =
+  components["schemas"]["Body_douyin_frames_api_question_notebook_practice_douyin_frames_post"];
 export type SchemaBodyImportDocxApiDocumentsImportDocxPost =
   components["schemas"]["Body_import_docx_api_documents_import_docx_post"];
 export type SchemaBodyImportPreviewApiQuestionNotebookPracticeImportPreviewPost =
@@ -22696,6 +22929,7 @@ export type SchemaClientStatePatchPayload =
   components["schemas"]["ClientStatePatchPayload"];
 export type SchemaClientWindowBounds =
   components["schemas"]["ClientWindowBounds"];
+export type SchemaClip = components["schemas"]["Clip"];
 export type SchemaClipRequest = components["schemas"]["ClipRequest"];
 export type SchemaCodexOAuthCallbackPayload =
   components["schemas"]["CodexOAuthCallbackPayload"];
@@ -22776,10 +23010,14 @@ export type SchemaDeeptutorApiRoutersBookProgressRequest =
   components["schemas"]["deeptutor__api__routers__book__ProgressRequest"];
 export type SchemaDeeptutorApiRoutersCoWriterLlmSelectionPayload =
   components["schemas"]["deeptutor__api__routers__co_writer__LLMSelectionPayload"];
+export type SchemaDeeptutorApiRoutersMarginnote4SyncRequest =
+  components["schemas"]["deeptutor__api__routers__marginnote4__SyncRequest"];
 export type SchemaDeeptutorApiRoutersMemoryLlmSelectionPayload =
   components["schemas"]["deeptutor__api__routers__memory__LLMSelectionPayload"];
 export type SchemaDeeptutorApiRoutersVideoLearningProgressRequest =
   components["schemas"]["deeptutor__api__routers__video_learning__ProgressRequest"];
+export type SchemaDeeptutorServicesPracticeDouyinSyncRequest =
+  components["schemas"]["deeptutor__services__practice__douyin__SyncRequest"];
 export type SchemaDeleteBlockRequest =
   components["schemas"]["DeleteBlockRequest"];
 export type SchemaDeleteCurriculumResponse =
@@ -22805,6 +23043,7 @@ export type SchemaDocumentSummaryResponse =
   components["schemas"]["DocumentSummaryResponse"];
 export type SchemaDocWriteRequest = components["schemas"]["DocWriteRequest"];
 export type SchemaDraftQuestion = components["schemas"]["DraftQuestion"];
+export type SchemaDraftRequest = components["schemas"]["DraftRequest"];
 export type SchemaDuplicateCheckRequest =
   components["schemas"]["DuplicateCheckRequest"];
 export type SchemaDuplicateFileQuery =
@@ -23249,7 +23488,6 @@ export type SchemaSupportedFormats = components["schemas"]["SupportedFormats"];
 export type SchemaSyncFolderResponse =
   components["schemas"]["SyncFolderResponse"];
 export type SchemaSyncObjectIn = components["schemas"]["SyncObjectIn"];
-export type SchemaSyncRequest = components["schemas"]["SyncRequest"];
 export type SchemaSyncResponse = components["schemas"]["SyncResponse"];
 export type SchemaTaskBoard = components["schemas"]["TaskBoard"];
 export type SchemaTaskCard = components["schemas"]["TaskCard"];
@@ -23351,6 +23589,7 @@ export type SchemaWebSourceSyncJobInfo =
   components["schemas"]["WebSourceSyncJobInfo"];
 export type SchemaWhiteboardPinRequest =
   components["schemas"]["WhiteboardPinRequest"];
+export type SchemaWork = components["schemas"]["Work"];
 export type SchemaWorksheetQuestion =
   components["schemas"]["WorksheetQuestion"];
 export type SchemaWorkspaceCreateRequest =
@@ -31849,7 +32088,7 @@ export interface operations {
     };
     readonly requestBody: {
       readonly content: {
-        readonly "application/json": components["schemas"]["SyncRequest"];
+        readonly "application/json": components["schemas"]["deeptutor__api__routers__marginnote4__SyncRequest"];
       };
     };
     readonly responses: {
@@ -39502,6 +39741,187 @@ export interface operations {
         };
         content: {
           readonly "application/json": components["schemas"]["PracticeAnalytics"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly douyin_history_api_question_notebook_practice_douyin_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly douyin_extract_api_question_notebook_practice_douyin_extract_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["DraftRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": readonly components["schemas"]["Clip"][];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly douyin_frames_api_question_notebook_practice_douyin_frames_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "multipart/form-data": components["schemas"]["Body_douyin_frames_api_question_notebook_practice_douyin_frames_post"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly douyin_preview_api_question_notebook_practice_douyin_preview_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["deeptutor__services__practice__douyin__SyncRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly douyin_sync_api_question_notebook_practice_douyin_sync_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["deeptutor__services__practice__douyin__SyncRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
         };
       };
       /** @description Validation Error */
@@ -52546,6 +52966,7 @@ export interface operations {
         readonly offset?: number;
         readonly q?: string;
         readonly subject?: string | null;
+        readonly textbook_section_id?: string | null;
       };
       readonly header?: {
         readonly Authorization?: string | null;

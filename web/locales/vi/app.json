@@ -7051,5 +7051,12 @@
   "Multipart question": "Câu hỏi nhiều phần",
   "Export format": "Định dạng xuất",
   "Export": "Xuất",
-  "LaTeX": "LaTeX"
+  "LaTeX": "LaTeX",
+  "Textbook index": "Mục lục sách giáo khoa",
+  "Not bound to a textbook index": "Không gắn với mục lục sách giáo khoa",
+  "No textbook index is available for this subject yet.": "Môn học này chưa có mục lục sách giáo khoa.",
+  "Bind files to a textbook section under this subject.": "Gắn tệp với một mục trong sách giáo khoa của môn học này.",
+  "Unknown textbook section": "Không nhận diện được mục sách giáo khoa",
+  "Textbook section does not belong to the selected subject": "Mục sách giáo khoa không thuộc môn học đã chọn.",
+  "Douyin favorites": "Video yêu thích trên Douyin"
 }

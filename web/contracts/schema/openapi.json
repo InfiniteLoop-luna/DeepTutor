@@ -1217,6 +1217,23 @@
         "title": "Body_create_question_lesson_api_question_notebook_practice_question_lessons__entry_id__post",
         "type": "object"
       },
+      "Body_douyin_frames_api_question_notebook_practice_douyin_frames_post": {
+        "properties": {
+          "frames": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Frames",
+            "type": "array"
+          }
+        },
+        "required": [
+          "frames"
+        ],
+        "title": "Body_douyin_frames_api_question_notebook_practice_douyin_frames_post",
+        "type": "object"
+      },
       "Body_import_docx_api_documents_import_docx_post": {
         "properties": {
           "file": {
@@ -1299,6 +1316,18 @@
               }
             ],
             "title": "Subject"
+          },
+          "textbook_section_id": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Textbook Section Id"
           }
         },
         "required": [
@@ -3101,6 +3130,162 @@
           }
         },
         "title": "ClientWindowBounds",
+        "type": "object"
+      },
+      "Clip": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Check",
+            "type": "string"
+          },
+          "derived_answer": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Derived Answer",
+            "type": "string"
+          },
+          "difficulty": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Difficulty",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "maximum": 86400.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "knowledge_points": {
+            "items": {
+              "maxLength": 20000,
+              "type": "string"
+            },
+            "maxItems": 18,
+            "title": "Knowledge Points",
+            "type": "array"
+          },
+          "location": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Location",
+            "type": "string"
+          },
+          "method": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Method",
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": {
+              "maxLength": 20000,
+              "type": "string"
+            },
+            "maxProperties": 10,
+            "propertyNames": {
+              "maxLength": 20000
+            },
+            "title": "Options",
+            "type": "object"
+          },
+          "pitfall": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Pitfall",
+            "type": "string"
+          },
+          "question": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Question",
+            "type": "string"
+          },
+          "question_type": {
+            "default": "short_answer",
+            "enum": [
+              "short_answer",
+              "single_choice",
+              "multi_choice",
+              "fill_blank",
+              "true_false"
+            ],
+            "title": "Question Type",
+            "type": "string"
+          },
+          "review_reason": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Review Reason",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "maximum": 86400.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "needs_review",
+              "note"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Summary",
+            "type": "string"
+          },
+          "supplement": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Supplement",
+            "type": "string"
+          },
+          "textbook_section_id": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Textbook Section Id",
+            "type": "string"
+          },
+          "video_answer": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Video Answer",
+            "type": "string"
+          },
+          "video_solution": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Video Solution",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "Clip",
         "type": "object"
       },
       "ClipRequest": {
@@ -5560,6 +5745,28 @@
         "title": "DraftQuestion",
         "type": "object"
       },
+      "DraftRequest": {
+        "properties": {
+          "text": {
+            "maxLength": 16000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "text"
+        ],
+        "title": "DraftRequest",
+        "type": "object"
+      },
       "DuplicateCheckRequest": {
         "properties": {
           "files": {
@@ -7164,7 +7371,7 @@
         "type": "object"
       },
       "GraphRagConfigUpdate": {
-        "description": "Partial update for GraphRAG query knobs (omitted fields kept).",
+        "description": "Partial update for GraphRAG query and extraction knobs (omitted fields kept).",
         "properties": {
           "community_level": {
             "anyOf": [
@@ -7187,6 +7394,20 @@
               }
             ],
             "title": "Dynamic Community Selection"
+          },
+          "entity_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Types"
           },
           "response_type": {
             "anyOf": [
@@ -8390,6 +8611,10 @@
             "title": "Subject",
             "type": "string"
           },
+          "textbook_section_id": {
+            "title": "Textbook Section Id",
+            "type": "string"
+          },
           "updated_at": {
             "title": "Updated At",
             "type": "number"
@@ -8399,6 +8624,7 @@
           "id",
           "sha256",
           "subject",
+          "textbook_section_id",
           "filename",
           "mime_type",
           "size_bytes",
@@ -8436,6 +8662,18 @@
               }
             ],
             "title": "Subject"
+          },
+          "textbook_section_id": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Textbook Section Id"
           }
         },
         "title": "LibraryFileUpdate",
@@ -17251,34 +17489,6 @@
         "title": "SyncObjectIn",
         "type": "object"
       },
-      "SyncRequest": {
-        "properties": {
-          "cursor": {
-            "default": "",
-            "maxLength": 256,
-            "title": "Cursor",
-            "type": "string"
-          },
-          "deleted_ids": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 2000,
-            "title": "Deleted Ids",
-            "type": "array"
-          },
-          "objects": {
-            "items": {
-              "$ref": "#/components/schemas/SyncObjectIn"
-            },
-            "maxItems": 2000,
-            "title": "Objects",
-            "type": "array"
-          }
-        },
-        "title": "SyncRequest",
-        "type": "object"
-      },
       "SyncResponse": {
         "properties": {
           "deleted": {
@@ -19887,6 +20097,18 @@
             ],
             "title": "Tags"
           },
+          "textbook_section_id": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Textbook Section Id"
+          },
           "title": {
             "anyOf": [
               {
@@ -20928,6 +21150,59 @@
         "title": "WhiteboardPinRequest",
         "type": "object"
       },
+      "Work": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "default": "",
+            "maxLength": 100,
+            "title": "Author",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Clip"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "default": "video",
+            "enum": [
+              "video",
+              "note"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "stage": {
+            "maxLength": 40,
+            "title": "Stage",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "video_id": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Video Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "video_id",
+          "title",
+          "stage",
+          "items"
+        ],
+        "title": "Work",
+        "type": "object"
+      },
       "WorksheetQuestion": {
         "properties": {
           "correct_answer": {
@@ -21262,6 +21537,34 @@
         "title": "LLMSelectionPayload",
         "type": "object"
       },
+      "deeptutor__api__routers__marginnote4__SyncRequest": {
+        "properties": {
+          "cursor": {
+            "default": "",
+            "maxLength": 256,
+            "title": "Cursor",
+            "type": "string"
+          },
+          "deleted_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2000,
+            "title": "Deleted Ids",
+            "type": "array"
+          },
+          "objects": {
+            "items": {
+              "$ref": "#/components/schemas/SyncObjectIn"
+            },
+            "maxItems": 2000,
+            "title": "Objects",
+            "type": "array"
+          }
+        },
+        "title": "SyncRequest",
+        "type": "object"
+      },
       "deeptutor__api__routers__memory__LLMSelectionPayload": {
         "properties": {
           "model_id": {
@@ -21300,6 +21603,24 @@
           "time_seconds"
         ],
         "title": "ProgressRequest",
+        "type": "object"
+      },
+      "deeptutor__services__practice__douyin__SyncRequest": {
+        "properties": {
+          "works": {
+            "items": {
+              "$ref": "#/components/schemas/Work"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Works",
+            "type": "array"
+          }
+        },
+        "required": [
+          "works"
+        ],
+        "title": "SyncRequest",
         "type": "object"
       }
     }
@@ -38650,7 +38971,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SyncRequest"
+                "$ref": "#/components/schemas/deeptutor__api__routers__marginnote4__SyncRequest"
               }
             }
           },
@@ -54638,6 +54959,368 @@
           }
         },
         "summary": "Practice Analytics",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/douyin": {
+      "get": {
+        "operationId": "douyin_history_api_question_notebook_practice_douyin_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Douyin History",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/douyin/extract": {
+      "post": {
+        "operationId": "douyin_extract_api_question_notebook_practice_douyin_extract_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Clip"
+                  },
+                  "title": "Response Douyin Extract Api Question Notebook Practice Douyin Extract Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Douyin Extract",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/douyin/frames": {
+      "post": {
+        "description": "Read selected question images locally before any model request.",
+        "operationId": "douyin_frames_api_question_notebook_practice_douyin_frames_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_douyin_frames_api_question_notebook_practice_douyin_frames_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Douyin Frames",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/douyin/preview": {
+      "post": {
+        "operationId": "douyin_preview_api_question_notebook_practice_douyin_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/deeptutor__services__practice__douyin__SyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Douyin Preview",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/douyin/sync": {
+      "post": {
+        "operationId": "douyin_sync_api_question_notebook_practice_douyin_sync_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/deeptutor__services__practice__douyin__SyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Douyin Sync",
         "tags": [
           "practice"
         ]
@@ -81694,6 +82377,23 @@
               "maxLength": 200,
               "title": "Q",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "textbook_section_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Textbook Section Id"
             }
           },
           {

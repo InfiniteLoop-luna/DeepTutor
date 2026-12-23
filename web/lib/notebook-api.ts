@@ -418,9 +418,9 @@ export interface CurriculumKnowledgeBaseOption {
   provenance_label?: string;
 }
 
-export async function getTextbookCatalog(): Promise<TextbookCatalog> {
+export async function getTextbookCatalog(signal?: AbortSignal): Promise<TextbookCatalog> {
   return expectJson<TextbookCatalog>(
-    await apiFetch(apiUrl("/api/question-notebook/curriculum"), { cache: "no-store" }),
+    await apiFetch(apiUrl("/api/question-notebook/curriculum"), { cache: "no-store", signal }),
   );
 }
 

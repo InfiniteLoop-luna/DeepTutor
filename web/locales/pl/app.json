@@ -7073,5 +7073,12 @@
   "Multipart question": "Zadanie wieloczęściowe",
   "Export format": "Format eksportu",
   "Export": "Eksportuj",
-  "LaTeX": "LaTeX"
+  "LaTeX": "LaTeX",
+  "Textbook index": "Indeks podręcznika",
+  "Not bound to a textbook index": "Nie powiązano z indeksem podręcznika",
+  "No textbook index is available for this subject yet.": "Dla tego przedmiotu nie ma jeszcze dostępnego indeksu podręcznika.",
+  "Bind files to a textbook section under this subject.": "Powiąż pliki z sekcją podręcznika dla tego przedmiotu.",
+  "Unknown textbook section": "Nieznana sekcja podręcznika",
+  "Textbook section does not belong to the selected subject": "Sekcja podręcznika nie należy do wybranego przedmiotu.",
+  "Douyin favorites": "Ulubione z Douyin"
 }

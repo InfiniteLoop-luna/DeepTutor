@@ -17,7 +17,17 @@ export function useSceneTitle() {
         : t("Solution step {{step}}", { step: index }));
 }
 
-export const LessonText = memo(function LessonText({ markdown, size }: { markdown: string; size: number }) {
+const VISUAL_TEXT_CLASS = "[--foreground:#17233b] [--muted-foreground:#536461]";
+
+export const LessonText = memo(function LessonText({
+  markdown,
+  size,
+  className = "",
+}: {
+  markdown: string;
+  size: number;
+  className?: string;
+}) {
   return (
     <MarkdownRenderer
       content={markdown}
@@ -28,7 +38,7 @@ export const LessonText = memo(function LessonText({ markdown, size }: { markdow
       enableCode={false}
       enableMermaid={false}
       allowHtml={false}
-      className="!text-inherit [&_p]:!my-0 [&_.katex-display]:my-1"
+      className={`!text-inherit [&_p]:!my-0 [&_.katex-display]:my-1 ${className}`}
     />
   );
 });
@@ -195,7 +205,11 @@ function IntervalLine({ interval, size }: { interval: NonNullable<LessonBeat["in
       ].map(mark => (
         <div key={mark.position} className={`absolute top-[12px] -translate-x-1/2 text-center ${mark.position}`}>
           <div className={`mx-auto size-4 rounded-full border-[3px] border-[#267a66] ${mark.closed ? "bg-[#267a66]" : "bg-[#f6faf8]"}`} />
-          <LessonText markdown={"$" + mark.label + "$"} size={size} />
+          <LessonText
+            markdown={"$" + mark.label + "$"}
+            size={size}
+            className={VISUAL_TEXT_CLASS}
+          />
         </div>
       ))}
     </div>
@@ -219,7 +233,7 @@ export function LessonVisual({ beat, size = 16 }: { beat: LessonBeat; size?: num
         <li key={index}>
           {index > 0 && <ArrowDown aria-hidden size={size} className="mx-auto mb-1 text-[#267a66]" />}
           <div className="rounded-md border border-[#d5e1db] bg-white px-2 py-1.5">
-            <LessonText markdown={node} size={size} />
+            <LessonText markdown={node} size={size} className={VISUAL_TEXT_CLASS} />
           </div>
         </li>
       ))}

@@ -6960,5 +6960,12 @@
   "Multipart question": "Запитання з кількох частин",
   "Export format": "Формат експорту",
   "Export": "Експортувати",
-  "LaTeX": "LaTeX"
+  "LaTeX": "LaTeX",
+  "Textbook index": "Покажчик підручника",
+  "Not bound to a textbook index": "Не прив’язано до покажчика підручника",
+  "No textbook index is available for this subject yet.": "Для цього предмета ще немає доступного покажчика підручника.",
+  "Bind files to a textbook section under this subject.": "Прив’яжіть файли до розділу підручника з цього предмета.",
+  "Unknown textbook section": "Невідомий розділ підручника",
+  "Textbook section does not belong to the selected subject": "Розділ підручника не належить до вибраного предмета.",
+  "Douyin favorites": "Обране в Douyin"
 }

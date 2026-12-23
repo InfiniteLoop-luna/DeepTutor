@@ -27,10 +27,11 @@ import { OpenedPracticePapers, PracticePaperView } from "./PracticePaperView";
 import { PracticeInsights } from "./PracticeInsights";
 import { TodayReviewFilters } from "./TodayReviewFilters";
 import { LocalExerciseBank, LocalExerciseWorkspace } from "./LocalExerciseBank";
+import { DouyinFavorites } from "./DouyinFavorites";
 
-type CollectionView = "bank" | "local" | "mistakes" | "documents" | "sets";
+type CollectionView = "bank" | "local" | "mistakes" | "documents" | "sets" | "douyin";
 
-const LIBRARY_VIEWS: CollectionView[] = ["bank", "local", "mistakes", "documents", "sets"];
+const LIBRARY_VIEWS: CollectionView[] = ["bank", "local", "mistakes", "documents", "sets", "douyin"];
 const PRACTICE_VIEWS: CollectionView[] = ["bank", "mistakes"];
 const VIEW_LABELS: Record<CollectionView, string> = {
   bank: "Question Bank",
@@ -38,6 +39,7 @@ const VIEW_LABELS: Record<CollectionView, string> = {
   mistakes: "Mistakes",
   documents: "Sources and import",
   sets: "Practice sets",
+  douyin: "Douyin favorites",
 };
 
 /** Shared collections and imports; both surfaces can start a manual practice session. */
@@ -331,7 +333,9 @@ function PracticeCollectionPage({
             ))}
           </div>
           <div id="practice-collection" role="tabpanel" aria-labelledby={`practice-tab-${tab}`}>
-            {tab === "local" ? (
+            {tab === "douyin" ? (
+              <DouyinFavorites key={workspaceId} workspaceId={workspaceId} onImported={imported} />
+            ) : tab === "local" ? (
               <LocalExerciseBank />
             ) : tab === "documents" ? (
               <QuestionBankImportWorkspace

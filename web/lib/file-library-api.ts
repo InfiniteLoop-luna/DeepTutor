@@ -11,6 +11,7 @@ const LIBRARY = '/files/library'
 export function listSubjectFiles({
   workspaceId,
   subject,
+  textbookSectionId,
   query,
   limit = 30,
   offset = 0,
@@ -18,6 +19,7 @@ export function listSubjectFiles({
 }: {
   workspaceId?: string
   subject?: string
+  textbookSectionId?: string
   query?: string
   limit?: number
   offset?: number
@@ -25,6 +27,7 @@ export function listSubjectFiles({
 } = {}) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
   if (subject) params.set('subject', subject)
+  if (textbookSectionId !== undefined) params.set('textbook_section_id', textbookSectionId)
   if (query) params.set('q', query)
   return requestJson<LibraryCatalog>(scopedUrl(`${LIBRARY}/catalog?${params}`, workspaceId), {
     cache: 'no-store',
@@ -32,10 +35,16 @@ export function listSubjectFiles({
   })
 }
 
-export function uploadSubjectFile(file: File, subject: string, workspaceId: string) {
+export function uploadSubjectFile(
+  file: File,
+  subject: string,
+  workspaceId: string,
+  textbookSectionId = '',
+) {
   const form = new FormData()
   form.append('file', file)
   form.append('subject', subject)
+  form.append('textbook_section_id', textbookSectionId)
   form.append('mime_type', file.type)
   return requestJson<LibraryFile>(scopedUrl(LIBRARY, workspaceId), {
     method: 'POST',

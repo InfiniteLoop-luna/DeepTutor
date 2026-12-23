@@ -7051,5 +7051,12 @@
   "Multipart question": "Mehrteilige Aufgabe",
   "Export format": "Exportformat",
   "Export": "Exportieren",
-  "LaTeX": "LaTeX"
+  "LaTeX": "LaTeX",
+  "Textbook index": "Lehrbuchindex",
+  "Not bound to a textbook index": "Keinem Lehrbuchindex zugeordnet",
+  "No textbook index is available for this subject yet.": "Für dieses Fach ist noch kein Lehrbuchindex verfügbar.",
+  "Bind files to a textbook section under this subject.": "Ordnet Dateien einem Lehrbuchabschnitt dieses Fachs zu.",
+  "Unknown textbook section": "Unbekannter Lehrbuchabschnitt",
+  "Textbook section does not belong to the selected subject": "Der Lehrbuchabschnitt gehört nicht zum ausgewählten Fach.",
+  "Douyin favorites": "Douyin-Favoriten"
 }

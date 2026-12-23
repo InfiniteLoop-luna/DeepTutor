@@ -7069,5 +7069,12 @@
   "Multipart question": "Domanda in più parti",
   "Export format": "Formato di esportazione",
   "Export": "Esporta",
-  "LaTeX": "LaTeX"
+  "LaTeX": "LaTeX",
+  "Textbook index": "Indice del libro di testo",
+  "Not bound to a textbook index": "Non associato a un indice del libro di testo",
+  "No textbook index is available for this subject yet.": "Non è ancora disponibile un indice del libro di testo per questa materia.",
+  "Bind files to a textbook section under this subject.": "Associa i file a una sezione del libro di testo di questa materia.",
+  "Unknown textbook section": "Sezione del libro di testo sconosciuta",
+  "Textbook section does not belong to the selected subject": "La sezione del libro di testo non appartiene alla materia selezionata.",
+  "Douyin favorites": "Preferiti di Douyin"
 }

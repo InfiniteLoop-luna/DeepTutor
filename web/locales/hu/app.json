@@ -7051,5 +7051,12 @@
   "Multipart question": "Többrészes kérdés",
   "Export format": "Exportálási formátum",
   "Export": "Exportálás",
-  "LaTeX": "LaTeX"
+  "LaTeX": "LaTeX",
+  "Textbook index": "Tankönyvmutató",
+  "Not bound to a textbook index": "Nincs tankönyvmutatóhoz rendelve",
+  "No textbook index is available for this subject yet.": "Ehhez a tantárgyhoz még nem érhető el tankönyvmutató.",
+  "Bind files to a textbook section under this subject.": "A fájlok ehhez a tantárgyhoz tartozó tankönyvi fejezethez rendelhetők.",
+  "Unknown textbook section": "Ismeretlen tankönyvi szakasz",
+  "Textbook section does not belong to the selected subject": "A tankönyvi szakasz nem a kiválasztott tantárgyhoz tartozik.",
+  "Douyin favorites": "Douyin-kedvencek"
 }

@@ -1,7 +1,7 @@
 'use client'
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { Download, FolderOpen, Pencil, Search, Trash2, Upload } from 'lucide-react'
+import { BookOpen, Download, FolderOpen, Pencil, Search, Trash2, Upload } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { PageHeader, pageActionClass } from '@/components/layout/FeaturePage'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -17,7 +17,9 @@ import {
   listSubjectFiles,
   restoreSubjectFile,
 } from '@/lib/file-library-api'
+import { getTextbookCatalog, type TextbookCatalog } from '@/lib/notebook-api'
 import { notify } from '@/lib/notifications'
+import { textbookReferenceLabel } from '@/lib/textbook-catalog'
 import { Tooltip } from '@/shared/ui/Tooltip'
 import { SubjectFileDialog } from './SubjectFileDialog'
 
@@ -39,6 +41,7 @@ export function SubjectFilesSection() {
     catalog?: LibraryCatalog
     error?: string
   }>()
+  const [textbookCatalog, setTextbookCatalog] = useState<TextbookCatalog | null>(null)
   const [form, setForm] = useState<{ file?: LibraryFile } | null>(null)
   const [deleting, setDeleting] = useState<LibraryFile | null>(null)
   const [removed, setRemoved] = useState<LibraryFile | null>(null)
@@ -71,6 +74,18 @@ export function SubjectFilesSection() {
       })
     return () => controller.abort()
   }, [workspaceId, subject, query, offset, requestKey])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    getTextbookCatalog(controller.signal)
+      .then(catalog => {
+        if (!controller.signal.aborted) setTextbookCatalog(catalog)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setTextbookCatalog(null)
+      })
+    return () => controller.abort()
+  }, [])
 
   const catalog = result?.catalog
   const current = result?.key === requestKey ? result : undefined
@@ -254,6 +269,17 @@ export function SubjectFilesSection() {
                           </p>
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-[var(--muted-foreground)]">
                             {!subject && <span>{subjectName(file.subject)}</span>}
+                            {file.textbook_section_id && (
+                              <span className="inline-flex min-w-0 items-center gap-1">
+                                <BookOpen size={11} aria-hidden />
+                                <span className="break-words">
+                                  {textbookReferenceLabel(
+                                    textbookCatalog,
+                                    file.textbook_section_id
+                                  ) || file.textbook_section_id}
+                                </span>
+                              </span>
+                            )}
                             <span>{formatBytes(file.size_bytes)}</span>
                             <time dateTime={new Date(file.created_at * 1000).toISOString()}>
                               {date.format(file.created_at * 1000)}
@@ -334,6 +360,7 @@ export function SubjectFilesSection() {
         <SubjectFileDialog
           file={form.file}
           subjects={subjects}
+          textbookCatalog={textbookCatalog}
           initialSubject={subject || subjects[0]?.id || ''}
           maxUploadBytes={catalog.max_upload_bytes}
           workspaceId={workspaceId}

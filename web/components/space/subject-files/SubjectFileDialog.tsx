@@ -1,13 +1,18 @@
 'use client'
 
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useMemo, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import Modal from '@/components/common/Modal'
 import { pageActionClass } from '@/components/layout/FeaturePage'
 import type { SchemaLibraryFile as LibraryFile } from '@/contracts/generated/api'
 import { formatBytes } from '@/lib/doc-attachments'
 import { updateSubjectFile, uploadSubjectFile } from '@/lib/file-library-api'
+import type { TextbookCatalog } from '@/lib/notebook-api'
 import { notify } from '@/lib/notifications'
+import {
+  textbookReferenceLabel,
+  textbookSectionsForSubject,
+} from '@/lib/textbook-catalog'
 
 const FIELD_CLASS =
   'w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]'
@@ -17,6 +22,7 @@ type PendingFile = { file: File; error?: string }
 export function SubjectFileDialog({
   file,
   subjects,
+  textbookCatalog,
   initialSubject,
   maxUploadBytes,
   workspaceId,
@@ -25,6 +31,7 @@ export function SubjectFileDialog({
 }: {
   file?: LibraryFile
   subjects: { id: string; label: string }[]
+  textbookCatalog: TextbookCatalog | null
   initialSubject: string
   maxUploadBytes: number
   workspaceId: string
@@ -33,15 +40,55 @@ export function SubjectFileDialog({
 }) {
   const { t } = useTranslation()
   const formId = useId()
+  const textbookSelectId = useId()
   const [subject, setSubject] = useState(file?.subject ?? initialSubject)
+  const [textbookSectionId, setTextbookSectionId] = useState(
+    file?.textbook_section_id ?? ''
+  )
   const [filename, setFilename] = useState(file?.filename ?? '')
   const [files, setFiles] = useState<PendingFile[]>([])
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState('')
   const name = filename.trim()
+  const originalSection = file?.textbook_section_id ?? ''
+  const subjectSections = useMemo(
+    () => textbookSectionsForSubject(textbookCatalog, subject),
+    [textbookCatalog, subject]
+  )
+  const textbookGroups = useMemo(() => {
+    const groups = new Map<
+      string,
+      { key: string; label: string; options: { id: string; label: string }[] }
+    >()
+    for (const item of subjectSections) {
+      const edition = item.subject.edition.trim()
+      const key = `${edition}:${item.volume.id}`
+      let group = groups.get(key)
+      if (!group) {
+        group = {
+          key,
+          label: edition ? `${edition} · ${item.volume.title}` : item.volume.title,
+          options: [],
+        }
+        groups.set(key, group)
+      }
+      group.options.push({
+        id: item.section.id,
+        label: `${item.chapter.number} ${item.chapter.title} · ${item.section.number} ${item.section.title}`,
+      })
+    }
+    return [...groups.values()]
+  }, [subjectSections])
+  const selectedSectionMissing = Boolean(
+    textbookSectionId &&
+      !subjectSections.some(item => item.section.id === textbookSectionId)
+  )
   const hasChanges = file
-    ? name.length > 0 && (name !== file.filename || subject !== file.subject)
+    ? name.length > 0 &&
+      (name !== file.filename ||
+        subject !== file.subject ||
+        textbookSectionId !== originalSection)
     : files.length > 0
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -56,6 +103,8 @@ export function SubjectFileDialog({
           {
             filename: name === file.filename ? undefined : name,
             subject: subject === file.subject ? undefined : subject,
+            textbook_section_id:
+              textbookSectionId === originalSection ? undefined : textbookSectionId,
           },
           workspaceId
         )
@@ -73,7 +122,7 @@ export function SubjectFileDialog({
             continue
           }
           try {
-            await uploadSubjectFile(item.file, subject, workspaceId)
+            await uploadSubjectFile(item.file, subject, workspaceId, textbookSectionId)
           } catch (failure) {
             failed.push({
               file: item.file,
@@ -130,7 +179,10 @@ export function SubjectFileDialog({
             className={FIELD_CLASS}
             value={subject}
             disabled={busy}
-            onChange={event => setSubject(event.target.value)}
+            onChange={event => {
+              setSubject(event.target.value)
+              setTextbookSectionId('')
+            }}
           >
             {subjects.map(option => (
               <option key={option.id} value={option.id}>
@@ -139,6 +191,40 @@ export function SubjectFileDialog({
             ))}
           </select>
         </label>
+        <div className="space-y-1.5 text-sm font-medium">
+          <label htmlFor={textbookSelectId} className="block">
+            {t('Textbook index')}
+          </label>
+          <select
+            id={textbookSelectId}
+            className={FIELD_CLASS}
+            value={textbookSectionId}
+            disabled={busy}
+            onChange={event => setTextbookSectionId(event.target.value)}
+          >
+            <option value="">{t('Not bound to a textbook index')}</option>
+            {selectedSectionMissing && (
+              <option value={textbookSectionId}>
+                {textbookReferenceLabel(textbookCatalog, textbookSectionId) ||
+                  textbookSectionId}
+              </option>
+            )}
+            {textbookGroups.map(group => (
+              <optgroup key={group.key} label={group.label}>
+                {group.options.map(option => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          <p className="text-xs font-normal text-[var(--muted-foreground)]">
+            {subjectSections.length === 0
+              ? t('No textbook index is available for this subject yet.')
+              : t('Bind files to a textbook section under this subject.')}
+          </p>
+        </div>
         {file ? (
           <label className="block space-y-1.5 text-sm font-medium">
             <span>{t('File name')}</span>

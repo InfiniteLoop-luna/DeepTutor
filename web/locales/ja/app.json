@@ -7051,5 +7051,12 @@
   "Multipart question": "複数の小問を含む問題",
   "Export format": "エクスポート形式",
   "Export": "エクスポート",
-  "LaTeX": "LaTeX"
+  "LaTeX": "LaTeX",
+  "Textbook index": "教科書の索引",
+  "Not bound to a textbook index": "教科書の索引に紐付けない",
+  "No textbook index is available for this subject yet.": "この教科では利用できる教科書の索引がまだありません。",
+  "Bind files to a textbook section under this subject.": "この教科の教科書セクションに資料を紐付けます。",
+  "Unknown textbook section": "教科書セクションを認識できません",
+  "Textbook section does not belong to the selected subject": "この教科書セクションは選択した教科に属していません。",
+  "Douyin favorites": "Douyin のお気に入り"
 }

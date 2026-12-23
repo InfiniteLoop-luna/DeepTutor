@@ -7051,5 +7051,12 @@
   "Multipart question": "Çok bölümlü soru",
   "Export format": "Dışa aktarma biçimi",
   "Export": "Dışa aktar",
-  "LaTeX": "LaTeX"
+  "LaTeX": "LaTeX",
+  "Textbook index": "Ders kitabı dizini",
+  "Not bound to a textbook index": "Ders kitabı dizinine bağlı değil",
+  "No textbook index is available for this subject yet.": "Bu ders için henüz bir ders kitabı dizini yok.",
+  "Bind files to a textbook section under this subject.": "Dosyaları bu derse ait bir ders kitabı bölümüne bağlayın.",
+  "Unknown textbook section": "Bilinmeyen ders kitabı bölümü",
+  "Textbook section does not belong to the selected subject": "Ders kitabı bölümü seçilen derse ait değil.",
+  "Douyin favorites": "Douyin favorileri"
 }

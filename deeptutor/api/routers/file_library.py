@@ -19,6 +19,7 @@ each user sees only their own files.
 from __future__ import annotations
 
 import asyncio
+import logging
 import mimetypes
 
 from fastapi import (
@@ -36,19 +37,27 @@ from pydantic import BaseModel, Field
 from deeptutor.api.routers.auth import require_auth
 from deeptutor.services.auth import TokenPayload
 from deeptutor.services.storage import file_library as _fl
-from deeptutor.services.workbench.taxonomy import SUBJECT_OPTIONS, normalize_subject
+from deeptutor.services.workbench.taxonomy import (
+    SUBJECT_BY_ID,
+    SUBJECT_OPTIONS,
+    normalize_subject,
+)
 from deeptutor.utils.document_validator import DocumentValidator
 from deeptutor.utils.filenames import safe_filename
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 _MAX_UPLOAD_BYTES = DocumentValidator.MAX_FILE_SIZE
 _MAX_FILENAME_LENGTH = 255
+_MAX_TEXTBOOK_SECTION_LENGTH = 80
 
 
 class LibraryFile(BaseModel):
     id: str
     sha256: str
     subject: str
+    textbook_section_id: str
     filename: str
     mime_type: str
     size_bytes: int
@@ -78,6 +87,7 @@ class LibraryCatalog(BaseModel):
 class LibraryFileUpdate(BaseModel):
     filename: str | None = Field(default=None, max_length=_MAX_FILENAME_LENGTH)
     subject: str | None = Field(default=None, max_length=64)
+    textbook_section_id: str | None = Field(default=None, max_length=_MAX_TEXTBOOK_SECTION_LENGTH)
 
 
 def _get_store():
@@ -107,6 +117,71 @@ def _library_filename(raw: str) -> str:
     return name
 
 
+def _volumes_contain_node(volumes, node_id: str) -> bool:
+    for volume in volumes:
+        if volume.id == node_id:
+            return True
+        for chapter in volume.chapters:
+            if chapter.id == node_id or any(section.id == node_id for section in chapter.sections):
+                return True
+    return False
+
+
+def _textbook_node_owner(node_id: str) -> str | None:
+    """Return the curriculum subject that owns a textbook index node."""
+    try:
+        from deeptutor.services.practice.curriculum import get_curriculum
+
+        if _volumes_contain_node(get_curriculum().volumes, node_id):
+            return "math"
+    except Exception:  # pragma: no cover - defensive fallback
+        logger.warning("Could not read built-in curriculum", exc_info=True)
+    try:
+        from deeptutor.services.practice.curriculum import get_question_bank_catalog
+        from deeptutor.services.session import get_sqlite_session_store
+
+        try:
+            db_path = get_sqlite_session_store().db_path
+        except Exception:
+            db_path = None
+        subjects = get_question_bank_catalog(db_path=db_path).subjects
+    except Exception:
+        logger.warning(
+            "Could not load curriculum catalog for textbook validation",
+            exc_info=True,
+        )
+        return None
+    for subject in subjects:
+        if subject.id == "math":
+            continue
+        if _volumes_contain_node(subject.volumes, node_id):
+            return subject.id
+    return None
+
+
+def _resolve_textbook_section(
+    raw: str | None, subject: str | None
+) -> tuple[str | None, str | None]:
+    """Validate a textbook index node and keep it aligned with the subject."""
+    if raw is None:
+        return None, subject
+    clean = raw.strip()
+    if not clean:
+        return "", subject
+    owner = _textbook_node_owner(clean)
+    if owner is None:
+        raise HTTPException(status_code=422, detail="Unknown textbook section")
+    if subject is None:
+        if owner in SUBJECT_BY_ID:
+            subject = owner
+    elif owner != subject:
+        raise HTTPException(
+            status_code=422,
+            detail="Textbook section does not belong to the selected subject",
+        )
+    return clean, subject
+
+
 # ── endpoints ──────────────────────────────────────────────────────────────
 
 
@@ -128,10 +203,14 @@ async def add_library_file(
     filename: str = Form("", description="Override the uploaded filename"),
     mime_type: str = Form("", max_length=255),
     subject: str | None = Form(default=None, max_length=64),
+    textbook_section_id: str | None = Form(default=None, max_length=_MAX_TEXTBOOK_SECTION_LENGTH),
     _auth: TokenPayload = Depends(require_auth),
 ) -> dict:
     """Upload a file, reusing an active copy of the same content in the selected subject."""
     selected = _subject_id(subject)
+    section, selected = await asyncio.to_thread(
+        _resolve_textbook_section, textbook_section_id, selected
+    )
     name = _library_filename(filename or file.filename or "")
     if file.size is not None and file.size > _MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="File is too large")
@@ -143,6 +222,7 @@ async def add_library_file(
         filename=name,
         mime_type=mime_type,
         subject=selected,
+        textbook_section_id=section,
     )
 
 
@@ -150,13 +230,16 @@ async def add_library_file(
 async def list_library_catalog(
     subject: str | None = Query(default=None, max_length=64),
     q: str = Query(default="", max_length=200),
+    textbook_section_id: str | None = Query(default=None, max_length=_MAX_TEXTBOOK_SECTION_LENGTH),
     limit: int = Query(default=40, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     _auth: TokenPayload = Depends(require_auth),
 ) -> LibraryCatalog:
     """List active files with subject counts for the current workspace."""
+    selected = _subject_id(subject)
+    section, _ = await asyncio.to_thread(_resolve_textbook_section, textbook_section_id, selected)
     files, counts, matches, start = await _get_store().catalog(
-        _subject_id(subject), q.strip(), limit, offset
+        selected, q.strip(), limit, offset, section
     )
     return LibraryCatalog(
         files=[LibraryFile.model_validate(row) for row in files],
@@ -210,12 +293,34 @@ async def update_library_file(
 ) -> dict:
     """Rename or refile an active file."""
     name = _library_filename(payload.filename) if payload.filename is not None else None
+    requested_subject = _subject_id(payload.subject)
+    store = _get_store()
+    existing = await store.get_file(file_id)
+    if existing is None or existing.get("is_deleted"):
+        raise HTTPException(status_code=404, detail="File not found")
+    target_subject = requested_subject if requested_subject is not None else existing["subject"]
+    section: str | None = None
+    if payload.textbook_section_id is not None:
+        section, _ = await asyncio.to_thread(
+            _resolve_textbook_section, payload.textbook_section_id, target_subject
+        )
+    elif requested_subject is not None and existing.get("textbook_section_id"):
+        # Moving a file to another subject drops an index from the old subject.
+        try:
+            section, _ = await asyncio.to_thread(
+                _resolve_textbook_section,
+                existing["textbook_section_id"],
+                target_subject,
+            )
+        except HTTPException:
+            section = ""
     try:
-        entry = await _get_store().update_file(
+        entry = await store.update_file(
             file_id,
             filename=name,
             mime_type=_mime_type(name) if name is not None else None,
-            subject=_subject_id(payload.subject),
+            subject=requested_subject,
+            textbook_section_id=section,
         )
     except _fl.FileLibraryContentConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

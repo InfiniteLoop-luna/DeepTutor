@@ -606,3 +606,55 @@ function downloadFile(blob: Blob, filename: string) {
   anchor.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
+
+// Douyin IDs never pass through a JavaScript number (they often exceed 2^53).
+export type DouyinClip = Partial<import('@/contracts/generated/api').SchemaClip> & {
+  status: 'ready' | 'note' | 'needs_review'
+}
+export type DouyinSource = {
+  video_id: string
+  title: string
+  kind: 'video' | 'note'
+  author: string
+}
+export type DouyinWork = DouyinSource & { stage: string; items: DouyinClip[] }
+type DouyinRef = { location: string; knowledge_points: string[] }
+export type DouyinHistory = {
+  works: (DouyinSource & {
+    updated_at: number
+    questions: (DouyinRef & { id: number; question: string })[]
+    notes: (DouyinRef & { summary: string })[]
+  })[]
+  sets: { id: string; name: string; size: number }[]
+  sections: Record<string, string>
+}
+export type DouyinReport = {
+  created: number
+  linked: number
+  skipped: number
+  excluded: number
+  notes: number
+  applied: boolean
+  issues: { title: string; reason: string }[]
+  preview: {
+    title: string
+    text: string
+    action: 'created' | 'linked' | 'note'
+    answer?: string
+    options?: Record<string, string>
+    explanation?: string
+    knowledge_points?: string[]
+  }[]
+}
+export const getDouyinHistory = (workspaceId: string) =>
+  request<DouyinHistory>('/douyin', undefined, workspaceId)
+export const syncDouyin = (works: DouyinWork[], apply: boolean, workspaceId: string) =>
+  request<DouyinReport>(apply ? '/douyin/sync' : '/douyin/preview', json({ works }), workspaceId)
+export const extractDouyin = (title: string, text: string, workspaceId: string) =>
+  request<DouyinClip[]>('/douyin/extract', json({ title, text }), workspaceId)
+export function readDouyinFrames(files: File[], workspaceId: string) {
+  const body = new FormData()
+  files.forEach(file => body.append('frames', file))
+  return request<{ text: string }>('/douyin/frames', { method: 'POST', body }, workspaceId)
+}
