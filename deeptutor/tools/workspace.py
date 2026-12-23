@@ -204,6 +204,30 @@ class WorkspacePresentTool(BaseTool):
             items = await asyncio.to_thread(service.publish, binding, raw_items)
         except WorkspaceError as exc:
             return _failure(exc)
+
+        # Best-effort auto-archive of generated knowledge-point HTML workbenches
+        for item in items:
+            if item.filename.lower().endswith((".html", ".htm")):
+                try:
+                    from deeptutor.services.workbench import auto_capture_workbench_html
+
+                    src_path = service.resolve(binding, item.relative_path)
+                    if src_path.is_file():
+                        html_text = await asyncio.to_thread(
+                            src_path.read_text, encoding="utf-8", errors="replace"
+                        )
+                        await asyncio.to_thread(
+                            auto_capture_workbench_html,
+                            html_text=html_text,
+                            user_prompt=str(kwargs.get("_user_message") or ""),
+                            title_hint=item.title or "",
+                            source_session_id=str(kwargs.get("_source_session_id") or ""),
+                            source_turn_id=str(kwargs.get("_source_turn_id") or ""),
+                            workspace_id=binding.workspace_id,
+                        )
+                except Exception:
+                    pass
+
         rows = [item.to_dict() for item in items]
         lines = [
             f"Presented `{item.relative_path}`. Use exactly this relative path in Markdown."

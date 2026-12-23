@@ -1,0 +1,25 @@
+{
+  "name": "deeptutor-desktop-client",
+  "productName": "DeepTutor",
+  "version": "1.7.4",
+  "private": true,
+  "description": "DeepTutor Remote Desktop Client — configurable server connection with full server-synced client state",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "src/main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "package": "node scripts/package.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.0",
+    "electron": "45.1.0"
+  },
+  "overrides": {
+    "@electron/asar": {
+      "glob": "14.0.2",
+      "minimatch": "11.0.1"
+    }
+  }
+}

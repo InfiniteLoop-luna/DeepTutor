@@ -5,39 +5,90 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { ArrowRight, CalendarCheck, Check, ClipboardList, FileUp, Loader2 } from "lucide-react";
 import { QuestionBankSection } from "@/components/space/question-bank";
+import { QuestionBankImportWorkspace } from "./QuestionBankImportWorkspace";
+import { PracticeSets } from "@/components/space/question-bank/PracticeSets";
 import SpaceSectionHeader from "@/components/space/SpaceSectionHeader";
 import { practiceRoute, questionBankRoute } from "@/lib/learning-routes";
-import { getPracticeQueue, getPracticeSummary, type PracticeSummary } from "@/lib/practice-api";
+import { randomUuid } from "@/lib/random-uuid";
+import { activeWorkspaceId, workspaceIdOf } from "@/lib/workspace-scope";
+import {
+  getPracticeQueue,
+  getPracticeSummary,
+  openPracticePaper,
+  startPracticeExam,
+  type PracticeQueueFilter,
+  type PracticeSummary,
+} from "@/lib/practice-api";
 import { LearningErrorState, LearningShell } from "../LearningShell";
 import { ReviewHome } from "./ReviewHome";
-import { PracticeImport } from "./PracticeImport";
 import { PracticeSession } from "./PracticeSession";
+import { ExamSession } from "./ExamSession";
+import { OpenedPracticePapers, PracticePaperView } from "./PracticePaperView";
 import { PracticeInsights } from "./PracticeInsights";
+import { TodayReviewFilters } from "./TodayReviewFilters";
+import { LocalExerciseBank, LocalExerciseWorkspace } from "./LocalExerciseBank";
+import { DouyinFavorites } from "./DouyinFavorites";
+
+type CollectionView = "bank" | "local" | "mistakes" | "documents" | "sets" | "douyin";
+
+const LIBRARY_VIEWS: CollectionView[] = ["bank", "local", "mistakes", "documents", "sets", "douyin"];
+const PRACTICE_VIEWS: CollectionView[] = ["bank", "mistakes"];
+const VIEW_LABELS: Record<CollectionView, string> = {
+  bank: "Question Bank",
+  local: "Local exercise bank",
+  mistakes: "Mistakes",
+  documents: "Sources and import",
+  sets: "Practice sets",
+  douyin: "Douyin favorites",
+};
 
 /** Shared collections and imports; both surfaces can start a manual practice session. */
 export function PracticePage({ mode = "practice" }: { mode?: "practice" | "library" }) {
   const search = useSearchParams();
-  if (mode === "practice" && !search.has("question")) return <ReviewHome />;
+  const examId = search.get("exam");
+  if (mode === "practice" && examId) {
+    const workspaceId = workspaceIdOf(search) ?? activeWorkspaceId();
+    return <ExamSession key={JSON.stringify([workspaceId, examId])} id={examId} workspaceId={workspaceId} />;
+  }
+  const paperId = search.get("paper");
+  if (mode === "practice" && paperId) {
+    const workspaceId = workspaceIdOf(search) ?? activeWorkspaceId();
+    return <PracticePaperView key={JSON.stringify([workspaceId, paperId])} id={paperId} workspaceId={workspaceId} />;
+  }
+  if (mode === "practice" && !search.has("question")) {
+    return search.get("view") === "local" ? <LocalExerciseWorkspace /> : <ReviewHome />;
+  }
   return <PracticeCollectionPage mode={mode} initialImport={search.get("create") === "1"} />;
 }
 
-function PracticeCollectionPage({ mode, initialImport }: { mode: "practice" | "library"; initialImport: boolean }) {
+function PracticeCollectionPage({
+  mode,
+  initialImport,
+}: {
+  mode: "practice" | "library";
+  initialImport: boolean;
+}) {
   const { t } = useTranslation();
   const libraryOnly = mode === "library";
   const pageRoute = libraryOnly ? questionBankRoute : practiceRoute;
   const router = useRouter();
   const search = useSearchParams();
-  const tab = search.get("view") === "mistakes" ? "mistakes" : "bank";
+  const workspaceId = workspaceIdOf(search) ?? activeWorkspaceId();
+  const paperRequest = useRef<{ key: string; id: string } | null>(null);
+  const views = libraryOnly ? LIBRARY_VIEWS : PRACTICE_VIEWS;
+  const tab = views.find(view => view === search.get("view")) ?? "bank";
+  const pdfSourceId = tab === "bank" ? (search.get("pdf_source") ?? undefined) : undefined;
   const [summary, setSummary] = useState<PracticeSummary | null>(null);
   const [error, setError] = useState("");
   const [importOpen, setImportOpen] = useState(initialImport);
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
   const [session, setSession] = useState<number[] | null>(() => {
-    const id = Number(search.get('question'));
+    const id = Number(search.get("question"));
     return Number.isSafeInteger(id) && id > 0 ? [id] : null;
   });
   const [starting, setStarting] = useState(false);
+  const [queueFilter, setQueueFilter] = useState<PracticeQueueFilter>({ priority: "overdue" });
   const pending = useRef(false);
   const summarySequence = useRef(0);
   const refresh = useCallback(async () => {
@@ -73,13 +124,28 @@ function PracticeCollectionPage({ mode, initialImport }: { mode: "practice" | "l
     setRevision(value => value + 1);
     void refresh();
   }
-  async function startReview() {
+  async function openPaper(setId: string, version: number, minutes?: number) {
+    // Reuse the key if the server created the snapshot but the response was lost.
+    const key = JSON.stringify([workspaceId, setId, version, minutes]);
+    if (paperRequest.current?.key !== key)
+      paperRequest.current = { key, id: randomUuid() };
+    const paper = minutes === undefined
+      ? await openPracticePaper(setId, version, paperRequest.current.id, workspaceId)
+      : await startPracticeExam(setId, version, paperRequest.current.id, minutes, workspaceId);
+    const params = new URLSearchParams({
+      [minutes === undefined ? "paper" : "exam"]: paper.id,
+      dt_workspace: workspaceId,
+    });
+    router.push(practiceRoute(params, workspaceId));
+    paperRequest.current = null;
+  }
+  async function startReview(limit = queueFilter.limit) {
     if (pending.current) return;
     pending.current = true;
     setStarting(true);
     setNotice("");
     try {
-      const queue = await getPracticeQueue();
+      const queue = await getPracticeQueue({ ...queueFilter, limit });
       if (queue.length) setSession(queue.map(item => item.entry.id));
       else {
         setNotice(t("You are caught up. Come back when your next reviews are due."));
@@ -92,10 +158,22 @@ function PracticeCollectionPage({ mode, initialImport }: { mode: "practice" | "l
       setStarting(false);
     }
   }
-  function switchTab(view: "bank" | "mistakes") {
+  function switchTab(view: CollectionView, pdfSource?: string) {
     const next = new URLSearchParams(search.toString());
     next.set("view", view);
+    if (pdfSource) next.set("pdf_source", pdfSource);
+    else next.delete("pdf_source");
+    next.delete("create");
+    next.delete("question");
+    next.delete("action");
+    next.delete("set");
+    setImportOpen(false);
     router.replace(pageRoute(next), { scroll: false });
+  }
+  function imported(message?: string) {
+    if (message) setNotice(message);
+    setRevision(value => value + 1);
+    void refresh();
   }
   return (
     <PracticePageShell
@@ -104,18 +182,25 @@ function PracticeCollectionPage({ mode, initialImport }: { mode: "practice" | "l
         !session && (
           <button
             type="button"
-            onClick={() => setImportOpen(open => !open)}
-            aria-expanded={importOpen}
+            onClick={() => {
+              if (libraryOnly && tab !== "mistakes") switchTab("documents");
+              else setImportOpen(open => !open);
+            }}
+            aria-expanded={tab === "documents" || importOpen}
             className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-medium hover:bg-muted"
           >
             <FileUp size={16} />
-            {t("Import questions")}
+            {t(tab === "mistakes" ? "Import mistakes" : "Import questions")}
           </button>
         )
       }
     >
       {session ? (
-        <PracticeSession ids={session} onClose={closeSession} backLabel={libraryOnly ? t("Back to library") : undefined} />
+        <PracticeSession
+          ids={session}
+          onClose={closeSession}
+          backLabel={libraryOnly ? t("Back to library") : undefined}
+        />
       ) : (
         <>
           {notice && (
@@ -127,16 +212,14 @@ function PracticeCollectionPage({ mode, initialImport }: { mode: "practice" | "l
               {notice}
             </div>
           )}
-          {importOpen && (
-            <PracticeImport
+          {importOpen && tab !== "documents" && (
+            <QuestionBankImportWorkspace
               key={tab}
-              initialTarget={tab}
+              initialTarget={tab === "mistakes" ? "mistakes" : "bank"}
               onClose={() => setImportOpen(false)}
               onImported={message => {
-                setNotice(message);
-                setImportOpen(false);
-                setRevision(value => value + 1);
-                void refresh();
+                if (message) setImportOpen(false);
+                imported(message);
               }}
             />
           )}
@@ -196,9 +279,20 @@ function PracticeCollectionPage({ mode, initialImport }: { mode: "practice" | "l
                   {t("Start today's review")}
                 </button>
               </div>
+              <TodayReviewFilters
+                value={queueFilter}
+                summary={summary}
+                onChange={setQueueFilter}
+                onStart={startReview}
+                onPlanChange={async () => {
+                  setRevision(value => value + 1);
+                  await refresh();
+                }}
+                starting={starting}
+              />
               <p className="mt-4 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
                 {t(
-                  "New mistakes return the next day. Reviews adapt to your recall; overdue questions come first. Work in sets of up to 20."
+                  "New mistakes return the next day. Reviews adapt to your recall; overdue questions come first. Work in sets of up to 20.",
                 )}
               </p>
             </section>
@@ -206,9 +300,9 @@ function PracticeCollectionPage({ mode, initialImport }: { mode: "practice" | "l
           <div
             role="tablist"
             aria-label={t("Practice collections")}
-            className="mb-5 flex gap-5 border-b border-border"
+            className="mb-5 flex gap-5 overflow-x-auto border-b border-border"
           >
-            {(["bank", "mistakes"] as const).map(view => (
+            {views.map((view, index) => (
               <button
                 key={view}
                 id={`practice-tab-${view}`}
@@ -219,33 +313,67 @@ function PracticeCollectionPage({ mode, initialImport }: { mode: "practice" | "l
                 onKeyDown={event => {
                   if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
                     event.preventDefault();
-                    const next = view === "bank" ? "mistakes" : "bank";
+                    const direction = event.key === "ArrowLeft" ? -1 : 1;
+                    const next = views[(index + direction + views.length) % views.length];
                     switchTab(next);
                     document.getElementById(`practice-tab-${next}`)?.focus();
                   }
                 }}
                 aria-controls="practice-collection"
                 onClick={() => switchTab(view)}
-                className={`border-b-2 px-1 pb-3 text-sm ${tab === view ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+                className={`shrink-0 whitespace-nowrap border-b-2 px-1 pb-3 text-sm ${tab === view ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
               >
-                {view === "bank" ? t("Question Bank") : t("Mistakes")}
-                <span className="ml-2 text-xs tabular-nums text-muted-foreground">
-                  {summary ? (view === "bank" ? summary.total : summary.mistakes) : "—"}
-                </span>
+                {t(VIEW_LABELS[view])}
+                {(view === "bank" || view === "mistakes") && (
+                  <span className="ml-2 text-xs tabular-nums text-muted-foreground">
+                    {summary ? (view === "bank" ? summary.total : summary.mistakes) : "—"}
+                  </span>
+                )}
               </button>
             ))}
           </div>
           <div id="practice-collection" role="tabpanel" aria-labelledby={`practice-tab-${tab}`}>
-            <QuestionBankSection
-              key={`${tab}:${revision}`}
-              embedded
-              onChanged={refresh}
-              mistakesOnly={tab === "mistakes"}
-              onPractice={ids => {
-                setSession(ids);
-                setNotice("");
-              }}
-            />
+            {tab === "douyin" ? (
+              <DouyinFavorites key={workspaceId} workspaceId={workspaceId} onImported={imported} />
+            ) : tab === "local" ? (
+              <LocalExerciseBank />
+            ) : tab === "documents" ? (
+              <QuestionBankImportWorkspace
+                onImported={imported}
+                onBrowseSource={id => switchTab("bank", id)}
+              />
+            ) : tab === "sets" ? (
+              <>
+                <PracticeSets
+                  key={workspaceId}
+                  onStart={setSession}
+                  onOpenPaper={openPaper}
+                  onStartExam={openPaper}
+                  focusId={search.get("set")}
+                  requestedAction={search.get("action")}
+                  onActionHandled={() => {
+                    const next = new URLSearchParams(search.toString());
+                    next.delete("action");
+                    router.replace(pageRoute(next), { scroll: false });
+                  }}
+                />
+                <OpenedPracticePapers key={`exam-${workspaceId}`} workspaceId={workspaceId} exams />
+                <OpenedPracticePapers key={workspaceId} workspaceId={workspaceId} />
+              </>
+            ) : (
+              <QuestionBankSection
+                key={`${tab}:${revision}:${pdfSourceId ?? ""}`}
+                embedded
+                onChanged={refresh}
+                mistakesOnly={tab === "mistakes"}
+                pdfSourceId={pdfSourceId}
+                onClearPdfSource={() => switchTab("bank")}
+                onPractice={ids => {
+                  setSession(ids);
+                  setNotice("");
+                }}
+              />
+            )}
           </div>
         </>
       )}
@@ -269,7 +397,9 @@ function PracticePageShell({
       <>
         <SpaceSectionHeader
           title={t("Question Bank")}
-          description={t("Questions from every source, together with your own imports.")}
+          description={t(
+            "Browse textbook chapters, review source documents, and put together practice sets.",
+          )}
           action={action}
         />
         {children}

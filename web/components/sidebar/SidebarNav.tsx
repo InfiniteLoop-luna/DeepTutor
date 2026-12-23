@@ -51,6 +51,7 @@ import { Tooltip } from "@/shared/ui/Tooltip";
 import { useDragSort, type DragSort } from "@/hooks/useDragSort";
 import { placeMenu, type FloatingMenuPosition } from "@/lib/floating-menu";
 import {
+  NAV_LAYOUT_STORAGE_KEY,
   readNavLayout,
   reorderNavSection,
   resolveNavLayout,
@@ -110,6 +111,18 @@ export function SidebarNav({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLayout(readNavLayout());
     setMoreExpanded(browserStorage.readRaw("local", MORE_EXPANDED_KEY) === "1");
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === NAV_LAYOUT_STORAGE_KEY || event.key === null) {
+        setLayout(readNavLayout());
+      }
+      if (event.key === MORE_EXPANDED_KEY || event.key === null) {
+        setMoreExpanded(
+          browserStorage.readRaw("local", MORE_EXPANDED_KEY) === "1",
+        );
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   const { learningPolicy } = useAuthStatus();

@@ -58,6 +58,14 @@ def bind_workspace_tool_runtime(
     if tool_name.startswith("workspace_") and workspace is not None:
         kwargs["_workspace_id"] = workspace.workspace_id
         kwargs["_language"] = context.language or "en"
+    if tool_name in {"workspace_present", "study_workbench"}:
+        if workspace is not None:
+            kwargs["_workspace_id"] = workspace.workspace_id
+        kwargs["_source_session_id"] = context.session_id
+        kwargs["_source_turn_id"] = str((context.metadata or {}).get("turn_id") or "")
+        kwargs["_user_message"] = context.user_message or ""
+        if task_dir is not None:
+            kwargs["_exec_workdir"] = str(task_dir / "exec")
 
     if tool_name in {"exec"} or tool_name.startswith(CLI_APP_TOOL_PREFIX):
         from deeptutor.services.sandbox import Mount

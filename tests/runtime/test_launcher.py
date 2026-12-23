@@ -841,6 +841,38 @@ def test_source_frontend_dev_mode_is_explicit_and_skips_production_build(
     assert runtime.command == ["/bin/npm", "run", "dev", "--", "--port", "3782"]
 
 
+def test_standalone_reuses_matching_assets_and_repairs_missing_or_stale_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "web"
+    dist = source / launcher.SOURCE_PRODUCTION_DIST_DIR
+    standalone = dist / "standalone"
+    standalone.mkdir(parents=True)
+    (standalone / "server.js").touch()
+    static = dist / "static" / "chunks"
+    static.mkdir(parents=True)
+    (static / "page.js").write_bytes(b"fresh")
+    (source / "public").mkdir()
+    (source / "public" / "icon.png").write_bytes(b"icon")
+    launcher._prepare_source_standalone(source)
+
+    def no_write(*args, **kwargs):
+        raise PermissionError("Read-only build")
+
+    with monkeypatch.context() as locked:
+        locked.setattr(launcher.shutil, "copytree", no_write)
+        locked.setattr(launcher.shutil, "copy2", no_write)
+        assert launcher._prepare_source_standalone(source) == standalone
+
+    chunk = standalone / launcher.SOURCE_PRODUCTION_DIST_DIR / "static" / "chunks" / "page.js"
+    icon = standalone / "public" / "icon.png"
+    chunk.write_bytes(b"stale")
+    icon.unlink()
+    launcher._prepare_source_standalone(source)
+    assert chunk.read_bytes() == b"fresh"
+    assert icon.read_bytes() == b"icon"
+
+
 def test_source_production_build_is_reused_until_an_input_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

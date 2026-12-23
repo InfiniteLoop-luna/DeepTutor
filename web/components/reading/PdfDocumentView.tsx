@@ -33,6 +33,7 @@ import {
 } from "@/lib/reading-selection";
 import {
   DEFAULT_PDF_ZOOM,
+  PDF_ZOOM_KEY,
   READER_WIDTH_INSET,
   actualSizeWidth,
   clampPdfZoom,
@@ -52,6 +53,7 @@ import {
 } from "@/lib/reading-zoom";
 import { measurePageInkBox, type NormalisedBox } from "@/lib/pdf-page-geometry";
 import { isEditableTarget } from "@/lib/shortcuts";
+import { subscribeToLocalStorageKey } from "@/shared/storage";
 import { PdfImageZoomOverlay } from "./PdfImageZoomOverlay";
 import { PdfPage } from "./PdfPage";
 import dynamic from "next/dynamic";
@@ -242,6 +244,9 @@ export function PdfDocumentView({
   // it silently means the next open surprises them with the old one. Writing a
   // preference during unmount is harmless — it is the value they just picked.
   useEffect(() => {
+    const unsubscribe = subscribeToLocalStorageKey(PDF_ZOOM_KEY, () => {
+      if (settleRef.current === null) setZoom(loadPdfZoom());
+    });
     // A closing tab or a backgrounded phone does not unmount the component, so
     // the unmount flush below never ran and a zoom changed inside the 150ms
     // debounce was lost. These fire on the way out.
@@ -257,6 +262,7 @@ export function PdfDocumentView({
     window.addEventListener("pagehide", flush);
     document.addEventListener("visibilitychange", onHide);
     return () => {
+      unsubscribe();
       window.removeEventListener("pagehide", flush);
       document.removeEventListener("visibilitychange", onHide);
       flush();

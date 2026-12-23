@@ -11,7 +11,9 @@ import {
   Brain,
   ClipboardList,
   Ear,
+  FolderOpen,
   History,
+  Layers,
   NotebookPen,
   Plug,
   Terminal,
@@ -22,18 +24,22 @@ import {
 
 import { SPACE_MCP_SURFACE, loadMcpSurface } from "@/components/mcp/surface";
 import { getCliApps } from "@/lib/cli-apps-api";
+import { listSubjectFiles } from "@/lib/file-library-api";
 import { listSessions } from "@/lib/session-api";
 import { listNotebooks, listNotebookEntries } from "@/lib/notebook-api";
 import { listPersonas } from "@/lib/personas-api";
 import { listKnowledgeBases } from "@/features/knowledge/api/catalog";
 import { listSkills } from "@/lib/skills-api";
 import { listSubagentConnections } from "@/lib/subagents-api";
+import { getWorkbenchTaxonomy } from "@/lib/workbenches-api";
 
 export type Lang = { zh: string; en: string };
 
 export type DashKey =
   | "agents"
   | "knowledge"
+  | "subject_files"
+  | "workbenches"
   | "memory"
   | "chat_history"
   | "notebooks"
@@ -135,6 +141,19 @@ export const DASHBOARD_GROUPS: DashboardGroup[] = [
         load: async () => (await listNotebookEntries({ limit: 1 })).total,
       },
       {
+        key: "subject_files",
+        href: "/space/subject-files",
+        icon: FolderOpen,
+        title: { zh: "学科资料", en: "Subject Files" },
+        blurb: {
+          zh: "按学科上传、查找和管理原始资料。",
+          en: "Upload, find, and manage files by subject.",
+        },
+        unit: { zh: "个文件", en: "files" },
+        tile: "bg-cyan-500/10 text-cyan-700 dark:text-cyan-400",
+        load: async () => (await listSubjectFiles({ limit: 1 })).total,
+      },
+      {
         key: "knowledge",
         href: "/knowledge-bases",
         icon: BookOpen,
@@ -146,6 +165,19 @@ export const DASHBOARD_GROUPS: DashboardGroup[] = [
         unit: { zh: "个知识库", en: "knowledge bases" },
         tile: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
         load: async () => (await listKnowledgeBases({ library: true })).length,
+      },
+      {
+        key: "workbenches",
+        href: "/space/workbenches",
+        icon: Layers,
+        title: { zh: "知识点工作台", en: "Study Workbenches" },
+        blurb: {
+          zh: "按学科与章节管理、预览并复用生成的知识点 HTML 复习台。",
+          en: "Organize, preview, print, and reuse subject-classified HTML study workbenches.",
+        },
+        unit: { zh: "份工作台", en: "workbenches" },
+        tile: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400",
+        load: async () => (await getWorkbenchTaxonomy()).total,
       },
     ],
   },

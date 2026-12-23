@@ -202,7 +202,65 @@ export interface NotebookAnswerImage {
   mime_type: string;
 }
 
+export const ERROR_CAUSE_LABELS = {
+  careless_reading: "Misread Question",
+  concept_confusion: "Concept Confusion",
+  strategy_stuck: "Strategy Blocked",
+  formula_misuse: "Formula Misuse",
+  calculation_slip: "Calculation Slip",
+  incomplete_cases: "Incomplete Cases",
+} as const;
+export type ErrorCause = keyof typeof ERROR_CAUSE_LABELS;
+
+export interface ParentEntrySummary {
+  id: number;
+  question_preview: string;
+  is_correct: boolean;
+  resolved: boolean;
+  result: string;
+}
+
+export interface VariantChildSummary {
+  id: number;
+  parent_entry_id: number;
+  lineage_relation: string;
+  variant_tier: string;
+  question_preview: string;
+  question_type: string;
+  difficulty: string;
+  result: string;
+  is_correct: boolean;
+  resolved: boolean;
+  review_count: number;
+  due_at: number | null;
+  mastered: boolean;
+}
+
+export const VARIANT_TIER_LABELS: Record<string, string> = {
+  basic: "Basic Consolidation",
+  reverse: "Reverse Condition",
+  comprehensive: "Comprehensive",
+  representation: "Change Representation",
+  generalisation: "Generalisation",
+};
+
+export interface QuestionPartPrompt {
+  question: string;
+  question_type: "single_choice" | "multi_choice" | "true_false" | "fill_blank" | "short_answer";
+  options: Record<string, string>;
+  points: number;
+  knowledge_points: string[];
+  textbook_section_id: string;
+}
+
+export interface QuestionPart extends QuestionPartPrompt {
+  correct_answer: string;
+  explanation: string;
+}
+
 export interface NotebookEntry {
+  shared_stem?: string;
+  parts?: QuestionPart[];
   id: number;
   session_id: string;
   session_title: string;
@@ -219,6 +277,7 @@ export interface NotebookEntry {
   difficulty: string;
   user_answer: string;
   user_answer_images?: NotebookAnswerImage[];
+  error_causes?: ErrorCause[];
   source: AssessmentSource;
   material_id: string;
   material_title: string;
@@ -229,6 +288,8 @@ export interface NotebookEntry {
   result?: AssessmentResult;
   mastery_path_id?: string;
   knowledge_point_id?: string;
+  textbook_section_id?: string;
+  pdf_sources?: QuestionPdfSource[];
   attempt_count?: number;
   hints_used?: number;
   confidence?: number | null;
@@ -238,19 +299,34 @@ export interface NotebookEntry {
   resolved: boolean;
   bookmarked: boolean;
   followup_session_id: string;
-  /** Latest AI-judge text for this entry; empty when never run. */
-  ai_judgment?: string;
-  /** Structured AI-judge verdict; parse with ``parseQuizVerdict``. */
-  ai_verdict?: unknown;
+    /** Latest AI-judge text for this entry; empty when never run. */
+    ai_judgment?: string;
+    /** Structured AI-judge verdict; parse with ``parseQuizVerdict``. */
+    ai_verdict?: unknown;
+    parent_entry_id?: number | null;
+    lineage_relation?: string;
+    variant_tier?: string;
+    parent_summary?: ParentEntrySummary | null;
+    variant_children?: VariantChildSummary[];
   created_at: number;
   updated_at: number;
   categories?: NotebookCategory[];
   practice?: {
     is_mistake: boolean | number;
+    requires_transfer?: boolean;
     due_at: number;
+    interval_days?: number;
+    due_reason?: string;
     review_count: number;
     last_answer: string | null;
     last_rating: "again" | "hard" | "good" | "easy" | null;
+  } | null;
+  variant_plan?: {
+    summary: string;
+    analysis: string;
+    method_table: string;
+    variant_count: number;
+    updated_at: number;
   } | null;
 }
 
@@ -266,6 +342,7 @@ export type AssessmentSource =
   | "mastery_path"
   | "immersive_reading"
   | "book"
+  | "chat"
   | "partner_chat"
   | "import";
 
@@ -284,6 +361,148 @@ export interface QuestionBankMaterial {
   material_title: string;
   entry_count: number;
   unresolved_count: number;
+}
+
+export interface QuestionPdfSource {
+  document_id: string;
+  filename: string;
+  page: number;
+  end_page?: number;
+  number: string;
+  source_kind?: "pdf" | "photo";
+}
+
+export interface TextbookSection {
+  id: string;
+  number: string;
+  title: string;
+}
+
+export interface TextbookChapter extends TextbookSection {
+  sections: TextbookSection[];
+}
+
+export interface TextbookVolume {
+  id: string;
+  title: string;
+  chapters: TextbookChapter[];
+}
+
+export interface TextbookCatalog {
+  edition: string;
+  volumes: TextbookVolume[];
+  subjects?: TextbookSubject[];
+}
+
+export interface TextbookSubject {
+  id: string;
+  title: string;
+  edition: string;
+  volumes: TextbookVolume[];
+  kb_ref: string;
+  custom?: boolean;
+  source_kind?: string;
+  spec_text?: string;
+  version?: number;
+}
+
+export interface CustomCurriculumSaveInput {
+  title: string;
+  subject_id?: string;
+  edition?: string;
+  kb_ref?: string;
+  spec_text?: string;
+  volumes?: Record<string, unknown>[];
+}
+
+export interface CurriculumKnowledgeBaseOption {
+  id: string;
+  name: string;
+  provenance_label?: string;
+}
+
+export async function getTextbookCatalog(signal?: AbortSignal): Promise<TextbookCatalog> {
+  return expectJson<TextbookCatalog>(
+    await apiFetch(apiUrl("/api/question-notebook/curriculum"), { cache: "no-store", signal }),
+  );
+}
+
+export async function saveCustomCurriculum(
+  payload: CustomCurriculumSaveInput,
+): Promise<TextbookSubject> {
+  return expectJson<TextbookSubject>(
+    await apiFetch(apiUrl("/api/question-notebook/curriculum/custom"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  );
+}
+
+export async function uploadCustomCurriculum(
+  file: File,
+  options: {
+    subject_id?: string;
+    title?: string;
+    edition?: string;
+    kb_ref?: string;
+    save?: boolean;
+  } = {},
+): Promise<TextbookSubject> {
+  const form = new FormData();
+  form.append("file", file);
+  if (options.subject_id) form.append("subject_id", options.subject_id);
+  if (options.title) form.append("title", options.title);
+  if (options.edition) form.append("edition", options.edition);
+  if (options.kb_ref) form.append("kb_ref", options.kb_ref);
+  form.append("save", options.save === false ? "false" : "true");
+  return expectJson<TextbookSubject>(
+    await apiFetch(apiUrl("/api/question-notebook/curriculum/upload"), {
+      method: "POST",
+      body: form,
+    }),
+  );
+}
+
+export async function generateCurriculumFromKb(payload: {
+  kb_ref: string;
+  subject_id?: string;
+  title?: string;
+  edition?: string;
+  save?: boolean;
+}): Promise<TextbookSubject> {
+  return expectJson<TextbookSubject>(
+    await apiFetch(apiUrl("/api/question-notebook/curriculum/from-kb"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  );
+}
+
+export async function deleteCustomCurriculum(subjectId: string): Promise<void> {
+  await expectJson<{ deleted: boolean }>(
+    await apiFetch(
+      apiUrl(`/api/question-notebook/curriculum/custom/${encodeURIComponent(subjectId)}`),
+      { method: "DELETE" },
+    ),
+  );
+}
+
+export async function listCurriculumKnowledgeBases(): Promise<CurriculumKnowledgeBaseOption[]> {
+  const response = await apiFetch(apiUrl("/api/dashboard/source-library/knowledge"), {
+    cache: "no-store",
+  });
+  if (!response.ok) return [];
+  const body = (await response.json()) as { items?: Record<string, unknown>[] };
+  return (body.items ?? [])
+    .filter(row => (row.metadata as Record<string, unknown> | undefined)?.type !== "subagent")
+    .map(row => ({
+      id: String(row.id || row.name || ""),
+      name: String(row.name || row.id || ""),
+      provenance_label: String(row.provenance_label || row.content_workspace_name || ""),
+    }))
+    .filter(item => Boolean(item.id));
 }
 
 export interface NotebookEntryListResponse {
@@ -310,6 +529,8 @@ async function expectJson<T>(response: Response): Promise<T> {
 // ── Entries ──────────────────────────────────────────────────────
 
 export interface NotebookEntryFilter {
+  error_cause?: ErrorCause;
+  family_root_id?: number;
   mistakes_only?: boolean;
   category_id?: number;
   /** Only entries in no category at all — the triage inbox. */
@@ -323,8 +544,14 @@ export interface NotebookEntryFilter {
   result?: AssessmentResult;
   mastery_path_id?: string;
   knowledge_point_id?: string;
+  textbook_section_id?: string;
+  textbook_unassigned?: boolean;
+  question_type?: string;
+  difficulty?: string;
+  pdf_source_id?: string;
   resolved?: boolean;
   score_trend?: ScoreTrend;
+  similar_to?: number;
   search?: string;
   sort?: "recent" | "oldest";
   limit?: number;
@@ -336,6 +563,11 @@ export async function listNotebookEntries(
 ): Promise<NotebookEntryListResponse> {
   const params = new URLSearchParams();
   if (filter.mistakes_only) params.set("mistakes_only", "true");
+  if (filter.error_cause) params.set("error_cause", filter.error_cause);
+  if (filter.family_root_id !== undefined)
+    params.set("family_root_id", String(filter.family_root_id));
+  if (filter.similar_to !== undefined)
+    params.set("similar_to", String(filter.similar_to));
   if (filter.category_id !== undefined)
     params.set("category_id", String(filter.category_id));
   if (filter.uncategorized) params.set("uncategorized", "true");
@@ -353,6 +585,11 @@ export async function listNotebookEntries(
     params.set("mastery_path_id", filter.mastery_path_id);
   if (filter.knowledge_point_id)
     params.set("knowledge_point_id", filter.knowledge_point_id);
+  if (filter.textbook_section_id) params.set("textbook_section_id", filter.textbook_section_id);
+  if (filter.textbook_unassigned) params.set("textbook_unassigned", "true");
+  if (filter.question_type) params.set("question_type", filter.question_type);
+  if (filter.difficulty) params.set("difficulty", filter.difficulty);
+  if (filter.pdf_source_id) params.set("pdf_source_id", filter.pdf_source_id);
   if (filter.resolved !== undefined)
     params.set("resolved", String(filter.resolved));
   if (filter.score_trend) params.set("score_trend", filter.score_trend);
@@ -421,17 +658,30 @@ export async function lookupNotebookEntryByOrigin(
   return expectJson<NotebookEntry>(response);
 }
 
+export interface NotebookEntryPatch {
+  parts?: QuestionPart[];
+  bookmarked?: boolean;
+  followup_session_id?: string;
+  ai_judgment?: string;
+  ai_verdict?: QuizVerdict;
+  is_correct?: boolean;
+  result?: AssessmentResult;
+  error_causes?: ErrorCause[];
+  resolved?: boolean;
+  textbook_section_id?: string;
+  /** Correcting a transcribed stem, options, answer or explanation in place. */
+  question?: string;
+  question_type?: string;
+  options?: Record<string, string>;
+  correct_answer?: string;
+  explanation?: string;
+  difficulty?: string;
+  regrade_current?: boolean;
+}
+
 export async function updateNotebookEntry(
   entryId: number,
-  updates: {
-    bookmarked?: boolean;
-    followup_session_id?: string;
-    ai_judgment?: string;
-    ai_verdict?: QuizVerdict;
-    is_correct?: boolean;
-    result?: AssessmentResult;
-    resolved?: boolean;
-  },
+  updates: NotebookEntryPatch,
 ): Promise<void> {
   const response = await apiFetch(
     apiUrl(`/api/question-notebook/entries/${entryId}`),
@@ -442,6 +692,87 @@ export async function updateNotebookEntry(
     },
   );
   await expectJson<{ updated: boolean }>(response);
+}
+
+/** One AI-generated practice variant («举一反三») of a bank question. */
+export interface QuestionVariant {
+  question: string;
+  question_type: string;
+  options: Record<string, string>;
+  correct_answer: string;
+  explanation: string;
+  difficulty: string;
+  /** Short phrase naming the skill this variant trains. */
+  focus: string;
+  /** One sentence naming this variant's question type and what it tests. */
+  type_summary: string;
+  /** Which structural axis changed from the source question. */
+  variation: string;
+}
+
+export interface QuestionVariantSet {
+  /**
+   * The model's summary of the source question type and the structural
+   * variations this batch covers.
+   */
+  summary: string;
+  /** 母题拆解 Markdown: 考点定位 / 题眼 / 易错预警. Persisted per source question. */
+  analysis: string;
+  /** 通法总结 Markdown table. Persisted per source question. */
+  method_table: string;
+  variants: QuestionVariant[];
+  cached?: boolean;
+  updated_at?: number | null;
+}
+
+export async function getSavedQuestionVariants(
+  entryId: number,
+): Promise<QuestionVariantSet> {
+  const response = await apiFetch(
+    apiUrl(`/api/question-notebook/entries/${entryId}/variants`),
+    {
+      cache: "no-store",
+    },
+  );
+  return expectJson<QuestionVariantSet>(response);
+}
+
+export async function generateQuestionVariants(
+  entryId: number,
+  count = 3,
+  language: "zh" | "en" = "zh",
+  reuseAnalysis?: boolean,
+): Promise<QuestionVariantSet> {
+  const payload: Record<string, unknown> = { count, language };
+  if (reuseAnalysis !== undefined) {
+    payload.reuse_analysis = reuseAnalysis;
+  }
+  const response = await apiFetch(
+    apiUrl(`/api/question-notebook/entries/${entryId}/variants`),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+  return expectJson<QuestionVariantSet>(response);
+}
+
+export async function saveQuestionVariants(
+  entryId: number,
+  variants: QuestionVariant[],
+): Promise<{ ids: number[]; created: number; existing: number }> {
+  const response = await apiFetch(
+    apiUrl(`/api/question-notebook/entries/${entryId}/variants/save`),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ variants }),
+    },
+  );
+  return expectJson<{ ids: number[]; created: number; existing: number }>(
+    response,
+  );
 }
 
 export interface NotebookAnswerImageUpload {
@@ -472,6 +803,8 @@ export async function upsertNotebookEntry(data: {
    * leave any stored images untouched; pass an empty array to clear them.
    */
   user_answer_images?: NotebookAnswerImageUpload[];
+  error_causes?: ErrorCause[];
+  ai_judgment?: string;
   is_correct?: boolean;
   source?: AssessmentSource;
   material_id?: string;

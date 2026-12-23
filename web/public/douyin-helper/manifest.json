@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "DeepTutor · 抖音收藏",
+  "description": "将你在抖音收藏页选定发送的作品标题和链接交给本机的高中数学题库。",
+  "version": "1.0.0",
+  "permissions": ["storage"],
+  "background": { "service_worker": "worker.js" },
+  "content_scripts": [
+    {
+      "matches": ["http://127.0.0.1/*", "http://localhost/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.douyin.com/user/self*"],
+      "js": ["favorites.js"]
+    }
+  ]
+}

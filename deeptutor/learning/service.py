@@ -335,6 +335,8 @@ def assign_objective_identities(
                         matched = candidate
                 if matched is not None:
                     kp.id = matched.id
+                    if not kp.curriculum_section_id and matched.curriculum_section_id:
+                        kp.curriculum_section_id = matched.curriculum_section_id
                     used_old_ids.add(matched.id)
                     preserved.append(kp.id)
                 elif kp.id not in reserved:
@@ -349,6 +351,8 @@ def assign_objective_identities(
             for kp in module.knowledge_points:
                 old = old_by_id.get(kp.id)
                 if old is not None and _objective_fingerprint(old) == _objective_fingerprint(kp):
+                    if not kp.curriculum_section_id and old.curriculum_section_id:
+                        kp.curriculum_section_id = old.curriculum_section_id
                     preserved.append(kp.id)
                     reserved.add(kp.id)
                 elif kp.id in reserved:
@@ -634,6 +638,7 @@ class LearningService:
             turn_id=turn_id,
         )
         self.save(progress)
+        self._sync_practice_frequency(progress)
         return is_correct
 
     def _apply_grade(
@@ -1455,6 +1460,8 @@ class LearningService:
 
         progress, result = self._store.mutate(book_id, grade)
         interaction, replayed = result
+        if not replayed:
+            self._sync_practice_frequency(progress)
         return progress, interaction, replayed
 
     @staticmethod
@@ -2442,6 +2449,8 @@ class LearningService:
             )
 
         progress, _ = self._store.mutate(book_id, update)
+        if mastered:
+            self._sync_practice_frequency(progress)
         return progress
 
     def _recompute_objective_state(
@@ -2969,6 +2978,8 @@ class LearningService:
             scheduler=scheduler,
         )
         self.save(progress)
+        if passed:
+            self._sync_practice_frequency(progress)
 
     def record_qualitative_for_path(
         self,
@@ -3066,6 +3077,8 @@ class LearningService:
                     )
 
         progress, _ = self._store.mutate(book_id, record)
+        if passed:
+            self._sync_practice_frequency(progress)
         return progress
 
     @staticmethod
@@ -3226,6 +3239,21 @@ class LearningService:
 
     def save(self, progress: LearningProgress) -> None:
         self._store.save(progress)
+
+    @staticmethod
+    def _sync_practice_frequency(progress: LearningProgress) -> None:
+        try:
+            from deeptutor.services.practice.mastery_bridge import (
+                sync_mastery_progress_to_practice,
+            )
+
+            sync_mastery_progress_to_practice(progress)
+        except Exception:
+            logging.getLogger(__name__).debug(
+                "Could not sync MasteryPath completion for %s to practice schedule",
+                progress.book_id,
+                exc_info=True,
+            )
 
     async def assess_qualitative_semantic(
         self, book_id, kp_id, *, learner_answer, config=None, **kwargs

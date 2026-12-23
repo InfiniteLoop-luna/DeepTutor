@@ -7,14 +7,17 @@ import { ArrowRight, Check, ChevronDown, FileUp, Loader2, Library } from 'lucide
 import {
   getPracticeQueue,
   getPracticeSummary,
+  type PracticeQueueFilter,
   type PracticeRef,
   type PracticeSummary,
 } from '@/lib/practice-api'
 import { LearningShell, LearningErrorState } from '../LearningShell'
 import { useCreateRequest } from '../create-request'
 import { PracticeSession } from './PracticeSession'
-import { PracticeImport } from './PracticeImport'
+import { QuestionBankImportWorkspace } from './QuestionBankImportWorkspace'
 import { PracticeInsights } from './PracticeInsights'
+import { TodayReviewFilters } from './TodayReviewFilters'
+import { practiceRoute } from '@/lib/learning-routes'
 
 export function ReviewHome() {
   const { t } = useTranslation()
@@ -25,6 +28,7 @@ export function ReviewHome() {
   const [starting, setStarting] = useState(false)
   const [importing, setImporting] = useState(false)
   const [notice, setNotice] = useState('')
+  const [queueFilter, setQueueFilter] = useState<PracticeQueueFilter>({ priority: 'overdue' })
   const sequence = useRef(0)
   useCreateRequest(() => setImporting(true))
   const refresh = useCallback(async () => {
@@ -49,11 +53,11 @@ export function ReviewHome() {
       window.removeEventListener('focus', refresh)
     }
   }, [refresh])
-  const start = async () => {
+  const start = async (limit = queueFilter.limit) => {
     if (starting) return
     setStarting(true)
     try {
-      const rows = await getPracticeQueue()
+      const rows = await getPracticeQueue({ ...queueFilter, limit })
       if (rows.length)
         setSession(
           rows.map(row => ({
@@ -88,7 +92,7 @@ export function ReviewHome() {
             className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm hover:bg-muted"
           >
             <FileUp size={15} />
-            {t('Import questions')}
+            {t('Import mistakes')}
           </button>
         )
       }
@@ -107,17 +111,30 @@ export function ReviewHome() {
             </p>
           )}
           {importing && (
-            <PracticeImport
-              initialTarget="bank"
+            <QuestionBankImportWorkspace
+              initialTarget="mistakes"
               onClose={() => setImporting(false)}
               onImported={message => {
-                setNotice(message)
-                setImporting(false)
+                if (message) {
+                  setNotice(message)
+                  setImporting(false)
+                }
                 setRevision(value => value + 1)
                 void refresh()
               }}
             />
           )}
+          <Link
+            href={practiceRoute(new URLSearchParams({ view: 'local' }))}
+            className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 hover:bg-muted"
+          >
+            <Library size={20} className="shrink-0 text-primary" />
+            <div className="flex-1">
+              <span className="block text-sm font-semibold">{t('Get exercises from study materials')}</span>
+              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{t('Find original math and physics questions directly in your local exercise bank.')}</span>
+            </div>
+            <ArrowRight size={16} />
+          </Link>
           <section
             className="overflow-hidden rounded-2xl border border-border bg-card"
             aria-labelledby="review-today"
@@ -140,6 +157,17 @@ export function ReviewHome() {
                     'Mastered questions leave this round and return when your next review is due.'
                   )}
                 </p>
+                <TodayReviewFilters
+                  value={queueFilter}
+                  summary={summary}
+                  onChange={setQueueFilter}
+                  onStart={start}
+                  onPlanChange={async () => {
+                    setRevision(value => value + 1)
+                    await refresh()
+                  }}
+                  starting={starting}
+                />
               </div>
               <button
                 type="button"

@@ -83,3 +83,14 @@ def test_numeric_text_answers_are_graded(kind, answer, correct):
 def test_non_numeric_or_ambiguous_text_stays_self_assessed(kind, expected, answer):
     entry = {"question_type": kind, "options_json": "{}", "correct_answer": expected}
     assert check_answer(entry, answer) is None
+
+def test_blank_option_texts_grade_selected_key_without_matching_empty_submission():
+    entry = {
+        "question_type": "single_choice",
+        "options": {"A": "", "B": "", "C": "", "D": ""},
+        "correct_answer": "B",
+    }
+    assert check_answer(entry, "B") is True
+    assert check_answer(entry, "A") is False
+    assert check_answer(entry, "") is False
+    assert check_answer({**entry, "correct_answer": ""}, "B") is None

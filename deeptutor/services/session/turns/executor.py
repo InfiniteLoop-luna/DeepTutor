@@ -592,6 +592,7 @@ class TurnExecutor:
                         # without the marker the multimodal layer presents them
                         # like current-turn uploads.
                         historical=bool(rec.get("historical", False)),
+                        previous_user_turn=bool(rec.get("previous_user_turn", False)),
                         source_message_id=str(rec.get("source_message_id", "") or ""),
                     )
                     for rec in prior_images
@@ -1066,6 +1067,7 @@ class TurnExecutor:
                 attachments=attachments,
                 config_overrides=request_config,
                 language=payload.get("language", "en"),
+                timezone=payload.get("timezone") or "UTC",
                 memory_context=memory_context,
                 ui_language=payload.get("_ui_language"),
                 learning_journal_context=learning_journal_context,

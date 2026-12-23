@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import atexit
 from dataclasses import dataclass
+import filecmp
 import hashlib
 import json
 import logging
@@ -1037,6 +1038,20 @@ def _ensure_source_production_build(
     marker.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
+def _sync_standalone_assets(source: Path, target: Path) -> None:
+    # web/scripts/build.mjs already packages these assets. The runtime may
+    # only have read access to the bundle, even when the build was writable.
+    if not target.is_dir():
+        shutil.copytree(source, target)
+        return
+    for item in source.iterdir():
+        dest = target / item.name
+        if item.is_dir():
+            _sync_standalone_assets(item, dest)
+        elif not dest.is_file() or not filecmp.cmp(item, dest, shallow=False):
+            shutil.copy2(item, dest)
+
+
 def _prepare_source_standalone(source: Path) -> Path:
     """Add static/public assets omitted from Next's standalone directory."""
 
@@ -1048,14 +1063,10 @@ def _prepare_source_standalone(source: Path) -> Path:
         )
     static = dist / "static"
     if static.is_dir():
-        shutil.copytree(
-            static,
-            standalone / SOURCE_PRODUCTION_DIST_DIR / "static",
-            dirs_exist_ok=True,
-        )
+        _sync_standalone_assets(static, standalone / SOURCE_PRODUCTION_DIST_DIR / "static")
     public = source / "public"
     if public.is_dir():
-        shutil.copytree(public, standalone / "public", dirs_exist_ok=True)
+        _sync_standalone_assets(public, standalone / "public")
     return standalone
 
 

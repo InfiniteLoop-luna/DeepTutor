@@ -25,6 +25,7 @@ from dataclasses import dataclass
 import json
 from typing import Any
 
+from deeptutor.core.context import UnifiedContext
 from deeptutor.modules.catalog import module_enabled
 from deeptutor.tools.builtin import (
     BUILTIN_TOOL_NAMES,
@@ -78,6 +79,7 @@ _ALWAYS_ON_TOOLS: tuple[str, ...] = (
     "write_memory",
     "learning_status",
     "learning_update",
+    "study_workbench",
     "web_fetch",
     "github",
     "ask_user",
@@ -447,17 +449,30 @@ def user_has_mastery_topics() -> bool:
 
 
 def user_has_question_bank() -> bool:
-    """Whether the learner has any saved quiz questions.
+    """Whether this learner can use the question bank on the current turn.
 
     Auto-mount gate for ``question_bank``. Separate from
     :func:`user_has_notebooks` on purpose — the bank and the notebooks are
     different stores, and a learner routinely has one without the other.
-    Same fail-closed posture as its siblings.
+
+    An *empty* bank still needs the tool: recording the first mistake from a
+    plain-text chat and diagnosing weaknesses are exactly the actions a new
+    learner needs. So an enabled ``questions`` module with a reachable session
+    store mounts it. The entry probe remains as a fallback for callers that
+    mount the tool while the module registry is unavailable.
     """
     try:
         from deeptutor.services.session import get_sqlite_session_store
 
-        return get_sqlite_session_store().has_question_bank_entries()
+        store = get_sqlite_session_store()
+        if store is None:
+            return False
+        try:
+            if module_enabled("questions"):
+                return True
+        except Exception:
+            pass
+        return store.has_question_bank_entries()
     except Exception:
         return False
 
@@ -479,6 +494,26 @@ def partner_can_record_questions() -> bool:
         return False
 
 
+def turn_can_record_questions(context: UnifiedContext) -> bool:
+    """Let a learner start or record into an empty bank on any turn when the questions module is active."""
+    try:
+        if module_enabled("questions"):
+            return True
+    except Exception:
+        pass
+    from deeptutor.services.workspace.context import current_workspace_id
+
+    return bool(
+        any(att.type == "image" for att in context.attachments)
+        or current_workspace_id()
+        or context.metadata.get("mastery_mode")
+        or context.metadata.get("immersive_reading_mode")
+        or context.metadata.get("question_followup_context")
+        or context.metadata.get("question_notebook_references")
+        or partner_can_record_questions()
+    )
+
+
 __all__ = [
     "AUTO_MOUNTED_TOOLS",
     "ToolMountFlags",
@@ -488,6 +523,7 @@ __all__ = [
     "default_optional_tools",
     "partner_can_record_questions",
     "tools_gated_by",
+    "turn_can_record_questions",
     "user_has_mastery_topics",
     "user_has_memory",
     "user_has_notebooks",

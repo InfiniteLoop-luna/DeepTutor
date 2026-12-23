@@ -721,6 +721,7 @@ async def collect_prior_image_attachments(
     seen_urls: set[str] = set()
     if prior_user_messages is None:
         prior_user_messages = await load_source_user_messages(store, session_id, leaf_message_id)
+    previous_user_turn = True
     for msg in reversed(prior_user_messages):
         for att in msg.get("attachments") or []:
             mime = str(att.get("mime_type", "")).lower()
@@ -739,11 +740,13 @@ async def collect_prior_image_attachments(
                     "filename": str(att.get("filename", "") or ""),
                     "mime_type": str(att.get("mime_type", "") or ""),
                     "historical": True,
+                    "previous_user_turn": previous_user_turn,
                     "source_message_id": str(msg.get("id", "") or ""),
                 }
             )
             if len(collected) >= limit:
                 return collected
+        previous_user_turn = False
     return collected
 
 

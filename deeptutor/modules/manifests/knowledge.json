@@ -16,6 +16,8 @@
     "deeptutor/capabilities/ima",
     "deeptutor_cli/kb.py",
     "deeptutor/api/routers/knowledge.py",
+    "deeptutor/api/routers/learning_bridge.py",
+    "deeptutor/services/learning_bridge",
     "deeptutor/api/routers/marginnote4.py",
     "deeptutor/knowledge",
     "deeptutor/services/github_source",
@@ -131,6 +133,15 @@
     }
   },
   "routes": [
+    {
+      "reference": "deeptutor.api.routers.learning_bridge:router",
+      "options": {
+        "prefix": "/api/bridge/v1",
+        "tags": ["learning-bridge"]
+      },
+      "auth": "public",
+      "order": 579
+    },
     {
       "reference": "deeptutor.api.routers.knowledge:router",
       "options": {

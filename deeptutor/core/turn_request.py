@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 import warnings
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator, model_validator
 
@@ -179,6 +180,9 @@ class TurnRequest(BaseModel):
     tools: list[str] | None = None
     knowledge_bases: list[str] = Field(default_factory=list)
     language: str | None = None
+    timezone: str | None = Field(
+        default=None, max_length=100, description="Client IANA time zone for calendar-day statistics."
+    )
     # Only an explicit session selector sets this. Omitted means keep the
     # conversation's override; null returns it to the account default.
     reply_language_override: str | None = None
@@ -253,6 +257,16 @@ class TurnRequest(BaseModel):
     # ``deeptutor.capabilities.handoff``.
     answer_by: str | None = Field(default=None, pattern=r"^(partner|subagent):\S.*$")
     auto_route: bool | None = None
+
+    @field_validator("timezone")
+    @classmethod
+    def _validate_timezone(cls, value: str | None) -> str | None:
+        if value is not None:
+            try:
+                ZoneInfo(value)
+            except (ZoneInfoNotFoundError, ValueError) as exc:
+                raise ValueError("Unknown IANA time zone") from exc
+        return value
 
     @field_validator("reply_language_override")
     @classmethod

@@ -424,7 +424,7 @@ async def _search_impl(root_dir: Path, query: str, mode: str | None) -> tuple[st
             entities=frames["entities"],
             communities=frames["communities"],
             community_reports=frames["community_reports"],
-            community_level=None,
+            community_level=cfg.community_level,
             dynamic_community_selection=cfg.dynamic_community_selection,
             response_type=cfg.response_type,
             query=query,

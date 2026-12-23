@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import math
+import time
 
 from .models import (
     AutomationRun,
@@ -26,7 +27,8 @@ def owner_key():
 def read_layers(workspace_id, start, end, tzid):
     from deeptutor.modules.catalog import module_enabled
     from deeptutor.services.cron.service import compute_next_run, get_cron_service
-    from deeptutor.services.practice.storage import _DUE_AT_SQL, PracticeStore
+    from deeptutor.services.practice.review_plan import DUE_AT_SQL, REVIEW_JOINS
+    from deeptutor.services.practice.storage import PracticeStore
     from deeptutor.services.session import get_sqlite_session_store
 
     tz = zone(tzid)
@@ -79,8 +81,11 @@ def read_layers(workspace_id, start, end, tzid):
     with practice.connect() as db:
         # SQL fragments are local constants; both time bounds use parameters.
         for row in db.execute(
-            f"SELECT {_DUE_AT_SQL} AS due FROM notebook_entries n LEFT JOIN sessions s ON s.id=n.session_id LEFT JOIN practice_review_state r ON r.entry_id=n.id WHERE {scope} AND {_DUE_AT_SQL}>=? AND {_DUE_AT_SQL}<?",  # nosec B608
-            (lo, hi),
+            f"""SELECT {DUE_AT_SQL} AS due FROM notebook_entries n
+                LEFT JOIN sessions s ON s.id=n.session_id {REVIEW_JOINS}
+                WHERE {scope} AND COALESCE(n.result,'')!='voided'
+                AND {DUE_AT_SQL}>=? AND {DUE_AT_SQL}<?""",  # nosec B608
+            (time.time(), lo, hi),
         ):
             review(row[0]).practice += 1
         for row in db.execute(

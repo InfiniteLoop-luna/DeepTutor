@@ -38,6 +38,8 @@ function carriesCard(event: StreamEvent): boolean {
     typeof toolMetadata === "object" && toolMetadata !== null
       ? (toolMetadata as Record<string, unknown>)
       : null;
+  const bank = nested?.question_bank as { set_id?: string } | undefined;
+  if (bank?.set_id) return true;
   return CARD_METADATA_KEYS.some(
     (key) => meta[key] || (nested && key in nested),
   );

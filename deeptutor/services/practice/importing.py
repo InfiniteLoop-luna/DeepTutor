@@ -10,6 +10,9 @@ from pathlib import Path
 import re
 import zipfile
 
+from .curriculum import is_textbook_section_id, textbook_section_from_legacy_tags
+from .parts import decode_answers, normalize_parts, part_suffix, part_text
+
 MAX_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 500
 MAX_CELL = 20000
@@ -21,10 +24,14 @@ ALIASES = {
     "explanation": ("explanation", "解析"),
     "difficulty": ("difficulty", "难度"),
     "tags": ("tags", "标签", "分类"),
+    "textbook_section_id": ("textbook_section_id", "教材节次ID"),
     "user_answer": ("user_answer", "我的答案", "作答"),
     "options": ("options", "选项"),
+    "parts": ("parts", "小问"),
 }
 TYPES = {
+    "multipart": "multipart",
+    "多小问": "multipart",
     "single_choice": "single_choice",
     "multiple_choice": "single_choice",
     "mcq": "single_choice",
@@ -129,11 +136,33 @@ def parse_rows(data: bytes, filename: str) -> list[tuple[int, dict]]:
     ]
 
 
-def normalize_question(raw: dict) -> dict:
+def normalize_question(
+    raw: dict,
+    *,
+    allow_empty_answer: bool = False,
+    allow_empty_options: bool = False,
+    allowed_sections: set[str] | None = None,
+    db_path: Path | None = None,
+) -> dict:
     row = {str(key).strip().lower(): value for key, value in raw.items()}
     fields = {key: next((row[a] for a in names if a in row), "") for key, names in ALIASES.items()}
     question, answer = _cell(fields["question"]), _cell(fields["correct_answer"])
-    if not question or not answer:
+    if not question:
+        raise ValueError(
+            "Question is required"
+            if allow_empty_answer
+            else "Question and correct answer are required"
+        )
+    parts = []
+    if fields["parts"] not in ("", None):
+        parts = normalize_parts(fields["parts"], allowed_sections, db_path)
+        question = _cell(question + part_suffix(parts))
+        answer = _cell(part_text(parts, "correct_answer"))
+        fields["explanation"] = part_text(parts, "explanation")
+        if isinstance(fields["user_answer"], list):
+            fields["user_answer"] = json.dumps(fields["user_answer"], ensure_ascii=False)
+        decode_answers(_cell(fields["user_answer"]), len(parts))
+    if not answer and not allow_empty_answer:
         raise ValueError("Question and correct answer are required")
     options = fields["options"] or {}
     if isinstance(options, str):
@@ -143,43 +172,69 @@ def normalize_question(raw: dict) -> dict:
     if not isinstance(options, dict) or len(options) > 10:
         raise ValueError("Options must contain at most 10 named choices")
     options = {
-        str(key).strip().upper(): _cell(value) for key, value in options.items() if _cell(value)
+        str(key).strip().upper(): _cell(value)
+        for key, value in options.items()
+        if str(key).strip() and (allow_empty_options or _cell(value))
     }
     for letter in "ABCDEFGHIJ":
         value = row.get(letter.lower(), row.get(f"选项{letter.lower()}", ""))
         if _cell(value):
             options[letter] = _cell(value)
     raw_type = _cell(fields["question_type"]).lower()
-    kind = TYPES.get(raw_type) if raw_type else ("single_choice" if options else "short_answer")
+    if parts and (options or (raw_type and TYPES.get(raw_type) != "multipart")):
+        raise ValueError("Put question types and choices inside each part")
+    kind = "multipart" if parts else TYPES.get(raw_type) if raw_type else (
+        "single_choice" if options else "short_answer"
+    )
+    if kind == "multipart" and not parts:
+        raise ValueError("A multipart question needs parts")
     if kind is None:
         raise ValueError("Unknown question type")
     if kind == "true_false":
-        truths = {"true", "正确", "对", "是", "t", "1"}
-        falses = {"false", "错误", "错", "否", "f", "0"}
-        if answer.lower() not in truths | falses:
-            raise ValueError("A true/false answer must be true or false")
+        truths = {"true", "正确", "对", "是", "t", "1", "√", "✓"}
+        falses = {"false", "错误", "错", "否", "f", "0", "×", "✗"}
         options = {"T": "True", "F": "False"}
-        answer = "T" if answer.lower() in truths else "F"
+        if answer:
+            if answer.lower() in truths:
+                answer = "T"
+            elif answer.lower() in falses:
+                answer = "F"
+            elif not allow_empty_answer:
+                raise ValueError("A true/false answer must be true or false")
     if kind in {"single_choice", "multi_choice"}:
-        if len(options) < 2:
+        if len(options) < 2 and not allow_empty_options:
             raise ValueError("Choice questions need at least two options")
-        if answer in options.values():
-            answer = next(key for key, text in options.items() if text == answer)
-        keys = [key.strip().upper() for key in re.split(r"[,;，；\s]+", answer) if key.strip()]
-        if kind == "multi_choice" and len(keys) == 1 and keys[0] not in options:
-            keys = list(keys[0])
-        if (
-            not keys
-            or any(key not in options for key in keys)
-            or (kind == "single_choice" and len(keys) != 1)
-        ):
-            raise ValueError("The answer must name existing option keys (multi-choice: A,C)")
-        answer = ",".join(sorted(set(keys)))
+        if answer:
+            if options and any(text and text == answer for text in options.values()):
+                answer = next(key for key, text in options.items() if text and text == answer)
+            keys = [
+                key.strip().upper() for key in re.split(r"[,;，；\s]+", answer) if key.strip()
+            ]
+            allowed_keys = set(options.keys()) if options else set("ABCDEFGHIJ")
+            if kind == "multi_choice" and len(keys) == 1 and keys[0] not in allowed_keys:
+                keys = list(keys[0])
+            valid_choice_keys = (
+                bool(keys)
+                and all(key in allowed_keys for key in keys)
+                and (kind != "single_choice" or len(keys) == 1)
+            )
+            if valid_choice_keys:
+                answer = ",".join(sorted(set(keys)))
+            elif not allow_empty_options:
+                raise ValueError("The answer must name existing option keys (multi-choice: A,C)")
     tags_value = fields["tags"]
     tags = tags_value if isinstance(tags_value, list) else re.split(r"[,;，；]", _cell(tags_value))
     tags = list(dict.fromkeys(_cell(tag) for tag in tags if _cell(tag)))
     if len(tags) > 20 or any(len(tag) > 100 for tag in tags):
         raise ValueError("Use at most 20 tags, each up to 100 characters")
+    section_id = _cell(fields["textbook_section_id"])
+    if section_id:
+        valid_section = (
+            is_textbook_section_id(section_id, db_path=db_path)
+            if allowed_sections is None else section_id in allowed_sections
+        )
+        if not valid_section:
+            raise ValueError("Unknown textbook section ID")
     result = dict(
         question=question,
         question_type=kind,
@@ -189,10 +244,14 @@ def normalize_question(raw: dict) -> dict:
         difficulty=_cell(fields["difficulty"]),
         user_answer=_cell(fields["user_answer"]),
         tags=tags,
+        textbook_section_id=section_id or textbook_section_from_legacy_tags(tags),
     )
     identity = {
         key: result[key] for key in ("question", "question_type", "options", "correct_answer")
     }
+    if parts:
+        result["parts"] = parts
+        identity["parts"] = parts
     result["question_id"] = (
         "import:"
         + hashlib.sha256(
@@ -202,11 +261,11 @@ def normalize_question(raw: dict) -> dict:
     return result
 
 
-def preview(data: bytes, filename: str) -> dict:
+def preview(data: bytes, filename: str, *, db_path: Path | None = None) -> dict:
     questions, errors = [], []
     for number, row in parse_rows(data, filename):
         try:
-            questions.append(normalize_question(row))
+            questions.append(normalize_question(row, db_path=db_path))
         except (ValueError, TypeError) as exc:
             errors.append({"row": number, "message": str(exc)})
     if not questions and not errors:

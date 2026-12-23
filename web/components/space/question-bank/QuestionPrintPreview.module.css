@@ -1,0 +1,351 @@
+.sheet {
+  max-width: 210mm;
+  margin-inline: auto;
+  padding: clamp(12px, 5vw, 14mm);
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  background: #fff;
+  color: #111;
+  color-scheme: light;
+  font: 11pt/1.6 Arial, "Microsoft YaHei", sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.title,
+.sectionTitle {
+  margin: 0 0 1em;
+  padding-block-end: 0.35em;
+  border-block-end: 1px solid #999;
+  font-weight: 700;
+  break-after: avoid;
+}
+
+.title {
+  font-size: 19pt;
+}
+
+.sectionTitle {
+  font-size: 15pt;
+}
+
+.questions,
+.options {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.question,
+.option,
+.answerItem {
+  position: relative;
+  break-inside: avoid;
+}
+
+.question,
+.answerItem {
+  margin-block-end: 1em;
+  padding-inline-start: 2.6em;
+}
+
+.number,
+.label {
+  position: absolute;
+  inset-inline-start: 0;
+  font-weight: 600;
+}
+
+.options {
+  margin-block-start: 0.35em;
+}
+
+.option {
+  padding-inline-start: 1.6em;
+}
+
+.answerKey {
+  margin-block-start: 2em;
+  padding-block-start: 1.5em;
+  border-block-start: 1px dashed #bbb;
+}
+
+/* The solutions-only sheet *is* the answer key: no separator above it and no
+   page break, which is what the combined worksheet + key print needs. */
+.answerKey.solutionsOnly {
+  margin-block-start: 0;
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.answerRow + .answerRow {
+  margin-block-start: 0.3em;
+}
+
+.answerLabel {
+  font-weight: 600;
+}
+
+.answerBody {
+  margin-block-start: 0.1em;
+}
+
+.emptyAnswer {
+  color: #666;
+}
+
+.studyGuide {
+  margin-block-end: 1.4em;
+  padding: 0.85em 1em;
+  border: 1px solid #d4d4d8;
+  border-radius: 6px;
+  background: #fafafa;
+}
+
+.guideBlock + .guideBlock {
+  margin-block-start: 0.75em;
+  padding-block-start: 0.65em;
+  border-block-start: 1px dashed #d4d4d8;
+}
+
+.guideHeading {
+  margin: 0 0 0.3em;
+  font-size: 10.5pt;
+  font-weight: 700;
+  color: #333;
+}
+
+.itemMeta {
+  margin-block-end: 0.35em;
+  padding: 0.3em 0.55em;
+  border-inline-start: 3px solid #71717a;
+  background: #f4f4f5;
+  font-size: 9.8pt;
+  color: #27272a;
+}
+
+.metaBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35em;
+  margin-block-end: 0.15em;
+  font-weight: 600;
+}
+
+.lessonTextbook {
+  margin: -0.5em 0 1em;
+  font-size: 10pt;
+  color: #52525b;
+}
+
+.lessonQuestionBox {
+  margin-block-end: 1.25em;
+  padding: 0.8em 1em;
+  border: 1px solid #d4d4d8;
+  border-radius: 6px;
+  background: #fafafa;
+  break-inside: avoid;
+}
+
+.lessonFigure {
+  max-block-size: 72mm;
+  width: auto;
+  margin-block-start: 0.5em;
+  border: 1px solid #e4e4e7;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+.lessonSteps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lessonStep {
+  padding: 0.75em 0.95em;
+  border: 1px solid #d4d4d8;
+  border-radius: 6px;
+  background: #fff;
+  break-inside: avoid;
+}
+
+.lessonStepAnswer {
+  border-color: #14736a;
+  background: #f6faf8;
+}
+
+.lessonStepTitle {
+  margin: 0 0 0.45em;
+  font-size: 11.5pt;
+  font-weight: 700;
+  color: #111827;
+}
+
+.lessonBeat + .lessonBeat {
+  margin-block-start: 0.55em;
+}
+
+.lessonBeatWithVisual {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.95fr);
+  gap: 0.85em;
+  align-items: start;
+}
+
+.lessonVisualBox {
+  min-width: 0;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.lessonVisualBox canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.lessonRefAnswer {
+  margin-block-start: 0.6em;
+  padding-block-start: 0.5em;
+  border-block-start: 1px dashed #cbd5e1;
+  font-size: 10pt;
+}
+
+.sheet p {
+  margin: 0 0 0.3em;
+}
+
+.sheet :is(ul, ol):not(.questions, .options) {
+  padding-inline-start: 1.4em;
+  list-style: revert;
+}
+
+.sheet img {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+  margin-block: 0.25em;
+  break-inside: avoid;
+}
+
+.sheet pre {
+  margin-block: 0.4em;
+  padding: 0.45em 0.65em;
+  border: 1px solid #d4d4d8;
+  border-radius: 4px;
+  background: #fafafa;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  break-inside: avoid;
+}
+
+.sheet code {
+  font-size: 0.92em;
+}
+
+.sheet table {
+  max-inline-size: 100%;
+  margin-block: 0.5em;
+  border-collapse: collapse;
+}
+
+.sheet :is(th, td) {
+  padding: 0.2em 0.45em;
+  border: 1px solid #aaa;
+}
+
+.sheet a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.sheet :global(.katex) * {
+  border-color: currentColor;
+}
+
+.sheet :global(.katex-display) {
+  margin-block: 0.5em;
+}
+
+.sheet :global(.katex-display > .katex) {
+  white-space: normal;
+}
+
+@page question-bank-worksheet {
+  size: A4;
+  margin: 16mm 14mm;
+}
+
+@media print {
+  html:has(body > .host),
+  body:has(> .host) {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+    color: #111 !important;
+    color-scheme: light !important;
+  }
+
+  body:has(> .host) > :not(.host),
+  .dialog > header,
+  .dialog > footer {
+    display: none !important;
+  }
+
+  .host,
+  .host > div {
+    position: static !important;
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    padding: 0 !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+  }
+
+  .dialog,
+  .dialog > div {
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    max-height: none !important;
+    max-width: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .sheet {
+    page: question-bank-worksheet;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .sheet img {
+    max-block-size: 255mm;
+    object-fit: contain;
+  }
+
+  .answerKey {
+    break-before: page;
+    margin-block-start: 0;
+    padding-block-start: 0;
+    border-block-start: 0;
+  }
+
+  .answerKey.solutionsOnly {
+    break-before: auto;
+  }
+}

@@ -1,5 +1,6 @@
 import type { StartTurnCommand } from "@/contracts/generated/turn-protocol";
 import { buildStartTurn } from "@/contracts/parse/turn-command";
+import { browserTimeZone } from "@/lib/datetime";
 import { ApiError } from "@/shared/api/errors";
 
 import type {
@@ -70,6 +71,7 @@ export function buildStartTurnInput(input: StartTurnInput): StartTurnCommand {
   }
 
   return buildStartTurn({
+    timezone: browserTimeZone(),
     ...(input.workspaceId !== undefined ? { workspace_id: input.workspaceId } : {}),
     content: input.content,
     ...(input.clientSubmissionId ? { client_submission_id: input.clientSubmissionId } : {}),

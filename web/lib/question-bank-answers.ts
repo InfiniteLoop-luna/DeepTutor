@@ -38,7 +38,11 @@ export function optionIsAnswer(
   if (!needle) return false;
   const label = foldedAnswer(key);
   const body = foldedAnswer(text);
-  if (needle === label || needle === body) return true;
+  if (needle === label || (body && needle === body)) return true;
+  if (/^[A-J](?:[,;，；\s]+[A-J])+$/.test(needle)) {
+    const keys = needle.split(/[,;，；\s]+/).filter(Boolean);
+    if (keys.includes(label)) return true;
+  }
   return Boolean(
     body &&
       (needle === `${label}. ${body}` || needle === `${label}) ${body}`),

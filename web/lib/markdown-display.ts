@@ -1,6 +1,7 @@
 "use client";
 
 import { mapMarkdownProse } from "./markdown-fences";
+import { scopedUrl } from "./workspace-scope";
 
 const INVISIBLE_CONTROL_REGEX =
   /[\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g;
@@ -189,6 +190,8 @@ const HTML_UNSAFE_URL_ATTR_REGEX =
 const SAFE_MARKDOWN_PROTOCOL_REGEX = /^(https?|ircs?|mailto|xmpp|attachment)$/i;
 const SAFE_RASTER_DATA_IMAGE_REGEX =
   /^data:image\/(?:png|jpe?g|gif|webp|bmp|tiff?|avif);base64,[a-z0-9+/=\s]+$/i;
+const PDF_IMAGE_PATH =
+  /^\/api\/question-notebook\/practice\/pdf-imports\/[a-f0-9]{32}\/(?:excerpt\/\d+\/\d+\/\d+|crop\/\d+\/\d+\/\d+\/\d+\/\d+)$/;
 
 function isMarkdownImageSrc(key?: string, node?: unknown): boolean {
   const tagName =
@@ -208,11 +211,9 @@ export function markdownUrlTransform(
   key?: string,
   node?: unknown,
 ): string {
-  if (
-    isMarkdownImageSrc(key, node) &&
-    SAFE_RASTER_DATA_IMAGE_REGEX.test(value)
-  ) {
-    return value;
+  if (isMarkdownImageSrc(key, node)) {
+    if (PDF_IMAGE_PATH.test(value)) return scopedUrl(value);
+    if (SAFE_RASTER_DATA_IMAGE_REGEX.test(value)) return value;
   }
 
   const colon = value.indexOf(":");

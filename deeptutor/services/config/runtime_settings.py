@@ -7,6 +7,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import threading
 import time
 from typing import Any, Callable
@@ -425,10 +426,9 @@ DEFAULT_LLAMAINDEX_SETTINGS: dict[str, Any] = {
     "image_description_timeout_seconds": 60,
 }
 
-# GraphRAG retrieval knobs (microsoft/graphrag). Only query-time params that the
-# engine passes explicitly (engine.py) are exposed; indexing knobs are left to
-# GraphRAG's auto-config on purpose (the settings.yaml bridge is deliberately
-# minimal). ``response_type`` is a free-form GraphRAG answer style; the UI offers
+# GraphRAG retrieval knobs (microsoft/graphrag). An optional entity_types list
+# in graphrag.json overrides the engine's news-oriented types for indexing.
+# ``response_type`` is a free-form GraphRAG answer style; the UI offers
 # presets but any string is accepted. ``community_level`` controls graph
 # traversal granularity (local/drift). ``dynamic_community_selection`` only
 # affects global search.
@@ -1321,7 +1321,7 @@ class RuntimeSettingsService:
         return text[:80]
 
     def _normalize_graphrag(self, settings: dict[str, Any]) -> dict[str, Any]:
-        return {
+        normalized = {
             "version": 1,
             "response_type": self._normalize_response_type(settings.get("response_type")),
             "community_level": _coerce_clamped_int(settings.get("community_level"), 2, 0, 5),
@@ -1329,6 +1329,17 @@ class RuntimeSettingsService:
                 settings.get("dynamic_community_selection"), False
             ),
         }
+        # GraphRAG substitutes $variables in YAML and joins type names with commas.
+        raw_types = settings.get("entity_types")
+        if isinstance(raw_types, list):
+            labels = [
+                label.strip()
+                for label in raw_types
+                if isinstance(label, str) and re.fullmatch(r"[\w][\w -]{0,63}", label.strip())
+            ]
+            if labels:
+                normalized["entity_types"] = list(dict.fromkeys(labels))[:32]
+        return normalized
 
     def _normalize_lightrag(self, settings: dict[str, Any]) -> dict[str, Any]:
         from .lightrag_roles import LightRagRoleModels

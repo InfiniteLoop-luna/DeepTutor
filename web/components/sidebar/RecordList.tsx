@@ -4,7 +4,7 @@ import { useLayoutEffect, useState, type ReactNode } from 'react'
 import { ArrowDownUp, Check, ChevronDown, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatRelativeTime, getDayGroupKey, type DayGroupKey } from '@/lib/relative-time'
-import { browserStorage } from '@/shared/storage'
+import { browserStorage, subscribeToLocalStorageKey } from '@/shared/storage'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import Tooltip from '@/shared/ui/Tooltip'
 
@@ -27,11 +27,11 @@ export function useRecordView(storageKey: string) {
   const [searching, setSearching] = useState(false)
   const [limit, setLimit] = useState(PAGE)
   useLayoutEffect(() => {
-    if (browserStorage.readRaw('local', storageKey) === 'createdAt') {
-      // Restore the view preference before paint, without changing any record.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setSortState('createdAt')
-    }
+    const syncSort = () => setSortState(
+      browserStorage.readRaw('local', storageKey) === 'createdAt' ? 'createdAt' : 'updatedAt'
+    )
+    syncSort()
+    return subscribeToLocalStorageKey(storageKey, syncSort)
   }, [storageKey])
   return {
     sort,

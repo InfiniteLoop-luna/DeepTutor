@@ -1698,11 +1698,12 @@ async def update_llamaindex_pipeline_config(payload: LlamaIndexConfigUpdate):
 
 
 class GraphRagConfigUpdate(BaseModel):
-    """Partial update for GraphRAG query knobs (omitted fields kept)."""
+    """Partial update for GraphRAG query and extraction knobs (omitted fields kept)."""
 
     response_type: str | None = None
     community_level: int | None = None
     dynamic_community_selection: bool | None = None
+    entity_types: list[str] | None = None
 
 
 @router.get("/knowledge-bases/rag-pipelines/graphrag/config")

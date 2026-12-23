@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { browserStorage } from "@/shared/storage";
+import { browserStorage, subscribeToLocalStorageKey } from "@/shared/storage";
 import Tooltip from "@/shared/ui/Tooltip";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -338,12 +338,9 @@ export function ReaderPane({
   // -- persisted auto-jump preference --------------------------------------
 
   useEffect(() => {
-    try {
-      const stored = browserStorage.readRaw("local", AUTO_JUMP_KEY);
-      if (stored !== null) setAutoJump(stored === "1");
-    } catch {
-      // Private mode / storage disabled — keep the default.
-    }
+    const syncAutoJump = () => setAutoJump(browserStorage.readRaw("local", AUTO_JUMP_KEY) !== "0");
+    syncAutoJump();
+    return subscribeToLocalStorageKey(AUTO_JUMP_KEY, syncAutoJump);
   }, []);
 
   const toggleAutoJump = useCallback(() => {

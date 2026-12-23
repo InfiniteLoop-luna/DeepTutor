@@ -41,6 +41,9 @@ def _carries_card(event: dict[str, Any]) -> bool:
     if metadata.get("ask_user_resolved"):
         return True
     tool_metadata = metadata.get("tool_metadata")
+    question_bank = tool_metadata.get("question_bank") if isinstance(tool_metadata, dict) else None
+    if isinstance(question_bank, dict) and question_bank.get("set_id"):
+        return True
     return any(
         metadata.get(key)
         or (isinstance(tool_metadata, dict) and isinstance(tool_metadata.get(key), dict))

@@ -184,6 +184,31 @@ def test_session_preview_reads_a_bounded_number_of_canonical_rows(tmp_path, monk
     assert converted == 200
 
 
+def test_saved_practice_set_survives_trace_compaction_but_preview_does_not(tmp_path) -> None:
+    store = SQLiteSessionStore(tmp_path / "chat.db")
+    session = asyncio.run(store.ensure_session(None))
+    turn = asyncio.run(store.begin_turn(session["id"], capability="chat"))
+    message_id = asyncio.run(store.add_message(session["id"], "assistant", "Quiz ready"))
+    events = [
+        {
+            "type": "tool_result",
+            "metadata": {"tool_metadata": {
+                "question_bank": {"action": "assemble_set", "set_id": set_id}
+            }},
+        }
+        for set_id in (None, "saved-set")
+    ]
+    events.extend({"type": "tool_call", "metadata": {}} for _ in range(MAX_TRACE_PREVIEW_EVENTS))
+    asyncio.run(store.append_turn_events(turn["id"], events))
+    asyncio.run(store.link_turn_message(turn["id"], message_id))
+    detail = asyncio.run(store.get_session_with_messages(session["id"]))
+    preview = detail["messages"][0]["events"]
+    assert len(preview) == MAX_TRACE_PREVIEW_EVENTS
+    bank = [event["metadata"]["tool_metadata"]["question_bank"]
+            for event in preview if event["type"] == "tool_result"]
+    assert bank == [{"action": "assemble_set", "set_id": "saved-set"}]
+
+
 def test_an_early_mastery_card_survives_a_long_turns_preview(tmp_path) -> None:
     """A posed question is the one row the settled message cannot render without.
 

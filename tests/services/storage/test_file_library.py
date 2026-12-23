@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 from pathlib import Path
+import sqlite3
 import tempfile
 
 import pytest
@@ -83,6 +84,51 @@ def test_add_file_persists_to_disk(store: FileLibraryStore) -> None:
     assert resolved.read_bytes() == data
 
 
+def test_legacy_library_files_are_migrated_into_unclassified(tmp_path: Path) -> None:
+    payload = b"existing material"
+    root = tmp_path / "files"
+    root.mkdir()
+    (root / "old.txt").write_bytes(payload)
+    db_path = tmp_path / "library.db"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.executescript(
+            """
+            PRAGMA user_version = 1;
+            CREATE TABLE library_files (
+                id TEXT PRIMARY KEY, sha256 TEXT NOT NULL, filename TEXT NOT NULL,
+                mime_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, library_path TEXT NOT NULL,
+                created_at REAL NOT NULL, updated_at REAL NOT NULL,
+                is_deleted INTEGER NOT NULL DEFAULT 0, deleted_at REAL
+            );
+            CREATE UNIQUE INDEX idx_library_sha256_active
+            ON library_files(sha256) WHERE is_deleted = 0;
+            """
+        )
+        conn.execute(
+            "INSERT INTO library_files VALUES ('old', ?, 'old.txt', 'text/plain', ?, 'old.txt', "
+            "1700000000, 1700000000, 0, NULL)",
+            (_sha256(payload), len(payload)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    store = FileLibraryStore(db_path, root=root)
+    rows, counts, _, _ = asyncio.run(store.catalog("unclassified", "", 30, 0))
+    assert [row["id"] for row in rows] == ["old"]
+    assert rows[0]["textbook_section_id"] == ""
+    assert counts == {"unclassified": 1}
+    assert asyncio.run(store.add_file(data=payload, filename="legacy.txt"))["id"] == "old"
+    assert (
+        asyncio.run(store.add_file(data=payload, filename="math.txt", subject="math"))["id"]
+        != "old"
+    )
+    reopened = FileLibraryStore(db_path, root=root)
+    path = reopened.resolve_path("old")
+    assert path is not None and path.read_bytes() == payload
+
+
 def test_add_file_deduplicates_by_hash(store: FileLibraryStore) -> None:
     """Uploading identical content must return the existing entry, not create a duplicate."""
     data = b"Duplicate content"
@@ -100,6 +146,81 @@ def test_add_file_different_content_gives_different_hash(store: FileLibraryStore
     e2 = asyncio.run(store.add_file(data=b"Content B", filename="b.txt", mime_type="text/plain"))
     assert e1["sha256"] != e2["sha256"]
     assert e1["id"] != e2["id"]
+
+
+def test_textbook_section_is_stored_refiled_and_filtered(store: FileLibraryStore) -> None:
+    entry = asyncio.run(
+        store.add_file(
+            data=b"section notes",
+            filename="notes.pdf",
+            mime_type="application/pdf",
+            subject="math",
+            textbook_section_id="b1-1.1",
+        )
+    )
+    assert entry["textbook_section_id"] == "b1-1.1"
+
+    refiled = asyncio.run(
+        store.add_file(
+            data=b"section notes",
+            filename="notes.pdf",
+            mime_type="application/pdf",
+            subject="math",
+            textbook_section_id="b1-1.2",
+        )
+    )
+    assert refiled["id"] == entry["id"]
+    assert refiled["textbook_section_id"] == "b1-1.2"
+
+    kept = asyncio.run(
+        store.add_file(
+            data=b"section notes",
+            filename="notes.pdf",
+            mime_type="application/pdf",
+            subject="math",
+        )
+    )
+    assert kept["textbook_section_id"] == "b1-1.2"
+
+    matches, _, count, _ = asyncio.run(store.catalog("math", "", 30, 0, "b1-1.2"))
+    assert [row["id"] for row in matches] == [entry["id"]]
+    assert count == 1
+    other, _, other_count, _ = asyncio.run(store.catalog("math", "", 30, 0, "b1-1.1"))
+    assert other == []
+    assert other_count == 0
+
+
+def test_update_file_sets_and_clears_textbook_section(store: FileLibraryStore) -> None:
+    entry = asyncio.run(store.add_file(data=b"editable", filename="a.txt", subject="math"))
+    updated = asyncio.run(
+        store.update_file(
+            entry["id"],
+            filename=None,
+            mime_type=None,
+            subject=None,
+            textbook_section_id="b1-1.1",
+        )
+    )
+    assert updated is not None
+    assert updated["textbook_section_id"] == "b1-1.1"
+
+    kept = asyncio.run(
+        store.update_file(entry["id"], filename="b.txt", mime_type=None, subject=None)
+    )
+    assert kept is not None
+    assert kept["textbook_section_id"] == "b1-1.1"
+
+    cleared = asyncio.run(
+        store.update_file(
+            entry["id"],
+            filename=None,
+            mime_type=None,
+            subject=None,
+            textbook_section_id="",
+        )
+    )
+    assert cleared is not None
+    assert cleared["textbook_section_id"] == ""
 
 
 def test_add_file_concurrent_uploads_of_same_content_do_not_duplicate(

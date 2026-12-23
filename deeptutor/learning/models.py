@@ -90,6 +90,8 @@ class KnowledgePoint(BaseModel):
     # Selected non-goal sources that justify this objective. They are curriculum
     # provenance, not proof of factual correctness or retrieval permission.
     topic_source_ids: list[str] = Field(default_factory=list)
+    # Optional textbook/curriculum section locator shared with the Question Bank.
+    curriculum_section_id: str = ""
     required_visual_tasks: list[
         Literal["identification", "relationship", "table_graph", "comparison"]
     ] = Field(default_factory=list)
@@ -597,6 +599,8 @@ class TopicMetadata(BaseModel):
     description: str = ""
     emoji: str = "🧭"
     map_seed: int = 0
+    curriculum_subject_id: str = ""
+    curriculum_node_id: str = ""
     status: Literal["active", "archived"] = "active"
     created_at: float = Field(default_factory=time.time)
     updated_at: float = Field(default_factory=time.time)

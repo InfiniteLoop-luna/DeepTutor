@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import unquote
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -363,3 +364,103 @@ def test_restore_duplicate_content_reports_conflict_and_can_be_retried(
     assert client.delete(f"/files/library/{second}").status_code == 200
     assert client.post(f"/files/library/{first}/restore").status_code == 200
     assert client.get(f"/files/library/{first}/download").content == b"preserve both records"
+
+
+def test_subject_catalog_supports_upload_search_and_refile(library_app: LibraryAppFactory) -> None:
+    client, _ = library_app()
+    path = "/files/library"
+    files = {"file": ("函数_讲义.txt", b"same handout", "text/plain")}
+    math = client.post(path, data={"subject": "数学"}, files=files, follow_redirects=False).json()
+    physics = client.post(f"{path}/", data={"subject": "physics"}, files=files).json()
+    assert math["subject"] == "math"
+    assert math["id"] != physics["id"]
+    assert client.post(f"{path}/", data={"subject": "math"}, files=files).json()["id"] == math["id"]
+    assert client.post(f"{path}/", data={"subject": "invalid"}, files=files).status_code == 422
+
+    catalog = client.get(f"{path}/catalog", params={"subject": "math", "q": "函数_"}).json()
+    assert catalog["files"] == [math]
+    assert catalog["matches"] == 1
+    assert catalog["total"] == 2
+    assert {row["id"]: row["count"] for row in catalog["subjects"] if row["count"]} == {
+        "math": 1,
+        "physics": 1,
+    }
+
+    item = f"{path}/{math['id']}"
+    assert client.patch(item, json={"subject": "physics"}).status_code == 409
+    assert client.get(item).json()["subject"] == "math"
+    assert (
+        client.patch(item, json={"subject": "unclassified", "filename": "复习.txt"}).status_code
+        == 200
+    )
+    moved = client.get(f"{path}/catalog", params={"subject": "unclassified", "q": "复习"}).json()
+    assert [row["id"] for row in moved["files"]] == [math["id"]]
+    download = client.get(f"{item}/download")
+    assert download.content == files["file"][1]
+    assert "复习.txt" in unquote(download.headers["content-disposition"])
+    assert client.delete(item).status_code == 200
+    assert client.patch(item, json={"subject": "math"}).status_code == 404
+    assert client.get(f"{path}/catalog", params={"subject": "unclassified"}).json()["files"] == []
+    assert client.post(f"{item}/restore").status_code == 200
+    assert client.get(f"{path}/catalog", params={"subject": "unclassified"}).json()["matches"] == 1
+
+
+def test_subject_files_bind_and_filter_by_textbook_index(
+    library_app: LibraryAppFactory,
+) -> None:
+    client, _ = library_app()
+    path = "/files/library"
+    files = {"file": ("导学案.txt", b"handout bytes", "text/plain")}
+    created = client.post(
+        path,
+        data={"subject": "math", "textbook_section_id": "b1-1.1"},
+        files=files,
+        follow_redirects=False,
+    )
+    assert created.status_code == 200, created.text
+    entry = created.json()
+    assert entry["subject"] == "math"
+    assert entry["textbook_section_id"] == "b1-1.1"
+
+    invalid = client.post(
+        f"{path}/",
+        data={"subject": "math", "textbook_section_id": "not-a-section"},
+        files={"file": ("bad.txt", b"bad", "text/plain")},
+    )
+    assert invalid.status_code == 422
+    mismatch = client.post(
+        f"{path}/",
+        data={"subject": "physics", "textbook_section_id": "b1-1.1"},
+        files={"file": ("mismatch.txt", b"mismatch", "text/plain")},
+    )
+    assert mismatch.status_code == 422
+
+    filtered = client.get(
+        f"{path}/catalog",
+        params={"subject": "math", "textbook_section_id": "b1-1.1"},
+    ).json()
+    assert [row["id"] for row in filtered["files"]] == [entry["id"]]
+    assert (
+        client.get(
+            f"{path}/catalog",
+            params={"subject": "math", "textbook_section_id": "b1-1.2"},
+        ).json()["files"]
+        == []
+    )
+
+    item = f"{path}/{entry['id']}"
+    moved = client.patch(item, json={"textbook_section_id": "b1-1.2"})
+    assert moved.status_code == 200
+    assert moved.json()["textbook_section_id"] == "b1-1.2"
+
+    cleared = client.patch(item, json={"textbook_section_id": ""})
+    assert cleared.status_code == 200
+    assert cleared.json()["textbook_section_id"] == ""
+
+    rebound = client.patch(item, json={"textbook_section_id": "b1-1.1"})
+    assert rebound.status_code == 200
+    refiled_subject = client.patch(item, json={"subject": "physics"})
+    assert refiled_subject.status_code == 200
+    assert refiled_subject.json()["subject"] == "physics"
+    assert refiled_subject.json()["textbook_section_id"] == ""
+    assert client.patch(item, json={"textbook_section_id": "b1-1.1"}).status_code == 422

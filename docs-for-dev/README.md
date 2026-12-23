@@ -68,7 +68,8 @@ installation before deciding to reinstall it.
   evidence and visual assessment.
 - [Scientific research](SCIENTIFIC_RESEARCH.md): paper tools, evidence and MCP
   authorization.
-- [Practice](PRACTICE.md): question imports, review records and scheduling.
+- [Practice](PRACTICE.md) covers multipart imports and grading, Word, LaTeX and Anki exports, custom curricula, MasteryPath integration, FSRS-5 review plans, exam preparation and variant checks.
+- [Question bank roadmap](QUESTION_BANK_ROADMAP.md) tracks implementation, acceptance tests and remaining work.
 - [Video learning](watching-workspace.md) and [voice](VOICE_CONFIGURATION.md):
   Reading media migration, captions, speech adapters and verification.
 - [Answer-quality diagnosis](REASONING_SAFETY_CHECKLIST.md): reproducible

@@ -2,6 +2,7 @@ import type {
   ClientCommand,
   ServerEvent,
 } from "@/contracts/generated/turn-protocol";
+import { browserTimeZone } from "@/lib/datetime";
 
 import {
   NO_LLM_ACCESS,
@@ -86,6 +87,17 @@ function toStreamEvent(event: ServerEvent): StreamEvent | null {
 type OutboundTurnCommand = ChatMessage | ClientCommand;
 
 function command(message: OutboundTurnCommand): ClientCommand {
+  // Some browser surfaces construct their start command without the chat composer.
+  if (message.type === "start_turn" && !("timezone" in message)) {
+    return { ...message, timezone: browserTimeZone(), protocol_version: "2.0" };
+  }
+  if (message.type === "regenerate" && !message.overrides?.replay_snapshot) {
+    return {
+      ...message,
+      overrides: { timezone: browserTimeZone(), ...message.overrides },
+      protocol_version: "2.0",
+    };
+  }
   if ("protocol_version" in message && message.protocol_version === "2.0") {
     return message as ClientCommand;
   }

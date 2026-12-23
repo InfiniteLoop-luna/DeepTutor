@@ -440,6 +440,9 @@ def materialize_modules(
                     name=name,
                     type=KnowledgeType(kp_type),
                     module_id=module_id,
+                    curriculum_section_id=str(raw_kp.get("curriculum_section_id") or "").strip()[
+                        :80
+                    ],
                 )
             )
         if knowledge_points:

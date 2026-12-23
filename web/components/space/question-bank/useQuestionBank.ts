@@ -8,6 +8,7 @@ import {
   createCategory,
   deleteCategory,
   deleteNotebookEntry,
+  getTextbookCatalog,
   getQuestionBankStats,
   listCategories,
   listQuestionBankMaterials,
@@ -17,10 +18,13 @@ import {
   updateNotebookEntry,
   type NotebookCategory,
   type NotebookEntry,
+  type NotebookEntryPatch,
   type QuestionBankStats,
   type QuestionBankMaterial,
   type AssessmentSource,
+  type ErrorCause,
   type ScoreTrend,
+  type TextbookCatalog,
 } from "@/lib/notebook-api";
 
 /**
@@ -47,6 +51,14 @@ export interface ReviewFilters {
   source: AssessmentSource | "";
   materialId: string;
   scoreTrend: ScoreTrend | "";
+  textbookNode?: string;
+  questionType?: string;
+  difficulty?: string;
+  errorCause?: ErrorCause | "";
+  familyRootId?: number;
+  similarToId?: number;
+  pdfSourceId?: string;
+  reviewStatus?: "wrong" | "unresolved" | "bookmarked" | "";
 }
 
 /** Build the question filter for the selected view. */
@@ -56,15 +68,35 @@ export function buildQuestionBankFilter(
   search: string,
   sort: BankSort,
 ) {
+  if (filters.familyRootId) {
+    return { family_root_id: filters.familyRootId, sort: "oldest" as const, limit: PAGE_SIZE };
+  }
+  if (filters.similarToId) {
+    return { similar_to: filters.similarToId, sort: "recent" as const, limit: PAGE_SIZE };
+  }
   return {
     category_id: scope.kind === "category" ? scope.categoryId : undefined,
     uncategorized: scope.kind === "uncategorized" || undefined,
-    bookmarked: scope.kind === "bookmarked" ? true : undefined,
-    is_correct: scope.kind === "wrong" || scope.kind === "unresolved" ? false : undefined,
+    bookmarked:
+      scope.kind === "bookmarked" || filters.reviewStatus === "bookmarked" ? true : undefined,
+    mistakes_only:
+      scope.kind === "wrong" ||
+      scope.kind === "unresolved" ||
+      filters.reviewStatus === "wrong" ||
+      filters.reviewStatus === "unresolved" ||
+      undefined,
     source: filters.source || undefined,
     material_id: filters.materialId || undefined,
-    resolved: scope.kind === "unresolved" ? false : undefined,
+    resolved:
+      scope.kind === "unresolved" || filters.reviewStatus === "unresolved" ? false : undefined,
     score_trend: filters.scoreTrend || undefined,
+    textbook_section_id:
+      filters.textbookNode === "unassigned" ? undefined : filters.textbookNode || undefined,
+    textbook_unassigned: filters.textbookNode === "unassigned" || undefined,
+    question_type: filters.questionType || undefined,
+    difficulty: filters.difficulty || undefined,
+    error_cause: filters.errorCause || undefined,
+    pdf_source_id: filters.pdfSourceId || undefined,
     search: search || undefined,
     sort,
     limit: PAGE_SIZE,
@@ -77,6 +109,7 @@ export interface QuestionBankController {
   categories: NotebookCategory[];
   stats: QuestionBankStats;
   materials: QuestionBankMaterial[];
+  curriculum: TextbookCatalog | null;
   scope: BankScope;
   reviewFilters: ReviewFilters;
   sort: BankSort;
@@ -93,6 +126,7 @@ export interface QuestionBankController {
   setSort: (sort: BankSort) => void;
   setSearchInput: (value: string) => void;
   refresh: () => Promise<void>;
+  reloadCurriculum: () => Promise<void>;
   page: number;
   setPage: (page: number) => void;
 
@@ -105,6 +139,11 @@ export interface QuestionBankController {
   // own UI decisions (keep the menu open, keep the typed name).
   toggleBookmark: (entry: NotebookEntry) => Promise<boolean>;
   toggleResolved: (entry: NotebookEntry) => Promise<boolean>;
+  assignTextbookSection: (entryId: number, sectionId: string) => Promise<boolean>;
+  /** Replace a mis-transcribed stem; the answer and review history stay on the row. */
+  updateStem: (entryId: number, question: string) => Promise<boolean>;
+  /** Update any combination of question content, answer key, explanation or diagnosis fields. */
+  updateEntryFields: (entryId: number, updates: NotebookEntryPatch) => Promise<boolean>;
   removeEntry: (entry: NotebookEntry) => Promise<boolean>;
   fileEntries: (ids: number[], categoryId: number) => Promise<boolean>;
   unfileEntries: (ids: number[], categoryId: number) => Promise<boolean>;
@@ -140,7 +179,7 @@ const EMPTY_FILTERS: ReviewFilters = {
  *    filing a question does not make the page jump.
  */
 export function useQuestionBank(
-  options: { mistakesOnly?: boolean } = {},
+  options: { mistakesOnly?: boolean; pdfSourceId?: string } = {},
 ): QuestionBankController {
   const mistakesOnly = options.mistakesOnly ?? false;
   const [page, setPage] = useState(0);
@@ -149,8 +188,12 @@ export function useQuestionBank(
   const [categories, setCategories] = useState<NotebookCategory[]>([]);
   const [stats, setStats] = useState<QuestionBankStats>(EMPTY_STATS);
   const [materials, setMaterials] = useState<QuestionBankMaterial[]>([]);
+  const [curriculum, setCurriculum] = useState<TextbookCatalog | null>(null);
   const [scope, setScopeState] = useState<BankScope>(DEFAULT_SCOPE);
-  const [reviewFilters, setReviewFiltersState] = useState<ReviewFilters>(EMPTY_FILTERS);
+  const [reviewFilters, setReviewFiltersState] = useState<ReviewFilters>(() => ({
+    ...EMPTY_FILTERS,
+    pdfSourceId: options.pdfSourceId,
+  }));
   const [sort, setSort] = useState<BankSort>("recent");
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
@@ -159,6 +202,7 @@ export function useQuestionBank(
   const [error, setError] = useState<string | null>(null);
   const [pendingIds, setPendingIds] = useState<ReadonlySet<number>>(new Set());
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(new Set());
+  const pageBeforeFamily = useRef(0);
 
   const loadedOnce = useRef(false);
   // Guards against an older in-flight list response overwriting a newer one
@@ -178,9 +222,13 @@ export function useQuestionBank(
     if (loadedOnce.current) setRefreshing(true);
     setError(null);
     try {
+      const filter = buildQuestionBankFilter(scope, reviewFilters, search, sort);
       const response = await listNotebookEntries({
-        ...buildQuestionBankFilter(scope, reviewFilters, search, sort),
-        mistakes_only: mistakesOnly,
+        ...filter,
+        mistakes_only:
+          filter.family_root_id || filter.similar_to
+            ? undefined
+            : mistakesOnly || filter.mistakes_only,
         offset: page * PAGE_SIZE,
       });
       if (seq !== requestSeq.current) return;
@@ -230,6 +278,27 @@ export function useQuestionBank(
     void loadMeta();
   }, [loadMeta]);
 
+  const reloadCurriculum = useCallback(async () => {
+    try {
+      const catalog = await getTextbookCatalog();
+      setCurriculum(catalog);
+    } catch {
+      /* keep existing catalog if refresh fails */
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void getTextbookCatalog()
+      .then(catalog => {
+        if (active) setCurriculum(catalog);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Selection is scoped to what is on screen: switching filters must not
   // leave invisible rows staged for a bulk action.
   const setScope = useCallback((next: BankScope) => {
@@ -239,9 +308,13 @@ export function useQuestionBank(
   }, []);
 
   const setReviewFilters = useCallback((next: ReviewFilters) => {
-    setPage(0);
+    setSelectedIds(new Set());
+    const wasFocused = Boolean(reviewFilters.familyRootId || reviewFilters.similarToId);
+    const willFocus = Boolean(next.familyRootId || next.similarToId);
+    if (!wasFocused && willFocus) pageBeforeFamily.current = page;
+    setPage(wasFocused && !willFocus ? pageBeforeFamily.current : 0);
     setReviewFiltersState(next);
-  }, []);
+  }, [page, reviewFilters.familyRootId, reviewFilters.similarToId]);
 
   const refresh = useCallback(async () => {
     await Promise.all([loadEntries(), loadMeta()]);
@@ -310,6 +383,29 @@ export function useQuestionBank(
       });
     },
     [refresh, withPending],
+  );
+
+  const assignTextbookSection = useCallback(
+    async (entryId: number, sectionId: string) =>
+      withPending([entryId], async () => {
+        await updateNotebookEntry(entryId, { textbook_section_id: sectionId });
+        await refresh();
+      }),
+    [refresh, withPending],
+  );
+
+  const updateEntryFields = useCallback(
+    async (entryId: number, updates: NotebookEntryPatch) =>
+      withPending([entryId], async () => {
+        await updateNotebookEntry(entryId, updates);
+        await refresh();
+      }),
+    [refresh, withPending],
+  );
+
+  const updateStem = useCallback(
+    async (entryId: number, question: string) => updateEntryFields(entryId, { question }),
+    [updateEntryFields],
   );
 
   const toggleResolved = useCallback(
@@ -433,6 +529,7 @@ export function useQuestionBank(
       categories,
       stats,
       materials,
+      curriculum,
       scope,
       reviewFilters,
       sort,
@@ -447,11 +544,15 @@ export function useQuestionBank(
       setSort,
       setSearchInput,
       refresh,
+      reloadCurriculum,
       toggleSelected,
       selectAll,
       clearSelection,
       toggleBookmark,
       toggleResolved,
+      assignTextbookSection,
+      updateStem,
+      updateEntryFields,
       removeEntry,
       fileEntries,
       unfileEntries,
@@ -468,6 +569,7 @@ export function useQuestionBank(
       categories,
       stats,
       materials,
+      curriculum,
       scope,
       reviewFilters,
       sort,
@@ -480,11 +582,15 @@ export function useQuestionBank(
       setScope,
       setReviewFilters,
       refresh,
+      reloadCurriculum,
       toggleSelected,
       selectAll,
       clearSelection,
       toggleBookmark,
       toggleResolved,
+      assignTextbookSection,
+      updateStem,
+      updateEntryFields,
       removeEntry,
       fileEntries,
       unfileEntries,

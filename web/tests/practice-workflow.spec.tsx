@@ -14,6 +14,8 @@ vi.mock("@/lib/practice-api", async importOriginal => ({
   ...(await importOriginal<typeof api>()),
   getPracticeQuestion: vi.fn(),
   checkPracticeAnswer: vi.fn(),
+  evaluatePracticeAnswer: vi.fn(),
+  getPracticeHints: vi.fn(),
   savePracticeReview: vi.fn(),
   previewPracticeImport: vi.fn(),
   commitPracticeImport: vi.fn(),
@@ -52,6 +54,13 @@ beforeEach(() => {
     state: { version: 2, review_count: 1, is_mistake: true, due_at: 100 },
   });
   vi.mocked(api.checkPracticeAnswer).mockResolvedValue({ correct: true });
+  vi.mocked(api.evaluatePracticeAnswer).mockResolvedValue({
+    correct: true,
+    verdict: "correct",
+    matched_blanks: 1,
+    total_blanks: 1,
+  });
+  vi.mocked(api.getPracticeHints).mockRejectedValue(new Error("hints unavailable"));
   vi.mocked(api.savePracticeReview).mockResolvedValue({
     due_at: 200000,
     is_mistake: true,
@@ -74,7 +83,7 @@ it("hides reference answers, waits for the server, and only counts saved reviews
   fireEvent.click(screen.getByRole("radio", { name: "B Atlantic" }));
   fireEvent.click(screen.getByRole("button", { name: "Check and reveal answer" }));
   await screen.findByText("Reference explanation");
-  expect(api.checkPracticeAnswer).toHaveBeenCalledWith(8, "B", undefined);
+  expect(api.evaluatePracticeAnswer).toHaveBeenCalledWith(8, "B", undefined);
   fireEvent.click(screen.getByRole("button", { name: "Mastered · Next question" }));
   expect(screen.queryByText("Practice complete")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Mastered · Next question" })).toBeDisabled();
@@ -87,6 +96,73 @@ it("hides reference answers, waits for the server, and only counts saved reviews
     expect.objectContaining({ version: 2, answer: "B", rating: "good" }),
     undefined,
   );
+});
+
+async function answerIndependently() {
+  fireEvent.click(await screen.findByRole("radio", { name: "B Atlantic" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check and reveal answer" }));
+  const rate = await screen.findByRole("button", { name: "Mastered · Next question" });
+  await act(async () => { fireEvent.click(rate); });
+}
+
+it.each([[8], [8, 9]].map(ids => ({ ids })))(
+  "offers a required variant exactly once in queue $ids and confirms resolution", async ({ ids }) => {
+    const result = { due_at: 200000, is_mistake: true, correct: true, rating: "good" as const };
+    vi.mocked(api.savePracticeReview).mockResolvedValueOnce({
+      ...result, transfer: "pending", unmastered_variants: [],
+      verification_variant: { id: 9, question_preview: "Linked variant", difficulty: "", variant_tier: "" },
+    }).mockResolvedValueOnce({ ...result, transfer: "passed" });
+    render(<PracticeSession ids={ids} onClose={vi.fn()} />);
+    await answerIndependently();
+    expect(await screen.findByRole("heading", { name: "Variant check required" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Add variant to this round" }));
+    expect(screen.getByRole("progressbar")).toHaveAttribute("max", "2");
+    await answerIndependently();
+    expect(await screen.findByText("Practice complete")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("The original question is now resolved.");
+    expect(vi.mocked(api.savePracticeReview).mock.calls.map(call => call[0])).toEqual([8, 9]);
+  },
+);
+
+it.each([
+  ["no_variant", "No linked variant yet."],
+  ["failed", "The original question still needs review."],
+  ["retry_parent", "First solve the original question without hints"],
+] as const)("explains incomplete verification for %s", async (transfer, notice) => {
+  vi.mocked(api.savePracticeReview).mockResolvedValueOnce({
+    due_at: 200000, is_mistake: true, correct: null, rating: "good", transfer,
+  });
+  render(<PracticeSession ids={[8]} onClose={vi.fn()} />);
+  await answerIndependently();
+  expect(await screen.findByText("Practice complete")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent(notice);
+  expect(api.savePracticeReview).toHaveBeenCalledTimes(1);
+});
+
+it("reveals the original photo, handwriting and diagnosis only after the learner answers", async () => {
+  const question = await api.getPracticeQuestion(8);
+  const id = "a".repeat(32);
+  vi.mocked(api.getPracticeQuestion).mockResolvedValueOnce({
+    ...question, entry: { ...question.entry,
+      question: `Identify this figure\n\n![Question figure](/api/question-notebook/practice/pdf-imports/${id}/crop/1/10/20/100/200)`,
+      user_answer: "Previous calculation", ai_judgment: "Missed a condition",
+      user_answer_images: [{ id: "hand", url: "/files/attachments/doc/hand/work.png", filename: "work.png", mime_type: "image/png" }],
+      pdf_sources: [{ document_id: id, source_kind: "photo", page: 1, filename: "graded.png", number: "1" }],
+    },
+  });
+  render(<PracticeSession questions={[{ id: 8, content_workspace_id: "math" }]} onClose={vi.fn()} />);
+  expect(await screen.findByRole("img", { name: "Question figure" })).toHaveAttribute("src", expect.stringContaining("dt_workspace=math"));
+  expect(screen.queryByRole("link", { name: /Open original photo/ })).toBeNull();
+  expect(screen.queryByText("Previous calculation")).toBeNull();
+  expect(screen.queryByText("Missed a condition")).toBeNull();
+  expect(screen.queryByRole("img", { name: "Original handwritten work" })).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: "B Atlantic" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check and reveal answer" }));
+  expect(await screen.findByRole("heading", { name: "This attempt" })).toBeVisible();
+  expect(screen.getByText("Previous calculation")).toBeVisible();
+  expect(screen.getByText("Missed a condition")).toBeVisible();
+  expect(screen.getByRole("img", { name: "Original handwritten work" })).toBeVisible();
+  expect(screen.getByRole("link", { name: /Open original photo/ })).toHaveAttribute("href", expect.stringContaining("/photo/1?dt_workspace=math"));
 });
 
 it("keeps a failed save retryable with the same submission ID", async () => {
@@ -105,7 +181,12 @@ it("keeps a failed save retryable with the same submission ID", async () => {
 });
 
 it("does not allow a success rating when the server marked the answer wrong", async () => {
-  vi.mocked(api.checkPracticeAnswer).mockResolvedValue({ correct: false });
+  vi.mocked(api.evaluatePracticeAnswer).mockResolvedValue({
+    correct: false,
+    verdict: "incorrect",
+    matched_blanks: 0,
+    total_blanks: 1,
+  });
   render(<PracticeSession ids={[8]} onClose={vi.fn()} />);
   fireEvent.click(await screen.findByRole("radio", { name: "A Pacific" }));
   fireEvent.click(screen.getByRole("button", { name: "Check and reveal answer" }));
@@ -128,7 +209,12 @@ it("requires reloading a stale question instead of retrying its old version", as
 });
 
 it("keeps forgotten questions in the round and removes only mastered questions", async () => {
-  vi.mocked(api.checkPracticeAnswer).mockResolvedValueOnce({ correct: false });
+  vi.mocked(api.evaluatePracticeAnswer).mockResolvedValueOnce({
+    correct: false,
+    verdict: "incorrect",
+    matched_blanks: 0,
+    total_blanks: 1,
+  });
   vi.mocked(api.savePracticeReview).mockResolvedValueOnce({ due_at: 200, is_mistake: true, correct: false, rating: "again" });
   render(<PracticeSession questions={[{ id: 8, content_workspace_id: "source-a" }]} onClose={vi.fn()} />);
   fireEvent.click(await screen.findByRole("radio", { name: "A Pacific" }));
@@ -191,4 +277,45 @@ it("keeps a successful preview available when import saving fails", async () => 
   fireEvent.click(screen.getByRole("button", { name: "Confirm import" }));
   await waitFor(() => expect(onImported).toHaveBeenCalledOnce());
   expect(api.previewPracticeImport).toHaveBeenCalledWith(expect.any(File), "mistakes");
+});
+
+it("collects each part in order and reveals weighted scores only after checking", async () => {
+  const initial = await api.getPracticeQuestion(8);
+  vi.mocked(api.getPracticeQuestion).mockResolvedValueOnce({
+    ...initial,
+    entry: {
+      ...initial.entry,
+      question: "Shared stem and flattened prompts",
+      shared_stem: "Shared stem",
+      question_type: "multipart",
+      options: {},
+      parts: [
+        { question: "Select both", question_type: "multi_choice", options: { A: "First", B: "Second" },
+          correct_answer: "A,B", explanation: "Private details", points: 2, knowledge_points: ["Sets"], textbook_section_id: "" },
+        { question: "Compute", question_type: "fill_blank", options: {},
+          correct_answer: "42", explanation: "Private calculation", points: 3, knowledge_points: [], textbook_section_id: "" },
+      ],
+    },
+  });
+  vi.mocked(api.evaluatePracticeAnswer).mockResolvedValueOnce({
+    correct: false, verdict: "partial",
+    part_results: [
+      { verdict: "correct", points: 2, earned_points: 2, correct_answer: "A,B", explanation: "Private details" },
+      { verdict: "incorrect", points: 3, earned_points: 0, correct_answer: "42", explanation: "Private calculation" },
+    ],
+  });
+  render(<PracticeSession ids={[8]} onClose={vi.fn()} />);
+  await screen.findByText("Shared stem");
+  expect(screen.queryByText("Shared stem and flattened prompts")).not.toBeInTheDocument();
+  expect(screen.queryByText("Private details")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox", { name: "B Second" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "A First" }));
+  const input = screen.getByRole("textbox", { name: /Part 2/ });
+  fireEvent.change(input, { target: { value: "17" } });
+  expect(screen.queryByText(/2 \/ 2 · Sets/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Check and reveal answer" }));
+  await screen.findByText("2 / 2 · Sets");
+  expect(screen.getByText("0 / 3")).toBeInTheDocument();
+  expect(input).toBeDisabled();
+  expect(api.evaluatePracticeAnswer).toHaveBeenCalledWith(8, '["A,B","17"]', undefined);
 });

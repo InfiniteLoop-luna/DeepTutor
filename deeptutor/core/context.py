@@ -37,6 +37,8 @@ class Attachment:
     # Id of the message the attachment originally arrived with; empty for
     # current-turn uploads.
     source_message_id: str = ""
+    # Only the immediately preceding user upload is eligible for notebook archiving.
+    previous_user_turn: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,6 +169,8 @@ class UnifiedContext:
     extension_state: dict[str, dict[str, Any]] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
     ui_language: str | None = None
+    # IANA time zone reported by the client for local-day learning statistics.
+    timezone: str = "UTC"
 
     @property
     def status_language(self) -> str:

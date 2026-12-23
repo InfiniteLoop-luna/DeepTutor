@@ -77,6 +77,66 @@ def test_ungraded_imports_are_not_mistakes_and_review_preserves_original(bank):
     assert client.get("/bank/entries?mistakes_only=true").json()["total"] == 1
 
 
+def test_practice_sets_preserve_order_and_only_include_available_entries(bank):
+    store, _, client = bank
+    first = seed(store)["id"]
+    second = seed(store, question_id="q2")["id"]
+    url = "/practice/sets"
+    assert client.post(url, json={"name": "Missing", "entry_ids": [first, 9999]}).status_code == 404
+    assert client.get(url).json() == []
+
+    created = client.post(url, json={"name": "  Logarithms ", "entry_ids": [second, first, first]})
+    assert created.status_code == 201
+    item = created.json()
+    assert item["name"] == "Logarithms"
+    assert item["entry_ids"] == [second, first]
+    item_url = f"{url}/{item['id']}"
+    assert client.patch(item_url, json={"name": "Exam review"}).status_code == 200
+    assert client.delete(f"/bank/entries/{second}").status_code == 200
+    assert client.get(url).json() == [{**item, "name": "Exam review", "entry_ids": [first]}]
+    assert client.delete(item_url).status_code == 200
+    assert client.get(url).json() == []
+    assert client.get(f"/bank/entries/{first}").status_code == 200
+
+
+def test_textbook_sections_compose_with_filters_and_clear_survives_reimport(bank):
+    _, repo, client = bank
+    question = normalize_question(
+        {
+            "question": "Compute log base 2 of 8",
+            "correct_answer": "3",
+            "difficulty": "medium",
+            "tags": ["教材·必修第一册 §4.3.2 对数的运算"],
+        }
+    )
+    receipt = repo.stage_import("questions.json", "bank", [question])
+    assert repo.commit_import(receipt)["created"] == 1
+
+    response = client.get("/bank/curriculum")
+    assert response.status_code == 200
+    assert [book["id"] for book in response.json()["volumes"]] == ["b1", "b2", "x1", "x2", "x3"]
+    params = {
+        "textbook_section_id": "b1-4.3",
+        "question_type": "short_answer",
+        "difficulty": "medium",
+    }
+    (entry,) = client.get("/bank/entries", params=params).json()["items"]
+    assert entry["textbook_section_id"] == "b1-4.3.2"
+    assert (
+        client.get("/bank/entries", params={**params, "mistakes_only": True}).json()["total"] == 0
+    )
+    assert client.get("/bank/entries", params={"pdf_source_id": "unknown"}).json()["total"] == 0
+
+    entry_url = f"/bank/entries/{entry['id']}"
+    assert client.patch(entry_url, json={"textbook_section_id": "b1"}).status_code == 422
+    assert client.patch(entry_url, json={"textbook_section_id": ""}).status_code == 200
+    receipt = repo.stage_import("questions.json", "bank", [question])
+    assert repo.commit_import(receipt)["duplicates"] == 1
+    assert client.get("/bank/entries", params=params).json()["total"] == 0
+    (entry,) = client.get("/bank/entries", params={"textbook_unassigned": True}).json()["items"]
+    assert entry["textbook_section_id"] == ""
+
+
 def test_duplicate_review_and_two_tabs_cannot_advance_twice(bank):
     store, repo, _ = bank
     entry = seed(store)
@@ -160,6 +220,96 @@ def test_timezone_due_order_and_resolved_entries(bank):
     )
 
 
+@pytest.mark.parametrize("total", [21, 101])
+def test_due_queue_count_matches_capped_filtered_round_without_loading_entries(
+    bank, monkeypatch, total
+):
+    store, repo, client = bank
+    asyncio.run(store.ensure_notebook_session("lesson", "Lesson"))
+    asyncio.run(
+        store.upsert_notebook_entries(
+            "lesson",
+            [
+                {
+                    "question_id": f"q{i}",
+                    "question": f"Question {i}",
+                    "result": "incorrect",
+                    "textbook_section_id": "b1-4.3.2",
+                    "difficulty": "medium",
+                    "error_causes": ["careless_reading"],
+                }
+                for i in range(total + 2)
+            ],
+        )
+    )
+    category = asyncio.run(store.create_category("Revision"))
+    with repo.connect() as conn:
+        conn.execute("UPDATE practice_review_state SET due_at=0")
+        conn.execute(
+            "INSERT INTO notebook_entry_categories (entry_id, category_id) "
+            "SELECT id, ? FROM notebook_entries WHERE question_id != ?",
+            (category["id"], f"q{total}"),
+        )
+        conn.execute(
+            "UPDATE practice_review_state SET due_at=9999999999 WHERE entry_id IN "
+            "(SELECT id FROM notebook_entries WHERE question_id=?)",
+            (f"q{total + 1}",),
+        )
+
+    scope = {
+        "category_id": category["id"],
+        "textbook_section_id": "b1-4",
+        "difficulty": "medium",
+        "error_cause": "careless_reading",
+        "timezone": "Asia/Shanghai",
+    }
+    queue = client.get("/practice/queue", params={**scope, "priority": "stubborn"})
+    assert queue.status_code == 200 and len(queue.json()) == 20
+
+    async def fail_if_hydrated(*args, **kwargs):
+        pytest.fail("Queue counts must not fetch individual notebook entries")
+
+    monkeypatch.setattr(store, "get_notebook_entry", fail_if_hydrated)
+    endpoint = "/practice/queue/count"
+    assert client.get(endpoint, params=scope).json() == {"total": total, "round_count": 20}
+    assert client.get(endpoint, params={**scope, "limit": 100}).json() == {
+        "total": total,
+        "round_count": min(total, 100),
+    }
+    for restriction in [
+        {"difficulty": "hard"},
+        {"error_cause": "incomplete_cases"},
+        {"category_id": -1},
+        {"textbook_section_id": "x2-5"},
+    ]:
+        assert client.get(endpoint, params={**scope, **restriction}).json() == {
+            "total": 0,
+            "round_count": 0,
+        }
+    assert client.get(endpoint, params={"textbook_section_id": "unknown"}).status_code == 422
+
+
+def test_queue_never_pairs_old_question_text_with_a_newer_review_version(bank, monkeypatch):
+    store, repo, client = bank
+    entry = seed(store)
+    entry_id = entry["id"]
+    with repo.connect() as conn:
+        conn.execute("UPDATE practice_review_state SET due_at=0 WHERE entry_id=?", (entry_id,))
+    previous_version = repo.state(entry_id)["version"]
+    get_entry = store.get_notebook_entry
+
+    async def edit_after_read(entry_id):
+        snapshot = await get_entry(entry_id)
+        await store.update_notebook_entry(entry_id, {"question": "Revised question"})
+        return snapshot
+
+    monkeypatch.setattr(store, "get_notebook_entry", edit_after_read)
+    (queued,) = client.get("/practice/queue").json()
+    assert queued["entry"]["question"] == entry["question"]
+    assert queued["state"]["version"] == previous_version
+    assert repo.state(entry_id)["version"] > previous_version
+
+
 def test_first_mistake_timestamp_follows_first_failed_practice(bank):
     store, repo, _ = bank
     entry = seed(store, result="ungraded")
@@ -212,14 +362,163 @@ def test_import_preview_commit_retries_dedup_tags_and_no_source_overwrite(bank):
     questions = [
         normalize_question({"question": "2+2=?", "A": "3", "B": "4", "answer": "B", "tags": "复习"})
     ]
-    again = repo.commit_import(repo.stage_import("again.json", "mistakes", questions))
-    assert again["duplicates"] == 1
+    token = repo.stage_import("again.json", "mistakes", questions)
+    again = repo.commit_import(token)
+    assert again == {
+        "created": 0,
+        "imported": 0,
+        "updated_mistakes": 1,
+        "duplicates": 0,
+        "total": 1,
+    }
+    assert repo.commit_import(token) == again
     listing = asyncio.run(store.list_notebook_entries())
     assert listing["total"] == 1
     entry = listing["items"][0]
-    assert entry["result"] == "ungraded"
+    assert entry["result"] == "incorrect"
+    assert entry["attempt_count"] == 1
+    assert entry["practice"]["lapses"] == 0
     assert {category["name"] for category in entry["categories"]} == {"数学", "复习"}
     assert repo.overview("UTC")["mistakes"] == 1
+
+
+@pytest.mark.parametrize("with_figure", [True, False])
+def test_cross_origin_photo_and_chat_mistakes_reactivate_the_same_question(bank, with_figure):
+    store, repo, client = bank
+    entry = seed(
+        store, result="ungraded", correct_answer="", explanation="", user_answer="",
+        question="2 + 2?\n\n![Original PDF question](/api/question-notebook/practice/pdf-imports/old/excerpt/1/100/800)",
+    )
+    normalized = normalize_question(
+        {
+            "question": "2 + 2?",
+            "options": {"B": "4", "A": "3"},
+            "answer": "B",
+            "user_answer": "A",
+        }
+    )
+    image = {
+        "id": "work",
+        "url": "/attachments/work",
+        "filename": "work.png",
+        "mime_type": "image/png",
+    }
+    normalized.update(
+        user_answer_images=[image],
+        explanation="Add two pairs.",
+        ai_judgment="The units were added incorrectly.",
+        error_causes=["calculation_slip"],
+        mark_status="partial",
+        textbook_section_id="b1-4.3.2",
+    )
+    if with_figure:
+        normalized["question"] += "\n\n![Question figure](/api/question-notebook/practice/pdf-imports/abc/crop/1/0/0/100/100)"
+    assert (
+        repo.commit_import(repo.stage_import("exam.jpg", "mistakes", [normalized]))[
+            "updated_mistakes"
+        ]
+        == 1
+    )
+    url = f"/bank/entries/{entry['id']}"
+    first = client.get(url).json()
+    assert first["origin_type"] == "conversation" and first["session_id"] == "lesson"
+    assert first["question"] == normalized["question"]
+    assert first["result"] == "partial" and first["attempt_count"] == 1
+    assert first["correct_answer"] == "B" and first["explanation"] == "Add two pairs."
+    assert first["textbook_section_id"] == "b1-4.3.2"
+    assert first["practice"]["first_wrong_at"] == first["updated_at"]
+    assert first["practice"]["lapses"] == 0 and first["practice"]["is_mistake"]
+    repo.review(entry["id"], "already-reviewed", first["practice"]["version"], "easy", "B")
+    assert client.patch(url, json={"resolved": True, "bookmarked": True}).is_success
+    reviewed = repo.state(entry["id"])
+    chat = {
+        "question_id": "q-other",
+        "source": "deep_question",
+        "question": "2 + 2?",
+        "options": {"A": "3", "B": "4"},
+        "user_answer": "3 again",
+        "correct_answer": "AI disagrees",
+        "explanation": "Alternative solution",
+        "error_causes": ["concept_confusion", "calculation_slip"],
+        "ai_judgment": "Check both pairs.",
+    }
+    assert asyncio.run(store.record_mistake("lesson", chat)) == (entry["id"], False)
+    again = client.get(url).json()
+    assert again["attempt_count"] == 2
+    assert again["result"] == "incorrect" and not again["resolved"] and again["bookmarked"]
+    assert again["error_causes"] == ["concept_confusion", "calculation_slip"]
+    assert again["ai_judgment"] == chat["ai_judgment"]
+    assert again["user_answer"] == "3 again" and again["user_answer_images"] == [image]
+    assert again["correct_answer"] == "B" and again["explanation"] == "Add two pairs."
+    state = again["practice"]
+    assert state["lapses"] == reviewed["lapses"] and state["version"] == reviewed["version"] + 1
+    assert state["first_wrong_at"] == first["practice"]["first_wrong_at"]
+    assert state["due_at"] == again["updated_at"] + DAY
+    assert state["streak"] == 0 and state["interval_days"] == 1
+    assert client.get("/bank/categories").json() == []
+
+
+def test_concurrent_chat_retries_count_once_per_turn(bank):
+    store, repo, _ = bank
+    entry = seed(store, is_correct=True)
+    other_worker = SQLiteSessionStore(store.db_path)
+    chat = {
+        **entry, "turn_id": "turn-1", "question_id": "chat-question",
+        "source": "deep_question", "user_answer": "A",
+    }
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(
+            lambda worker: asyncio.run(worker.record_mistake("lesson", chat)),
+            [store, other_worker],
+        ))
+    assert outcomes == [(entry["id"], False)] * 2
+    updated = asyncio.run(store.get_notebook_entry(entry["id"]))
+    assert updated["score_trend"] == "declined" and updated["attempt_count"] == 2
+    assert repo.state(entry["id"])["lapses"] == 0
+    asyncio.run(store.record_mistake("lesson", {**chat, "turn_id": "turn-2"}))
+    assert repo.state(entry["id"])["lapses"] == 0
+    archive = {**chat, "mistake_request_id": "archive:photographed-problem"}
+    for retry_turn in ["shortcut-1", "shortcut-2"]:
+        asyncio.run(store.record_mistake("lesson", {**archive, "turn_id": retry_turn}))
+    asyncio.run(store.record_mistake("lesson", {**chat, "turn_id": "turn-3"}))
+    state = repo.state(entry["id"])
+    assert state["lapses"] == state["review_count"] == 0
+    assert not repo.analytics("UTC")["stubborn_questions"]
+    with repo.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM practice_mistake_events").fetchone()[0] == 3
+    assert repo.review(entry["id"], "retry", state["version"], "again", "A")["lapses"] == 1
+
+
+def test_error_cause_upsert_filter_patch_and_migration(bank):
+    store, repo, client = bank
+    item = {
+        "question": "Find x",
+        "question_id": "q",
+        "origin_type": "external_import",
+        "origin_ref": "exam",
+    }
+    response = client.post(
+        "/bank/entries/upsert", json={**item, "error_causes": ["strategy_stuck"]}
+    )
+    assert response.is_success
+    entry_id = response.json()["id"]
+    assert client.post("/bank/entries/upsert", json=item).json()["error_causes"] == [
+        "strategy_stuck"
+    ]
+    assert client.get("/bank/entries?error_cause=strategy_stuck").json()["total"] == 1
+    assert client.get("/bank/entries?error_cause=calculation_slip").json()["total"] == 0
+    assert client.get("/bank/entries?error_cause=typo").status_code == 422
+    assert client.patch(
+        f"/bank/entries/{entry_id}", json={"error_causes": ["formula_misuse"]}
+    ).is_success
+    assert client.get("/bank/entries?error_cause=formula_misuse").json()["items"][0][
+        "error_causes"
+    ] == ["formula_misuse"]
+    with repo.connect() as conn:
+        conn.execute("DROP TRIGGER practice_invalidate_question")
+        conn.execute("ALTER TABLE notebook_entries DROP COLUMN error_causes_json")
+    migrated = SQLiteSessionStore(store.db_path)
+    assert asyncio.run(migrated.get_notebook_entry(entry_id))["error_causes"] == []
 
 
 def test_invalid_row_blocks_entire_import_and_reports_line(bank):
@@ -330,19 +629,34 @@ def test_additive_migration_is_idempotent(bank):
     store, repo, _ = bank
     entry = seed(store)
     with repo.connect() as conn:
+        category = conn.execute(
+            "INSERT INTO notebook_categories(name, created_at) VALUES (?, ?)",
+            ("教材·必修第一册 §4.3.2 对数的运算", entry["created_at"]),
+        )
+        conn.execute(
+            "INSERT INTO notebook_entry_categories(entry_id, category_id) VALUES (?, ?)",
+            (entry["id"], category.lastrowid),
+        )
+        conn.execute("DROP INDEX idx_notebook_entries_textbook")
         for trigger in (
             "practice_capture_insert",
             "practice_capture_update",
             "practice_invalidate_question",
         ):
             conn.execute(f"DROP TRIGGER {trigger}")
+        conn.execute("ALTER TABLE notebook_entries DROP COLUMN textbook_section_id")
         conn.execute("DROP TABLE practice_review_state")
     upgraded = SQLiteSessionStore(store.db_path)
     state = repo.state(entry["id"])
     assert state["first_wrong_at"] == entry["created_at"]
     restored = asyncio.run(upgraded.get_notebook_entry(entry["id"]))
-    assert {k: v for k, v in restored.items() if k not in {"practice", "categories"}} == entry
-    SQLiteSessionStore(store.db_path)
+    assert restored["textbook_section_id"] == "b1-4.3.2"
+    assert restored["categories"][0]["name"] == "教材·必修第一册 §4.3.2 对数的运算"
+    assert all(
+        restored[key] == value for key, value in entry.items() if key != "textbook_section_id"
+    )
+    restarted = SQLiteSessionStore(store.db_path)
+    assert asyncio.run(restarted.get_notebook_entry(entry["id"])) == restored
     assert repo.state(entry["id"]) == state
     asyncio.run(upgraded.delete_notebook_entry(entry["id"]))
     with repo.connect() as conn:

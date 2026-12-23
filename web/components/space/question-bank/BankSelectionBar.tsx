@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslation } from "react-i18next";
-import { CheckSquare, FolderMinus, X } from "lucide-react";
+import { CheckSquare, FolderMinus, Printer, X } from "lucide-react";
 import type { NotebookCategory } from "@/lib/notebook-api";
 import CategoryMenu from "./CategoryMenu";
 import type { BankScope } from "./useQuestionBank";
@@ -14,6 +14,7 @@ interface BankSelectionBarProps {
   categories: NotebookCategory[];
   onSelectAll: () => void;
   onClear: () => void;
+  onPrint: () => void;
   onFile: (categoryId: number) => Promise<boolean>;
   onCreateAndFile: (name: string) => Promise<boolean>;
   onUnfileFromCurrent: () => Promise<boolean>;
@@ -33,6 +34,7 @@ export default function BankSelectionBar({
   categories,
   onSelectAll,
   onClear,
+  onPrint,
   onFile,
   onCreateAndFile,
   onUnfileFromCurrent,
@@ -58,6 +60,15 @@ export default function BankSelectionBar({
       )}
 
       <span className="h-4 w-px bg-[var(--border)]" />
+
+      <button
+        type="button"
+        onClick={onPrint}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/5 px-2 py-1.5 text-[12px] font-medium text-primary hover:bg-primary/10"
+      >
+        <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+        {t("Print selected questions")}
+      </button>
 
       <CategoryMenu
         categories={categories}

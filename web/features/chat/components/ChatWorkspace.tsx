@@ -276,6 +276,7 @@ interface KnowledgeBase {
   name: string;
   is_default?: boolean;
   available?: boolean;
+  assigned?: boolean;
   status?: string;
   metadata?: {
     /** Connected-source kind, e.g. "obsidian" | "subagent". */
@@ -1554,6 +1555,7 @@ export default function ChatWorkspace() {
     // Capability identity is backend-owned. Do not resolve a deep link against
     // the temporary chat-only fallback while the catalog request is in flight.
     if (intent.capability !== null && isCapabilityCatalogLoading) return;
+    if (intent.knowledgeBase && !knowledgeBasesLoaded) return;
     launchIntentAppliedRef.current = true;
     if (intent.capability !== null) handleSelectCapability(intent.capability);
     else if (intent.tools.length) {
@@ -1562,8 +1564,19 @@ export default function ChatWorkspace() {
       );
       if (valid.length) setTools(Array.from(new Set(valid)));
     }
+    if (intent.knowledgeBase) {
+      const available = knowledgeBases.filter(kb => kb.metadata?.type !== "subagent");
+      const accountName = !requestedWorkspaceId
+        ? intent.knowledgeBase.match(/^account:kb:(.+)$/)?.[1]
+        : undefined;
+      const source = available.find(kb => knowledgeBaseRef(kb) === intent.knowledgeBase)
+        ?? available.find(
+          kb => kb.name === intent.knowledgeBase || (!kb.assigned && kb.name === accountName),
+        );
+      if (source) setKBs([knowledgeBaseRef(source)]);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isCapabilityCatalogLoading]);
+  }, [isCapabilityCatalogLoading, knowledgeBasesLoaded]);
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -2479,6 +2492,20 @@ export default function ChatWorkspace() {
     regenerateLastMessage();
   }, [regenerateLastMessage]);
 
+  const archiveMistake = useCallback((
+    question: string, explanation: string, images: MessageAttachment[], replyId: string,
+  ) => {
+    if (state.isStreaming) return;
+    const quote = quoteAttachment(`${question}\n\n${explanation}`);
+    if (!quote) return;
+    sendMessage(
+      t("Save this photographed problem to my mistake notebook with my original answer, the correct solution and the cause of my mistake."),
+      [...images, { type: quote.type, filename: quote.filename, mime_type: quote.mimeType, base64: quote.base64 }],
+      { archive_photo_reply: replyId }, undefined, undefined, { capability: "chat" },
+    );
+    shouldAutoScrollRef.current = true;
+  }, [sendMessage, state.isStreaming, t]);
+
   const handleResendMessage = useCallback(() => {
     resendLastMessage();
   }, [resendLastMessage]);
@@ -2930,6 +2957,7 @@ export default function ChatWorkspace() {
                         language={state.language}
                         onCopyAssistantMessage={copyAssistantMessage}
                         onRegenerateMessage={handleRegenerateMessage}
+                        onArchiveMistake={capabilities.some(cap => cap.value === "deep_question") ? archiveMistake : undefined}
                         canResendLastTurn={state.lastTurnFailed}
                         onResendLastTurn={handleResendMessage}
                         onRetryTurn={handleRetryTurn}

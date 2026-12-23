@@ -8,6 +8,7 @@ import logging
 import math
 from typing import Any
 
+from deeptutor.core.assessment import ERROR_CAUSE_ORDER
 from deeptutor.core.tool_protocol import (
     TOOL_EVENT_PROJECTION,
     BaseTool,
@@ -1701,7 +1702,7 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
     question the learner has answered. It is a different store from the
     notebooks ``write_note`` writes to; without this tool the agent had
     no writable handle on it, so "file my wrong answers into my mistakes
-    set" silently became a note. Auto-mounted iff the bank has entries.
+    set" silently became a note. Learning and image turns can start an empty bank.
 
     Actions are name-addressed, never id-addressed, for the one write
     that matters: ``organize`` takes a category *name* and creates it
@@ -1709,20 +1710,31 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
     """
 
     def get_definition(self) -> ToolDefinition:
-        return ToolDefinition(
+        from deeptutor.services.practice.assembler import PracticeBlueprint
+
+        definition = ToolDefinition(
             name="question_bank",
             description=(
-                "Read, organise, and record the learner's question bank — the "
-                "graded quiz questions saved under Learning Space → Question "
-                "Bank. This is where wrong answers and quiz history live; it is "
-                "NOT the notebook (`write_note`). Use it whenever the learner "
-                "asks to review, group, file, or tidy their questions or "
-                "mistakes, or when they own up to a mistake worth keeping. "
+                "Read, diagnose, organise, record, and generate practice variants in "
+                "the learner's question bank — the graded quiz questions saved under "
+                "Learning Space → Question Bank. This is where wrong answers and quiz "
+                "history live; it is NOT the notebook (`write_note`). Use it whenever "
+                "the learner asks to review, diagnose weaknesses, group, file, tidy, "
+                "or practice variants of their questions/mistakes, or when they own "
+                "up to a mistake worth keeping. "
                 "action='overview' for counts + existing categories; "
+                "action='diagnose' for weak textbook sections, error-cause breakdown, "
+                "stubborn mistakes, and due counts; "
                 "action='list' to see entries (each prefixed with its id); "
                 "action='record' to save one wrong question from this "
                 "conversation into the bank the learner reviews (add "
                 "`category` to file it in the same call); "
+                "action='generate_variants' to create same-skill variant questions for "
+                "an `entry_id` (set `save_to_bank=true` to file them under the mother question); "
+                "action='assemble_set' to build a printable practice set from a `blueprint`. "
+                "Use save_to_bank=true to create a requested set, false for a preview. "
+                "Report shortages and include the saved set link. Only request generated "
+                "variants when the learner asks to fill gaps with new variants. "
                 "action='organize' to file entry_ids into a category by name "
                 "(the category is created if it does not exist); "
                 "action='unfile' to remove them; "
@@ -1733,8 +1745,9 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
                     name="action",
                     type="string",
                     description=(
-                        "'overview' (counts + categories, needs nothing else), "
-                        "'list', 'record', 'organize', 'unfile', or 'bookmark'."
+                        "'overview' (counts + categories), 'diagnose' (weaknesses + due + error causes), "
+                        "'list', 'record', 'generate_variants', 'assemble_set', 'organize', "
+                        "'unfile', or 'bookmark'."
                     ),
                     enum=list(QB_ACTIONS),
                 ),
@@ -1769,6 +1782,45 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
                         "For action='record'. Why the correct answer is right — "
                         "the coaching the learner just received, condensed."
                     ),
+                    required=False,
+                ),
+                ToolParameter(
+                    name="options",
+                    type="object",
+                    description="For record: answer choices keyed by letter (e.g. A and B).",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="question_type",
+                    type="string",
+                    description="For record: the question format, e.g. single_choice or written.",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="ai_judgment",
+                    type="string",
+                    description="For record: identify the learner's specific error and how to correct it.",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="error_causes",
+                    type="array",
+                    description="For record: select up to two causes supported by the student's work.",
+                    items={"type": "string", "enum": list(ERROR_CAUSE_ORDER)},
+                    max_items=2,
+                    required=False,
+                ),
+                ToolParameter(
+                    name="difficulty",
+                    type="string",
+                    enum=["easy", "medium", "hard"],
+                    description="For record: estimated difficulty.",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="attach_turn_images",
+                    type="boolean",
+                    description="For record: save the uploaded question photos. Defaults to true.",
                     required=False,
                 ),
                 ToolParameter(
@@ -1831,8 +1883,57 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
                     description="For action='list'. Max entries to return (default 20, max 100).",
                     required=False,
                 ),
+                ToolParameter(
+                    name="entry_id",
+                    type="integer",
+                    description="For action='generate_variants'. The mother question id from `list` or `diagnose`.",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="count",
+                    type="integer",
+                    description="For action='generate_variants'. Number of tiered variants to generate (1–5, default 3).",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="blueprint",
+                    type="object",
+                    description=(
+                        "For assemble_set. Use weekly for this week's and stubborn mistakes, "
+                        "weakness with error_causes, chapter with section_ids (IDs or unique "
+                        "textbook titles), or custom. Supply count OR type_counts. "
+                        "difficulty_weights are relative weights. use_variants includes existing "
+                        "variants. generate_variants requires an explicit request and save_to_bank=true."
+                    ),
+                    required=False,
+                ),
+                ToolParameter(
+                    name="save_to_bank",
+                    type="boolean",
+                    description="Save the assembled set or generated variants. Defaults to false (preview).",
+                    required=False,
+                ),
+                ToolParameter(
+                    name="language",
+                    type="string",
+                    enum=["zh", "en"],
+                    description="For generate_variants and assemble_set. Output language ('zh' or 'en').",
+                    required=False,
+                ),
             ],
         )
+        schema = definition.to_openai_schema()["function"]["parameters"]
+        blueprint = PracticeBlueprint.model_json_schema()
+        # Providers that only accept named object properties cannot express
+        # Pydantic's propertyNames enums for the two allocation maps.
+        for key in ("type_counts", "difficulty_weights"):
+            mapping = blueprint["properties"][key]
+            keys = mapping.pop("propertyNames")["enum"]
+            mapping["properties"] = {name: mapping["additionalProperties"] for name in keys}
+            mapping["additionalProperties"] = False
+        schema["properties"]["blueprint"].update(blueprint)
+        definition.raw_parameters = schema
+        return definition
 
     async def execute(self, **kwargs: Any) -> ToolResult:
         from deeptutor.tools.question_bank import run_question_bank
@@ -1844,11 +1945,27 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
             filter_mode=str(kwargs.get("filter") or "all"),
             category=str(kwargs.get("category") or ""),
             search=str(kwargs.get("search") or ""),
+            entry_id=kwargs.get("entry_id"),
             entry_ids=kwargs.get("entry_ids"),
+            count=int(kwargs.get("count") or 3),
+            blueprint=kwargs.get("blueprint"),
+            save_to_bank=kwargs.get("save_to_bank") is True,
+            language=str(kwargs.get("language") or "zh"),
+            timezone=str(kwargs.get("_timezone") or "UTC"),
             question=str(kwargs.get("question") or ""),
             user_answer=str(kwargs.get("user_answer") or ""),
             correct_answer=str(kwargs.get("correct_answer") or ""),
             explanation=str(kwargs.get("explanation") or ""),
+            question_type=str(kwargs.get("question_type") or ""),
+            options=kwargs.get("options"),
+            ai_judgment=str(kwargs.get("ai_judgment") or ""),
+            error_causes=kwargs.get("error_causes"),
+            difficulty=str(kwargs.get("difficulty") or ""),
+            attach_turn_images=kwargs.get("attach_turn_images", True) is not False,
+            turn_images=kwargs.get("_turn_images"),
+            session_id=str(kwargs.get("_session_id") or ""),
+            turn_id=str(kwargs.get("_turn_id") or ""),
+            mistake_request_id=str(kwargs.get("_mistake_request_id") or ""),
             is_correct=bool(kwargs.get("is_correct", False)),
             bookmarked=bool(kwargs.get("bookmarked", True)),
             limit=int(kwargs.get("limit") or 20),
@@ -2592,6 +2709,7 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     "write_memory",
     "learning_status",
     "learning_update",
+    "study_workbench",
     "read_skill",
     "list_notebook",
     "list_favorites",

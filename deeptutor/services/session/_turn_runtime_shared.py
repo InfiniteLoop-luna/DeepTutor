@@ -886,6 +886,7 @@ def _request_snapshot_metadata(
     for payload_key, snapshot_key in (
         ("workspace_id", "workspaceId"),
         ("mastery_session_mode", "masterySessionMode"),
+        ("timezone", "timezone"),
         ("auto_route", "autoRoute"),
     ):
         if payload_key in payload:

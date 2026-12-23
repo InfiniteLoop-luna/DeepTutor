@@ -1,5 +1,6 @@
 import { wsUrl } from "@/lib/api";
 import { parseQuizVerdict, type QuizVerdict } from "@/lib/quiz-verdict";
+import type { ErrorCause } from "@/lib/notebook-api";
 
 export interface QuizJudgeImage {
   /** Base64 of the freshly-picked image (no ``data:`` prefix). */
@@ -31,7 +32,7 @@ export interface QuizJudgeHandlers {
   onStart?: () => void;
   onChunk: (chunk: string) => void;
   /** Structured verdict; the server sends it once, right before ``done``. */
-  onVerdict?: (verdict: QuizVerdict) => void;
+  onVerdict?: (verdict: QuizVerdict, errorCauses?: ErrorCause[]) => void;
   onDone: (finalText: string) => void;
   onError: (message: string) => void;
 }
@@ -84,7 +85,12 @@ export function startQuizJudge(
 
   ws.onmessage = (ev) => {
     armIdleTimer();
-    let frame: { type?: string; content?: string; verdict?: unknown };
+    let frame: {
+      type?: string;
+      content?: string;
+      verdict?: unknown;
+      error_causes?: ErrorCause[];
+    };
     try {
       frame = JSON.parse(ev.data);
     } catch {
@@ -101,7 +107,12 @@ export function startQuizJudge(
     }
     if (frame.type === "verdict") {
       const verdict = parseQuizVerdict(frame.verdict);
-      if (verdict) handlers.onVerdict?.(verdict);
+      if (verdict) {
+        handlers.onVerdict?.(
+          verdict,
+          Array.isArray(frame.error_causes) ? frame.error_causes : [],
+        );
+      }
       return;
     }
     if (frame.type === "done") {

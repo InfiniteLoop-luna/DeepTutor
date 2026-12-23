@@ -8,8 +8,8 @@ DeepTutor's already-resolved LLM + embedding runtime config and let
 ``graphrag.config.load_config`` validate it.
 
 Decoupling notes:
-* The only knobs we set are the two model entries + storage layout. Everything
-  else (chunking, graph extraction, community reports, the four search configs)
+* We set the two model entries, storage layout and optional extraction types.
+  Everything else (chunking, community reports, the four search configs)
   defaults correctly because each model entry is named with GraphRAG's default
   model id, so the workflow/search sections pick it up automatically.
 * Built-in prompts are used (every ``prompt`` field defaults to ``None`` in
@@ -279,7 +279,9 @@ def build_settings(*, llm_cfg: Any = None, embedding_cfg: Any = None) -> dict[st
     ensure_graphrag_embedding_transport(embedding_binding, embed_endpoint)
     embed_base = graphrag_embedding_api_base(embedding_binding, embed_endpoint)
 
-    return {
+    from deeptutor.services.config import load_graphrag_settings
+
+    settings = {
         "completion_models": {
             COMPLETION_MODEL_ID: _completion_model_entry(llm_cfg, api_base=llm_base),
         },
@@ -316,6 +318,10 @@ def build_settings(*, llm_cfg: Any = None, embedding_cfg: Any = None) -> dict[st
             "vector_size": embed_dim,
         },
     }
+    entity_types = load_graphrag_settings().get("entity_types")
+    if entity_types:
+        settings["extract_graph"] = {"entity_types": entity_types}
+    return settings
 
 
 def write_settings_payload(root_dir: Path, settings: dict[str, Any]) -> Path:

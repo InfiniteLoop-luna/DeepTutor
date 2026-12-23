@@ -68,6 +68,7 @@ _EVIDENCE_SOURCE_LABELS = {
     "deep_question": "Question Bank",
     "immersive_reading": "Reading",
     "book": "Book",
+    "chat": "Chat",
     "partner_chat": "Study Partner",
     "import": "Imported",
 }

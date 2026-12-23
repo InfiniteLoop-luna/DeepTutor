@@ -1372,6 +1372,20 @@
           ],
           "default": null
         },
+        "timezone": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Client IANA time zone for calendar-day statistics.",
+          "title": "Timezone"
+        },
         "tools": {
           "anyOf": [
             {
