@@ -20,7 +20,6 @@ import {
 } from "@/lib/theme";
 import {
   ACTIVE_SESSION_EVENT,
-  ACTIVE_SESSION_STORAGE_KEY,
   CODE_BLOCK_SHOW_LINE_NUMBERS_STORAGE_KEY,
   CODE_BLOCK_SETTINGS_EVENT,
   CODE_BLOCK_THEME_STORAGE_KEY,
@@ -28,6 +27,7 @@ import {
   DEFAULT_CODE_BLOCK_SHOW_LINE_NUMBERS,
   DEFAULT_CODE_BLOCK_THEME,
   DEFAULT_CODE_BLOCK_WRAP_LONG_LINES,
+  DEFAULT_USER_MESSAGE_MATH,
   LANGUAGE_EVENT,
   LANGUAGE_STORAGE_KEY,
   hasStoredLanguage,
@@ -38,19 +38,23 @@ import {
   normalizeCodeBlockTheme,
   normalizeCodeBlockWrapLongLines,
   normalizeLanguage,
+  normalizeUserMessageMath,
   resolveResponseLanguage,
   readStoredActiveSessionId,
   readStoredCodeBlockShowLineNumbers,
   readStoredCodeBlockTheme,
   readStoredCodeBlockWrapLongLines,
   readStoredLanguage,
+  readStoredUserMessageMath,
   writeStoredResponseLanguage,
   readStoredSidebarCollapsed,
+  USER_MESSAGE_MATH_STORAGE_KEY,
   writeStoredActiveSessionId,
   writeStoredCodeBlockShowLineNumbers,
   writeStoredCodeBlockTheme,
   writeStoredCodeBlockWrapLongLines,
   writeStoredLanguage,
+  writeStoredUserMessageMath,
   writeStoredSidebarCollapsed,
   type AppLanguage,
 } from "@/context/app-shell-storage";
@@ -67,6 +71,7 @@ import {
   type LearningDisplay,
 } from "@/lib/learning-display";
 import { isAppLanguage } from "@/i18n/languages";
+import { UserMessageMathContext } from "@/context/user-message-math-context";
 
 interface AppShellContextValue {
   theme: Theme;
@@ -84,6 +89,8 @@ interface AppShellContextValue {
   setCodeBlockShowLineNumbers: (show: boolean) => void;
   codeBlockWrapLongLines: boolean;
   setCodeBlockWrapLongLines: (wrap: boolean) => void;
+  userMessageMath: boolean;
+  setUserMessageMath: (enabled: boolean) => void;
 }
 
 const AppShellContext = createContext<AppShellContextValue | null>(null);
@@ -108,6 +115,9 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
     useState<boolean>(DEFAULT_CODE_BLOCK_SHOW_LINE_NUMBERS);
   const [codeBlockWrapLongLines, setCodeBlockWrapLongLinesState] =
     useState<boolean>(DEFAULT_CODE_BLOCK_WRAP_LONG_LINES);
+  const [userMessageMath, setUserMessageMathState] = useState<boolean>(
+    DEFAULT_USER_MESSAGE_MATH,
+  );
 
   const [learningDisplay, setLearningDisplay] = useState(
     DEFAULT_LEARNING_DISPLAY,
@@ -136,6 +146,7 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
       }
     };
     const onBoundary = () => {
+      setActiveSessionIdState(readStoredActiveSessionId());
       void reload();
     };
     const onApplied = (event: Event) => {
@@ -193,6 +204,7 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
     setCodeBlockThemeState(readStoredCodeBlockTheme());
     setCodeBlockShowLineNumbersState(readStoredCodeBlockShowLineNumbers());
     setCodeBlockWrapLongLinesState(readStoredCodeBlockWrapLongLines());
+    setUserMessageMathState(readStoredUserMessageMath());
   }, []);
 
   useEffect(() => {
@@ -295,9 +307,6 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
       if (event.key === LANGUAGE_STORAGE_KEY) {
         setLanguageState(normalizeLanguage(event.newValue));
       }
-      if (event.key === ACTIVE_SESSION_STORAGE_KEY) {
-        setActiveSessionIdState(event.newValue);
-      }
       if (event.key === SIDEBAR_COLLAPSED_STORAGE_KEY) {
         setSidebarCollapsedState(event.newValue === "1");
       }
@@ -313,6 +322,9 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
         setCodeBlockWrapLongLinesState(
           normalizeCodeBlockWrapLongLines(event.newValue),
         );
+      }
+      if (event.key === USER_MESSAGE_MATH_STORAGE_KEY) {
+        setUserMessageMathState(normalizeUserMessageMath(event.newValue));
       }
     };
 
@@ -409,6 +421,11 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
     setCodeBlockWrapLongLinesState(wrap);
   }, []);
 
+  const setUserMessageMath = useCallback((enabled: boolean) => {
+    writeStoredUserMessageMath(enabled);
+    setUserMessageMathState(enabled);
+  }, []);
+
   const value = useMemo<AppShellContextValue>(
     () => ({
       theme,
@@ -426,6 +443,8 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
       setCodeBlockShowLineNumbers,
       codeBlockWrapLongLines,
       setCodeBlockWrapLongLines,
+      userMessageMath,
+      setUserMessageMath,
     }),
     [
       activeSessionId,
@@ -441,14 +460,18 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
       setLanguage,
       setSidebarCollapsed,
       setTheme,
+      setUserMessageMath,
       sidebarCollapsed,
       theme,
+      userMessageMath,
     ],
   );
 
   return (
     <AppShellContext.Provider value={value}>
-      {children}
+      <UserMessageMathContext.Provider value={userMessageMath}>
+        {children}
+      </UserMessageMathContext.Provider>
     </AppShellContext.Provider>
   );
 }

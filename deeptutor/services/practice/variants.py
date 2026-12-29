@@ -37,7 +37,7 @@ import sqlite3
 import time
 from typing import Any, Callable, Sequence
 
-from deeptutor.agents._shared.json_output import extract_json_object
+from deeptutor.utils.json_output import extract_json_object
 from deeptutor.core.assessment import generated_explanation
 from deeptutor.services.llm import (
     LLMAuthenticationError,

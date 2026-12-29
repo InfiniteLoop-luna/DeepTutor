@@ -1,7 +1,7 @@
 import { scopedUrl } from '@/lib/workspace-scope'
 import { apiFetch, apiUrl } from '@/lib/api'
 import { browserTimeZone } from '@/lib/datetime'
-import type { ErrorCause, NotebookEntry, QuestionPartPrompt } from '@/lib/notebook-api'
+import type { ErrorCause, NotebookEntry, NotebookEntryFilter, QuestionPartPrompt } from '@/lib/notebook-api'
 
 const ROOT = '/api/question-notebook/practice'
 export type PracticeRating = 'again' | 'hard' | 'good' | 'easy'
@@ -209,11 +209,14 @@ export interface ImportPreview {
   token: string | null
   total: number
   valid: number
+  exam?: boolean
+  missing_answers?: number
   errors: { row: number; message: string }[]
   samples: {
     question: string
     question_type: string
     correct_answer: string
+    options?: Record<string, string>
     tags: string[]
     dedup_match?: ImportDedupMatch | null
   }[]
@@ -511,6 +514,20 @@ export interface UnmasteredVariantCandidate {
 }
 export const getPracticeQuestion = (id: number, workspaceId?: string) =>
   request<PracticeQuestion>(`/questions/${id}`, undefined, workspaceId)
+export interface BankQuestionInput {
+  question: string
+  question_type: string
+  options: Record<string, string>
+  correct_answer: string
+  explanation: string
+  difficulty: string
+  tags: string[]
+  updated_at?: number
+}
+export const createBankQuestion = (payload: BankQuestionInput) =>
+  request<NotebookEntry>('/questions', json(payload))
+export const updateBankQuestion = (id: number, payload: BankQuestionInput) =>
+  request<NotebookEntry>(`/questions/${id}`, { ...json(payload), method: 'PUT' })
 export const checkPracticeAnswer = (id: number, answer: string, workspaceId?: string) =>
   request<{ correct: boolean | null }>(`/questions/${id}/check`, json({ answer }), workspaceId)
 export const evaluatePracticeAnswer = (id: number, answer: string, workspaceId?: string) =>
@@ -552,6 +569,8 @@ export function previewPracticeImport(file: File, target: 'bank' | 'mistakes') {
   const data = new FormData()
   data.append('file', file)
   data.append('target', target)
+  // Stage only valid rows. The UI still requires explicit consent before a partial commit.
+  data.append('skip_invalid', 'true')
   return request<ImportPreview>('/import/preview', { method: 'POST', body: data })
 }
 export const commitPracticeImport = (
@@ -561,6 +580,7 @@ export const commitPracticeImport = (
   request<{
     created: number
     duplicates: number
+    skipped_invalid?: number
     variants?: number
     updated_mistakes?: number
   }>(
@@ -571,10 +591,21 @@ export const commitPracticeImport = (
         : { token }
     )
   )
+
+export type BankExportFormat = 'csv' | 'json' | 'anki'
+
+export async function downloadBankExport(
+  format: BankExportFormat,
+  filter: NotebookEntryFilter & { entry_ids?: number[] }
+) {
+  const body = { ...filter, format, limit: undefined, offset: undefined }
+  const response = await apiFetch(apiUrl(`${ROOT}/export`), json(body))
+  return saveDownload(response, `question-bank.${format === 'anki' ? 'txt' : format}`)
+}
+
 export async function downloadPracticeTemplate(format: 'csv' | 'xlsx' | 'json') {
   const response = await apiFetch(apiUrl(`${ROOT}/import/template?format=${format}`))
-  if (!response.ok) throw new Error(`Request failed: ${response.status}`)
-  downloadFile(await response.blob(), `practice-template.${format}`)
+  return saveDownload(response, `practice-template.${format}`)
 }
 
 export type QuestionExportFormat = 'word' | 'latex' | 'anki'
@@ -585,7 +616,9 @@ export async function downloadQuestions(
   language: 'zh' | 'en',
 ) {
   const response = await apiFetch(apiUrl(`${ROOT}/export`), json({
-    format, name, language,
+    format,
+    name,
+    language,
     items: entries.map(({ id, points }) => ({ entry_id: id, points })),
   }))
   if (!response.ok) {
@@ -596,6 +629,14 @@ export async function downloadQuestions(
     )
   }
   downloadFile(await response.blob(), format === 'anki' ? 'deeptutor.apkg' : `deeptutor-${format}.zip`)
+}
+
+async function saveDownload(response: Response, filename: string) {
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}))
+    throw new Error(typeof body.detail === 'string' ? body.detail : `Request failed: ${response.status}`)
+  }
+  downloadFile(await response.blob(), filename)
 }
 
 function downloadFile(blob: Blob, filename: string) {

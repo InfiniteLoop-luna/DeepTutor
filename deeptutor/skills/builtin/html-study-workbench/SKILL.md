@@ -6,10 +6,8 @@ description: Generate a self-contained, zero-dependency single-file HTML study w
   says "生成某某知识点的复习工作台", "复习台", asks for知识点记忆卡片 HTML, an interactive study HTML page,
   or wants flashcards, interactive plots/diagrams, and printable A4 cheat sheets in
   one offline .html file.
-tags:
-- tool
-- study
-- html
+metadata:
+  tags: tool, study, html
 ---
 
 # HTML Study Workbench Generator

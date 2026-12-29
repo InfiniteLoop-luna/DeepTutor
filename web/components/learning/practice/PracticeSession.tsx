@@ -373,7 +373,7 @@ function PracticeTurn({
               filename: img.filename,
               mime_type: img.mime_type,
             })),
-            language: i18n.resolvedLanguage ?? language,
+            language,
           },
           {
             onChunk: chunk => setAiJudgment(prev => prev + chunk),

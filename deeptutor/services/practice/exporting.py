@@ -1,24 +1,58 @@
-"""Read an ordered selection from one notebook, then export a paper or a deck offline."""
+"""Read an ordered selection from one notebook, then export a paper, deck, or portable bank stream."""
 
 from __future__ import annotations
 
 import base64
+from collections.abc import Iterable
 from contextlib import closing
+import csv
 from dataclasses import dataclass
 import hashlib
 from html import escape
+import io
 from io import BytesIO
 import itertools
 import json
 from pathlib import Path
 import re
 import sqlite3
+from tempfile import SpooledTemporaryFile
 import time
+from typing import Any, Literal
 from zipfile import ZIP_DEFLATED, ZipFile
+
+from deeptutor.services.anki import ANKI_HEADERS, anki_row
 
 from .parts import default_points, rescale_parts, shared_stem
 from .pdf_math import repair_split_inequalities
 from .storage import PracticeStore
+
+ExportFormat = Literal["csv", "json", "anki"]
+EXPORT_TYPES = {
+    "csv": ("text/csv", "csv"),
+    "json": ("application/json", "json"),
+    "anki": ("text/plain", "txt"),
+}
+_LETTERS = "ABCDEFGHIJ"
+_COLUMNS = (
+    "question",
+    "question_type",
+    *_LETTERS,
+    "correct_answer",
+    "explanation",
+    "difficulty",
+    "tags",
+    "user_answer",
+    "options",
+    "source",
+    "material_title",
+    "is_correct",
+    "result",
+    "resolved",
+    "created_at",
+    "answer_pending",
+    "escaped_fields",
+)
 
 
 class ExportUnavailable(RuntimeError):
@@ -412,8 +446,8 @@ def _anki(rows: list[dict], name: str, zh: bool, figures: Figures, out: ZipFile)
         out.writestr(str(i), data)
 
 
-def export_questions(
-    db_path: Path, items: list[tuple[int, float | None]], format: str, name: str, language: str
+def export_selected_package(
+    db_path: Path, items: list[tuple[int, float | None]], format: str, name: str = "", language: str = "en"
 ) -> bytes:
     rows = _rows(db_path, items)
     figures = Figures(db_path)
@@ -436,3 +470,91 @@ def export_questions(
             "Install the updated questions module dependencies to enable this export"
         ) from exc
     return data.getvalue()
+
+
+def _csv_row(item: dict) -> dict:
+    # Keep ordinary A-J choices editable in the existing spreadsheet template.
+    row = dict(item)
+    options = row.pop("options")
+    if options.keys() <= set(_LETTERS):
+        row.update(options)
+    else:
+        row["options"] = json.dumps(options, ensure_ascii=False)
+    tags = row["tags"]
+    row["tags"] = (
+        json.dumps(tags, ensure_ascii=False)
+        if any(re.search(r"[,;，；]", tag) for tag in tags)
+        else ",".join(tags)
+    )
+    guarded = []
+    for key, value in row.items():
+        if isinstance(value, str) and (
+            value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r", "\n"))
+        ):
+            row[key] = "'" + value
+            guarded.append(key.lower())
+    row["escaped_fields"] = " ".join(guarded)
+    return row
+
+
+def _card(entry_id: int, item: dict) -> dict:
+    options = [f"{key}. {value}" for key, value in item["options"].items()]
+    answer = item["correct_answer"]
+    keys = [key.strip() for key in answer.split(",")]
+    if all(key in item["options"] for key in keys):
+        answer = "\n".join(f"{key}. {item['options'][key]}" for key in keys)
+    identity = f"question:{item['created_at']}:{entry_id}"
+    return {
+        "front": "\n".join([item["question"], *options]),
+        "back": "\n\n".join(filter(None, [answer, item["explanation"]])),
+        "page_title": "Question Bank",
+        "card_id": hashlib.sha256(identity.encode()).hexdigest()[:20],
+        "tags": item["tags"],
+    }
+
+
+def export_bank_stream(rows: Iterable[dict], format: ExportFormat) -> SpooledTemporaryFile[bytes]:
+    """Finish the database read before waiting on a slow client, spilling large banks to disk."""
+    stream = SpooledTemporaryFile(max_size=2 * 1024 * 1024, mode="w+b")
+    try:
+        buffer = io.StringIO(newline="")
+        writer = csv.DictWriter(buffer, fieldnames=_COLUMNS)
+        if format == "csv":
+            writer.writeheader()
+            stream.write(buffer.getvalue().encode("utf-8-sig"))
+        elif format == "json":
+            stream.write(b"[")
+        else:
+            stream.write(("\n".join(ANKI_HEADERS) + "\n").encode())
+        count = 0
+        for entry in rows:
+            item = dict(entry)
+            entry_id = item.pop("id")
+            item["answer_pending"] = not bool(item["correct_answer"])
+            if format == "csv":
+                buffer.seek(0)
+                buffer.truncate()
+                writer.writerow(_csv_row(item))
+                stream.write(buffer.getvalue().encode())
+            elif format == "json":
+                if count:
+                    stream.write(b",")
+                stream.write(json.dumps(item, ensure_ascii=False).encode())
+            else:
+                stream.write((anki_row(_card(entry_id, item)) + "\n").encode())
+            count += 1
+        if not count:
+            raise LookupError("No matching questions to export")
+        if format == "json":
+            stream.write(b"]\n")
+        stream.seek(0)
+        return stream
+    except Exception:
+        stream.close()
+        raise
+
+
+def export_questions(first: Any, *args: Any, **kwargs: Any) -> Any:
+    if isinstance(first, Path):
+        return export_selected_package(first, *args, **kwargs)
+    return export_bank_stream(first, *args, **kwargs)

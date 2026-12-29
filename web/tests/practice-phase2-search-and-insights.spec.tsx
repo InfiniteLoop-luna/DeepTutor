@@ -251,7 +251,7 @@ it("filters the question bank by similar questions and restores the list when di
   });
 
   render(<QuestionBankSection />);
-  expect(await screen.findByText(/x\^3 - 3x/)).toBeInTheDocument();
+  expect(await screen.findByText(/Find the derivative zeros/)).toBeInTheDocument();
 
   const findButtons = screen.getAllByRole("button", { name: "Find similar in bank" });
   await userEvent.click(findButtons[0]);
@@ -260,11 +260,11 @@ it("filters the question bank by similar questions and restores the list when di
   expect(notebookApi.listNotebookEntries).toHaveBeenLastCalledWith(
     expect.objectContaining({ similar_to: 42 })
   );
-  expect(screen.queryByText(/x\^3 - 3x/)).not.toBeInTheDocument();
-  expect(screen.getByText(/x\^3 - 12x/)).toBeInTheDocument();
+  expect(await screen.findByText(/Find the monotone intervals/)).toBeInTheDocument();
+  expect(screen.queryByText(/Find the derivative zeros/)).not.toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: /Similar to #42/ }));
-  expect(await screen.findByText(/x\^3 - 3x/)).toBeInTheDocument();
+  expect(await screen.findByText(/Find the derivative zeros/)).toBeInTheDocument();
 });
 
 it("renders Learning Analytics 2.0 heatmap, 30-day error-cause trends, and stubborn Top 10 lesson entry", async () => {

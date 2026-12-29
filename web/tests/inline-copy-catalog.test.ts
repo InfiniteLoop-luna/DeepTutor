@@ -28,17 +28,14 @@ const LITERAL_EXCEPTIONS = new Set([
 const PAIR_HELPERS = new Set(['tr', 'text'])
 const CJK = /[\u4e00-\u9fff]/
 
-const catalogs = LOCALES.map(locale => ({
-  locale,
-  keys: new Set(
-    Object.keys(
-      JSON.parse(readFileSync(path.join(root, 'locales', locale, 'app.json'), 'utf8')) as Record<
-        string,
-        string
-      >
-    )
-  ),
-}))
+const catalogs = LOCALES.map(locale => {
+  const keys = new Set<string>()
+  for (const file of ['app.json', 'study.json']) {
+    const entries = JSON.parse(readFileSync(path.join(root, 'locales', locale, file), 'utf8'))
+    for (const key of Object.keys(entries)) keys.add(key)
+  }
+  return { locale, keys }
+})
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {

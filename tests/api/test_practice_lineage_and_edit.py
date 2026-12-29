@@ -91,6 +91,7 @@ def test_upgrade_replaces_legacy_trigger_and_preserves_review_state(phase1_app, 
         conn.executescript("""
             DROP TRIGGER practice_capture_update;
             DROP TRIGGER practice_invalidate_question;
+            DROP TRIGGER practice_release_voided;
             ALTER TABLE notebook_entries DROP COLUMN unreviewed_version;
             CREATE TRIGGER practice_invalidate_question
             AFTER UPDATE OF question, options_json, correct_answer ON notebook_entries
@@ -103,6 +104,26 @@ def test_upgrade_replaces_legacy_trigger_and_preserves_review_state(phase1_app, 
     assert repo.state(eid) == before
     assert client.patch(f"/bank/entries/{eid}", json={"explanation": "Edited"}).is_success
     assert repo.state(eid) == {**before, "version": before["version"] + 1}
+
+
+def test_withdrawing_an_edited_grade_preserves_version_and_does_not_add_a_mistake(
+    phase1_app, seed_entry
+):
+    store, repo, client = phase1_app
+    entry = seed_entry(store, is_correct=True, result="correct")
+    eid = entry["id"]
+    assert client.patch(f"/bank/entries/{eid}", json={"explanation": "Edited"}).is_success
+    assert repo.state(eid)["version"] == 1
+    with repo.connect() as conn:
+        conn.execute(
+            "UPDATE notebook_entries SET result='voided', is_correct=0 WHERE id=?", (eid,)
+        )
+    state = repo.state(eid)
+    assert state["version"] == 2 and not state["is_mistake"]
+    with repo.connect() as conn:
+        conn.execute("UPDATE notebook_entries SET result='incorrect' WHERE id=?", (eid,))
+    state = repo.state(eid)
+    assert state["version"] == 3 and state["is_mistake"]
 
 
 def test_regrade_first_mistake_carries_unreviewed_version(phase1_app, seed_entry):

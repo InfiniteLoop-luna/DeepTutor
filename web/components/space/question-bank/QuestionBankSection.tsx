@@ -12,6 +12,7 @@ import { notify } from "@/lib/notifications";
 import { setPendingPrompt } from "@/lib/pending-prompt";
 import { launchPracticeMasteryHandoff } from "@/lib/practice-api";
 import BankCurriculum, { findTextbookNode } from "./BankCurriculum";
+import BankExport from "./BankExport";
 import BankSelectionBar from "./BankSelectionBar";
 import BankToolbar from "./BankToolbar";
 import CategoryManager from "./CategoryManager";
@@ -142,6 +143,12 @@ export default function QuestionBankSection({
         />
       )}
 
+      {mistakesOnly && (
+        <p className="text-sm text-muted-foreground">
+          {t("Mistakes stay here after review. Mark a question resolved to pause its daily reviews.")}
+        </p>
+      )}
+
       <div className={`grid gap-4 ${curriculumSidebar ? "lg:grid-cols-[270px_minmax(0,1fr)]" : ""}`}>
         {curriculumSidebar && (
           <BankCurriculum
@@ -155,11 +162,14 @@ export default function QuestionBankSection({
         )}
         <div className="min-w-0 space-y-3">
           <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-medium text-foreground" aria-live="polite">
-              {bank.loading
-                ? t("Loading…")
-                : t("{{count}} matching questions", { count: bank.total })}
-            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-sm font-medium text-foreground" aria-live="polite">
+                {bank.loading
+                  ? t("Loading…")
+                  : t("{{count}} matching questions", { count: bank.total })}
+              </p>
+              <BankExport bank={bank} mistakesOnly={mistakesOnly} />
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               {activeTextbookNode && (
                 <button
@@ -329,6 +339,7 @@ export default function QuestionBankSection({
                     key={entry.id}
                     entry={entry}
                     mistakesOnly={mistakesOnly && !familyView && !similarView}
+                    listQuery={bank.listQuery}
                     collapseAnswers={embedded}
                     categories={bank.categories}
                     selected={bank.selectedIds.has(entry.id)}

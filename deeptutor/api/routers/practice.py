@@ -6,6 +6,7 @@ import asyncio
 import base64
 from contextlib import contextmanager
 import csv
+from functools import partial
 import io
 import json
 import time
@@ -14,11 +15,13 @@ import zipfile
 
 from defusedxml.ElementTree import ParseError
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StringConstraints, model_validator
+from starlette.background import BackgroundTask
 
-from deeptutor.core.assessment import ErrorCause
+from deeptutor.core.assessment import AssessmentSource, ErrorCause
 from deeptutor.services.auth import TokenPayload
-from deeptutor.services.practice.answers import AnswerVerdict, evaluate_answer
+from deeptutor.services.practice.answers import AnswerVerdict, check_answer, evaluate_answer
 from deeptutor.services.practice.assembler import PracticeBlueprint, assemble_set
 from deeptutor.services.practice.curriculum import is_textbook_node_id
 from deeptutor.services.practice.douyin import Clip, DouyinStore, SyncRequest
@@ -30,9 +33,15 @@ from deeptutor.services.practice.exam_grading import (
 )
 from deeptutor.services.practice.exam_mistakes import add_exam_mistakes
 from deeptutor.services.practice.exams import PracticeExamStore
-from deeptutor.services.practice.exporting import ExportUnavailable, export_questions
+from deeptutor.services.practice.exporting import (
+    EXPORT_TYPES,
+    ExportFormat,
+    ExportUnavailable,
+    export_bank_stream,
+    export_selected_package,
+)
 from deeptutor.services.practice.hints import HintsUnavailable, generate_question_hints
-from deeptutor.services.practice.importing import MAX_BYTES, preview
+from deeptutor.services.practice.importing import MAX_BYTES, MAX_CELL, preview
 from deeptutor.services.practice.papers import PaperConflict, PracticePaperStore
 from deeptutor.services.practice.parts import PartPrompt, PartResult, QuestionPart
 from deeptutor.services.practice.review_plan import ReviewPlan
@@ -41,11 +50,13 @@ from deeptutor.services.practice.sets import PracticeSetConflict, PracticeSetSto
 from deeptutor.services.practice.similarity import DedupAction, resolve_dedup_action
 from deeptutor.services.practice.storage import PracticeStore, ReviewConflict
 from deeptutor.services.session import get_sqlite_session_store
+from deeptutor.services.session.sqlite_store import QuestionBankQuery
 
 from .auth import require_auth
 from .question_notebook import (
     AnswerImageUpload,
     NotebookEntryItem,
+    ScoreTrend,
     _answer_image_owner,
     _persist_answer_images,
 )
@@ -452,6 +463,50 @@ async def delete_set(set_id: str):
     if not await asyncio.to_thread(_practice_sets().delete_set, set_id):
         raise HTTPException(404, "Practice set not found")
     return {"deleted": True}
+
+
+class BankExportRequest(BaseModel):
+    """The visible bank filters, without page/offset. A selection only narrows the result."""
+
+    model_config = ConfigDict(extra="forbid")
+    format: ExportFormat
+    entry_ids: list[PositiveInt] | None = Field(default=None, min_length=1, max_length=500)
+    category_id: PositiveInt | None = None
+    uncategorized: bool = False
+    mistakes_only: bool = False
+    bookmarked: bool | None = None
+    is_correct: bool | None = None
+    resolved: bool | None = None
+    source: AssessmentSource | Literal[""] = ""
+    material_id: str = Field(default="", max_length=500)
+    pdf_source_id: str = Field(default="", max_length=120)
+    section_id: str = Field(default="", max_length=200)
+    textbook_section_id: str = Field(default="", max_length=120)
+    textbook_unassigned: bool = False
+    question_type: str = Field(default="", max_length=100)
+    difficulty: str = Field(default="", max_length=100)
+    error_cause: ErrorCause | Literal[""] = ""
+    family_root_id: PositiveInt | None = None
+    similar_to: PositiveInt | None = None
+    score_trend: ScoreTrend | Literal[""] = ""
+    search: str = Field(default="", max_length=200)
+    sort: Literal["recent", "oldest"] = "recent"
+
+
+class BankQuestionInput(BaseModel):
+    """Editable content only. Attempt data and origin belong to the source."""
+
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=1, max_length=MAX_CELL)
+    question_type: str = Field(default="short_answer", max_length=100)
+    options: dict[str, str] = Field(default_factory=dict, max_length=10)
+    parts: list[Any] | None = None
+    correct_answer: str = Field(default="", max_length=MAX_CELL)
+    explanation: str = Field(default="", max_length=MAX_CELL)
+    difficulty: str = Field(default="", max_length=MAX_CELL)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+    textbook_section_id: str | None = Field(default=None, max_length=120)
+    updated_at: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
 def _validate_timezone(timezone: str) -> tuple[float, float]:
@@ -915,6 +970,29 @@ async def practice_analytics(timezone: str = "UTC", days: int = 30):
         raise HTTPException(422, str(exc)) from exc
 
 
+async def _save_question(payload: BankQuestionInput, entry_id: int | None = None) -> dict:
+    practice = PracticeStore(get_sqlite_session_store().db_path)
+    try:
+        saved_id = await asyncio.to_thread(practice.save_question, payload.model_dump(), entry_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ReviewConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return await _entry(saved_id)
+
+
+@router.post("/questions", response_model=NotebookEntryItem, status_code=201)
+async def create_question(payload: BankQuestionInput):
+    return await _save_question(payload)
+
+
+@router.put("/questions/{entry_id}", response_model=NotebookEntryItem)
+async def edit_question(entry_id: int, payload: BankQuestionInput):
+    return await _save_question(payload, entry_id)
+
+
 @router.get("/questions/{entry_id}", response_model=PracticeQuestion)
 async def practice_question(entry_id: int):
     # If an edit races these reads, the older version must win. Otherwise
@@ -1008,39 +1086,63 @@ async def review(entry_id: int, payload: ReviewRequest):
 
 
 class ExportItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     entry_id: int = Field(gt=0, le=2**63 - 1)
     points: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
 
 
 class QuestionExport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     items: list[ExportItem] = Field(min_length=1, max_length=200)
     format: Literal["anki", "word", "latex"]
     name: str = Field(default="", max_length=200)
     language: Literal["zh", "en"] = "en"
 
 
-@router.post("/export", response_class=Response)
-async def download_questions(payload: QuestionExport):
-    try:
-        content = await asyncio.to_thread(
-            export_questions,
-            get_sqlite_session_store().db_path,
-            [(item.entry_id, item.points) for item in payload.items],
-            payload.format,
-            payload.name.strip(),
-            payload.language,
+@router.post("/export")
+async def export_bank_or_package(payload: QuestionExport | BankExportRequest):
+    if isinstance(payload, QuestionExport):
+        try:
+            content = await asyncio.to_thread(
+                export_selected_package,
+                get_sqlite_session_store().db_path,
+                [(item.entry_id, item.points) for item in payload.items],
+                payload.format,
+                payload.name.strip(),
+                payload.language,
+            )
+        except ExportUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        anki = payload.format == "anki"
+        filename = "deeptutor.apkg" if anki else f"deeptutor-{payload.format}.zip"
+        return Response(
+            content,
+            media_type="application/octet-stream" if anki else "application/zip",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Cache-Control": "no-store",
+            },
         )
-    except ExportUnavailable as exc:
-        raise HTTPException(503, str(exc)) from exc
+    store = get_sqlite_session_store()
+    query = QuestionBankQuery(**payload.model_dump(exclude={"format", "entry_ids"}))
+    rows = store.iter_question_bank_export(query, payload.entry_ids)
+    try:
+        stream = await asyncio.to_thread(export_bank_stream, rows, payload.format)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    anki = payload.format == "anki"
-    filename = "deeptutor.apkg" if anki else f"deeptutor-{payload.format}.zip"
-    return Response(
-        content, media_type="application/octet-stream" if anki else "application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    media, extension = EXPORT_TYPES[payload.format]
+    return StreamingResponse(
+        iter(partial(stream.read, 64 * 1024), b""),
+        media_type=media,
+        headers={
+            "Content-Disposition": f'attachment; filename="question-bank.{extension}"',
+            "Cache-Control": "no-store",
+        },
+        background=BackgroundTask(stream.close),
     )
 
 
@@ -1096,8 +1198,6 @@ async def douyin_extract(payload: DraftRequest):
         raise HTTPException(422, str(exc)) from exc
     except (LLMConfigError, LLMError, LLMTimeoutError, TimeoutError) as exc:
         raise HTTPException(503, "提炼暂时不可用，请检查模型设置或手动录入") from exc
-
-
 @router.get("/import/template")
 async def import_template(format: Literal["csv", "xlsx", "json"] = "csv"):
     if format == "json":
@@ -1194,11 +1294,18 @@ async def import_template(format: Literal["csv", "xlsx", "json"] = "csv"):
 async def import_preview(
     file: UploadFile = File(...),
     target: Literal["bank", "mistakes"] = Form("bank"),
+    skip_invalid: bool = Form(False),
 ):
     try:
         data = await file.read(MAX_BYTES + 1)
         practice = PracticeStore(get_sqlite_session_store().db_path)
-        parsed = await asyncio.to_thread(preview, data, file.filename or "", db_path=practice.db_path)
+        parsed = await asyncio.to_thread(
+            preview,
+            data,
+            file.filename or "",
+            db_path=practice.db_path,
+            skip_invalid=skip_invalid,
+        )
     except (ValueError, UnicodeError, OSError, zipfile.BadZipFile, KeyError, ParseError) as exc:
         raise HTTPException(422, str(exc)) from exc
     finally:
@@ -1229,15 +1336,17 @@ async def import_preview(
             )
         staged_questions.append(item)
     token = None
-    if not parsed["errors"]:
+    if parsed["questions"] and (skip_invalid or not parsed["errors"]):
         token = await asyncio.to_thread(
             practice.stage_import,
             file.filename or "",
             target,
             staged_questions,
+            skipped_invalid=len(parsed["errors"]),
         )
+    sample_source = parsed["questions"] if parsed["exam"] else parsed["questions"][:5]
     samples = []
-    for index, question in enumerate(parsed["questions"][:5]):
+    for index, question in enumerate(sample_source):
         sample = dict(question)
         sample["dedup_match"] = matches[index] if index < len(matches) else None
         samples.append(sample)
@@ -1245,6 +1354,8 @@ async def import_preview(
         "token": token,
         "total": len(parsed["questions"]) + len(parsed["errors"]),
         "valid": len(parsed["questions"]),
+        "exam": parsed["exam"],
+        "missing_answers": sum(not question["correct_answer"] for question in parsed["questions"]),
         "errors": parsed["errors"],
         "samples": samples,
         "dedup_matches": dedup_matches,

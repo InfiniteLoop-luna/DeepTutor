@@ -53,6 +53,7 @@ const SOURCES: Record<string, string> = {
   partner_chat: "Partner Chat",
   chat: "Chat",
   import: "Imported",
+  manual: "Manual",
 };
 const CAUSE_COLORS: Record<ErrorCause, string> = {
   careless_reading: "#d97706",

@@ -1,10 +1,17 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import QuestionBankSection from "@/components/space/question-bank/QuestionBankSection";
 import { initI18n } from "@/i18n/init";
 import type { NotebookEntry, QuestionVariant } from "@/lib/notebook-api";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+beforeEach(() => {
+  window.history.replaceState(null, "", "/space/questions");
+});
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 initI18n("en");
 
 const PREFIX = "/api/question-notebook";

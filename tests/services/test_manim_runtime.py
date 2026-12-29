@@ -332,7 +332,11 @@ async def test_renderer_and_probe_use_the_same_runtime_and_argv(monkeypatch, tmp
     service = renderer.ManimRenderService("fixture", output_dir=tmp_path, runtime=selected)
     with pytest.raises(renderer.ManimRenderError, match="intentional render error"):
         await service._run_manim(
-            code_path=tmp_path / "scene.py", scene_name="S", quality="low", save_last_frame=False
+            code_path=tmp_path / "scene.py",
+            scene_name="S",
+            quality="low",
+            save_last_frame=False,
+            media_dir=service.media_dir,
         )
 
     class Probe:

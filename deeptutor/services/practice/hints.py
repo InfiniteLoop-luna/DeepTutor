@@ -10,7 +10,7 @@ import sqlite3
 import time
 from typing import Any, Literal
 
-from deeptutor.agents._shared.json_output import extract_json_object
+from deeptutor.utils.json_output import extract_json_object
 from deeptutor.services.llm import LLMError, complete
 from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
 

@@ -91,7 +91,7 @@ function translationKeys(file, content) {
   return keys;
 }
 
-const REQUIRED_LOCALES = ["en", "zh", "fr", "de", "uk", "vi", "tr"];
+const REQUIRED_LOCALES = ["en", "zh", "es", "fr", "de", "uk", "vi", "tr"];
 // French, Ukrainian and Korean are deliberately partial. i18next falls back to the
 // English resource per key; these floors make a coverage regression visible.
 const MIN_USED_COVERAGE = new Map([
@@ -146,7 +146,11 @@ function reportUntranslatedKeys() {
       process.exitCode = 1;
       continue;
     }
-    known.set(locale, JSON.parse(fs.readFileSync(file, "utf8")));
+    const study = path.join(localeDir, locale, "study.json");
+    known.set(locale, {
+      ...JSON.parse(fs.readFileSync(file, "utf8")),
+      ...(fs.existsSync(study) ? JSON.parse(fs.readFileSync(study, "utf8")) : {}),
+    });
   }
   const english = known.get("en");
   if (!english) return;

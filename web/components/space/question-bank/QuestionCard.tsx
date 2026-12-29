@@ -33,6 +33,7 @@ import { questionImportSourceUrl } from "@/lib/question-bank-pdf-api";
 import { optionIsAnswer, questionResult, questionResultBadge } from "@/lib/question-bank-answers";
 import { bookRoute, masterySessionRoute, masteryTopicRoute } from "@/lib/learning-routes";
 import { setPendingPrompt } from "@/lib/pending-prompt";
+import { choiceAnswerKeys } from "@/lib/question-editor";
 import { scopedUrl } from "@/lib/workspace-scope";
 import CategoryMenu from "./CategoryMenu";
 import { NotebookAnswerImages } from "./NotebookAnswerImages";
@@ -49,6 +50,8 @@ const QuestionLessonDialog = dynamic(
   },
 );
 
+const DIFFICULTY_LABELS: Record<string, string> = { easy: "Easy", medium: "Medium", hard: "Hard" };
+
 const SOURCE_LABELS: Record<NotebookEntry["source"], string> = {
   deep_question: "Deep Question",
   mastery_path: "Mastery Path",
@@ -56,6 +59,7 @@ const SOURCE_LABELS: Record<NotebookEntry["source"], string> = {
   book: "Book",
   partner_chat: "Partner Chat",
   chat: "Chat",
+  manual: "Manual",
   import: "Imported",
 };
 
@@ -77,6 +81,7 @@ const QUESTION_TYPE_LABELS: Record<string, string> = {
   multiple_choice: "Single Choice",
   mcq: "Single Choice",
   multi_choice: "Multiple Select",
+  multiple_select: "Multiple Select",
   true_false: "True or False",
   fill_blank: "Fill in the Blank",
   short_answer: "Short Answer",
@@ -96,6 +101,8 @@ const TREND_LABELS: Record<NotebookEntry["score_trend"], string> = {
 interface QuestionCardProps {
   entry: NotebookEntry;
   mistakesOnly?: boolean;
+  /** The list the card is in, so the editor can lead back to it. */
+  listQuery?: string;
   collapseAnswers?: boolean;
   categories: NotebookCategory[];
   selected: boolean;
@@ -177,6 +184,7 @@ function AnswerBlock({
 export default function QuestionCard({
   entry,
   mistakesOnly = false,
+  listQuery = "",
   collapseAnswers = false,
   categories,
   selected,
@@ -207,6 +215,14 @@ export default function QuestionCard({
   const textbook = findTextbookSection(curriculum ?? null, entry.textbook_section_id ?? "");
   const options = entry.options || {};
   const hasOptions = Object.keys(options).length > 0;
+  const answers =
+    answersVisible && hasOptions ? choiceAnswerKeys(entry.correct_answer || "", options, true) : [];
+  const multi =
+    entry.question_type === "multi_choice" ||
+    entry.question_type === "multiple_select" ||
+    answers.length > 1;
+  const picks =
+    multi && answersVisible ? choiceAnswerKeys(entry.user_answer || "", options, true) : [];
   const isCode = entry.question_type === "coding";
   const filed = entry.categories || [];
   const result = questionResult(entry);
@@ -226,7 +242,8 @@ export default function QuestionCard({
     !hasConversationSession &&
     entry.source !== "book" &&
     entry.source !== "immersive_reading" &&
-    entry.source !== "mastery_path"
+    entry.source !== "mastery_path" &&
+    entry.source !== "manual"
       ? entry.material_title ||
         entry.section_title ||
         (entry.source === "partner_chat" ? entry.session_title : "") ||
@@ -302,7 +319,7 @@ export default function QuestionCard({
                       : "bg-green-50 text-green-600 dark:bg-green-950/30 dark:text-green-400"
                 }`}
               >
-                {entry.difficulty}
+                {t(DIFFICULTY_LABELS[entry.difficulty] ?? entry.difficulty)}
               </span>
             )}
             {entry.question_type && (
@@ -344,6 +361,20 @@ export default function QuestionCard({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          <Tooltip label={t("Edit question")}>
+            <Link
+              href={scopedUrl(
+                `/space/questions/${entry.id}/edit?${[mistakesOnly && "view=mistakes", listQuery].filter(Boolean).join("&")}`,
+              )}
+              prefetch={false}
+              aria-label={t("Edit question")}
+              aria-disabled={disabled}
+              tabIndex={disabled ? -1 : undefined}
+              className="rounded-lg p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </Link>
+          </Tooltip>
           <CategoryMenu
             categories={categories}
             activeIds={filed.map(category => category.id)}
@@ -451,9 +482,11 @@ export default function QuestionCard({
           <div className="space-y-1">
             {Object.entries(options).map(([key, text]) => {
               const isUserAnswer =
-                answersVisible && optionIsAnswer(key, text, entry.user_answer || "");
+                answersVisible &&
+                (multi ? picks.includes(key) : optionIsAnswer(key, text, entry.user_answer || ""));
               const isCorrectAnswer =
-                answersVisible && optionIsAnswer(key, text, entry.correct_answer || "");
+                answersVisible &&
+                (multi ? answers.includes(key) : optionIsAnswer(key, text, entry.correct_answer || ""));
               const isWrongPick = isUserAnswer && result === "incorrect";
               return (
                 <div

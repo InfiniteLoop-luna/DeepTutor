@@ -32,6 +32,7 @@ PINNED_SOURCES = {
     "chat",
     "partner_chat",
     "import",
+    "manual",
 }
 
 

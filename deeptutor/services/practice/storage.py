@@ -141,15 +141,16 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_practice_mistake_events_time
             ON practice_mistake_events(occurred_at, entry_id);
-        CREATE TRIGGER IF NOT EXISTS practice_capture_insert
+        BEGIN IMMEDIATE;
+        DROP TRIGGER IF EXISTS practice_capture_insert;
+        CREATE TRIGGER practice_capture_insert
         AFTER INSERT ON notebook_entries
-        WHEN NEW.is_correct = 0 AND COALESCE(NEW.result, '') != 'ungraded'
+        WHEN NEW.is_correct = 0 AND COALESCE(NEW.result, '') NOT IN ('ungraded', 'voided')
         BEGIN
             INSERT INTO practice_review_state(entry_id, first_wrong_at, due_at)
             SELECT NEW.id, NEW.created_at, NEW.created_at + 86400
             WHERE NOT EXISTS(SELECT 1 FROM practice_review_state WHERE entry_id=NEW.id);
         END;
-        BEGIN IMMEDIATE;
         DROP TRIGGER IF EXISTS practice_invalidate_question;
         CREATE TRIGGER practice_invalidate_question
         AFTER UPDATE OF question, question_type, options_json, parts_json, correct_answer, explanation,
@@ -160,10 +161,13 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
               OR OLD.explanation IS NOT NEW.explanation OR OLD.difficulty IS NOT NEW.difficulty
               OR OLD.textbook_section_id IS NOT NEW.textbook_section_id
               OR OLD.ai_judgment IS NOT NEW.ai_judgment OR OLD.error_causes_json IS NOT NEW.error_causes_json)
-             -- The capture trigger already advances the version on a new mistake.
-             AND NOT (NEW.is_correct = 0 AND COALESCE(NEW.result, '') != 'ungraded'
-                      AND (OLD.is_correct = 1 OR COALESCE(OLD.result, '') = 'ungraded'))
+             -- Capturing or withdrawing a grade already advances the version.
+             AND NOT (NEW.is_correct = 0 AND COALESCE(NEW.result, '') NOT IN ('ungraded', 'voided')
+                      AND (OLD.is_correct = 1 OR COALESCE(OLD.result, '') IN ('ungraded', 'voided')))
+             AND NOT (COALESCE(NEW.result, '') = 'voided' AND COALESCE(OLD.result, '') != 'voided')
         BEGIN
+            -- An ungraded question can already be open for practice before its
+            -- first review. Invalidate that version without recording a mistake.
             UPDATE practice_review_state SET version=version+1 WHERE entry_id=NEW.id;
             UPDATE notebook_entries SET unreviewed_version=unreviewed_version+1
             WHERE id=NEW.id AND NOT EXISTS(SELECT 1 FROM practice_review_state WHERE entry_id=NEW.id);
@@ -180,10 +184,30 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
             UPDATE practice_review_state SET is_mistake = 0, version = version + 1
             WHERE entry_id = NEW.id AND is_mistake = 1 AND review_count = 0;
         END;
+        -- Remove the original grade's mistake, retaining any later practice
+        -- failure and its own schedule. Invalidate already-open review cards.
+        DROP TRIGGER IF EXISTS practice_release_voided;
+        CREATE TRIGGER practice_release_voided
+        AFTER UPDATE OF result ON notebook_entries
+        WHEN NEW.result = 'voided' AND COALESCE(OLD.result, '') != 'voided'
+        BEGIN
+            -- A first correct answer can have edits but no practice row yet.
+            INSERT INTO practice_review_state(entry_id, is_mistake, first_wrong_at, due_at, version)
+            VALUES(NEW.id, 0, NEW.updated_at, NEW.updated_at, NEW.unreviewed_version + 1)
+            ON CONFLICT(entry_id) DO UPDATE SET
+                is_mistake = EXISTS(
+                    SELECT 1 FROM practice_review_events WHERE entry_id=NEW.id AND rating='again'
+                ),
+                first_wrong_at = COALESCE((
+                    SELECT MIN(reviewed_at) FROM practice_review_events
+                    WHERE entry_id=NEW.id AND rating='again'
+                ), first_wrong_at),
+                version = version + 1;
+        END;
         DROP TRIGGER IF EXISTS practice_capture_update;
         CREATE TRIGGER practice_capture_update
         AFTER UPDATE OF is_correct, result ON notebook_entries
-        WHEN NEW.is_correct = 0 AND COALESCE(NEW.result, '') != 'ungraded'
+        WHEN NEW.is_correct = 0 AND COALESCE(NEW.result, '') NOT IN ('ungraded', 'voided')
         BEGIN
             INSERT INTO practice_review_state(entry_id, first_wrong_at, due_at, version)
             SELECT NEW.id, NEW.updated_at, NEW.updated_at + 86400, NEW.unreviewed_version
@@ -193,16 +217,15 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
                 is_mistake = 1,
                 due_at = NEW.updated_at + 86400, interval_days = 1, streak = 0,
                 version = version + 1
-            WHERE entry_id = NEW.id AND (OLD.is_correct = 1 OR OLD.result = 'ungraded');
+            WHERE entry_id = NEW.id AND (OLD.is_correct = 1 OR OLD.result IN ('ungraded', 'voided'));
         END;
-        COMMIT;
     """)
     if not existing:
         # Additive migration: original IDs, answers, timestamps and categories stay intact.
         conn.execute("""
             INSERT OR IGNORE INTO practice_review_state(entry_id, first_wrong_at, due_at)
             SELECT id, created_at, created_at + 86400 FROM notebook_entries
-            WHERE is_correct = 0 AND COALESCE(result, '') != 'ungraded'
+            WHERE is_correct = 0 AND COALESCE(result, '') NOT IN ('ungraded', 'voided')
         """)
     event_cols = {
         row[1] for row in conn.execute("PRAGMA table_info(practice_review_events)").fetchall()
@@ -237,34 +260,8 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
         )
         # Re-index legacy hashes once so math-canonical deduplication applies to pre-existing rows.
         conn.execute("UPDATE notebook_entries SET mistake_content_hash = NULL")
-    conn.executescript("""
-        BEGIN IMMEDIATE;
-        DROP TRIGGER IF EXISTS practice_capture_insert;
-        CREATE TRIGGER practice_capture_insert
-        AFTER INSERT ON notebook_entries
-        WHEN NEW.is_correct = 0 AND COALESCE(NEW.result, '') != 'ungraded'
-        BEGIN
-            INSERT INTO practice_review_state(entry_id, first_wrong_at, due_at)
-            SELECT NEW.id, NEW.created_at, NEW.created_at + 86400
-            WHERE NOT EXISTS(SELECT 1 FROM practice_review_state WHERE entry_id=NEW.id);
-        END;
-        DROP TRIGGER IF EXISTS practice_capture_update;
-        CREATE TRIGGER practice_capture_update
-        AFTER UPDATE OF is_correct, result ON notebook_entries
-        WHEN NEW.is_correct = 0 AND COALESCE(NEW.result, '') != 'ungraded'
-        BEGIN
-            INSERT INTO practice_review_state(entry_id, first_wrong_at, due_at, version)
-            SELECT NEW.id, NEW.updated_at, NEW.updated_at + 86400, NEW.unreviewed_version
-            WHERE NOT EXISTS(SELECT 1 FROM practice_review_state WHERE entry_id=NEW.id);
-            UPDATE practice_review_state SET
-                first_wrong_at = CASE WHEN is_mistake=0 THEN NEW.updated_at ELSE first_wrong_at END,
-                is_mistake = 1,
-                due_at = NEW.updated_at + 86400, interval_days = 1, streak = 0,
-                version = version + 1
-            WHERE entry_id = NEW.id AND (OLD.is_correct = 1 OR OLD.result = 'ungraded');
-        END;
-        COMMIT;
-    """)
+    # Finish trigger installation and backfill before the plan starts its own transaction.
+    conn.commit()
     initialize_plan(conn)
 
 
@@ -460,6 +457,23 @@ def record_mistake_in_conn(conn: sqlite3.Connection, item: dict, now: float) -> 
     return entry_id, False
 
 
+def _link_tags(conn: sqlite3.Connection, entry_id: int, tags: list[str], now: float) -> None:
+    for tag in tags:
+        category = conn.execute(
+            "SELECT id FROM notebook_categories WHERE name=? COLLATE NOCASE", (tag,)
+        ).fetchone()
+        if category is None:
+            category_id = conn.execute(
+                "INSERT INTO notebook_categories(name, created_at) VALUES(?, ?)", (tag, now)
+            ).lastrowid
+        else:
+            category_id = category["id"]
+        conn.execute(
+            "INSERT OR IGNORE INTO notebook_entry_categories(entry_id, category_id) VALUES(?, ?)",
+            (entry_id, category_id),
+        )
+
+
 class PracticeStore:
     def __init__(self, db_path: Path):
         self.db_path = db_path
@@ -498,9 +512,9 @@ class PracticeStore:
             SELECT n.id, COALESCE(r.is_mistake,0) AS mistake, COALESCE(r.lapses,0) AS lapses,
                    {IS_NEW_SQL} AS is_new, {DUE_AT_SQL} AS due_at, p.entry_id IS NOT NULL AS sprint
             FROM notebook_entries n LEFT JOIN sessions s ON s.id=n.session_id {REVIEW_JOINS}
-            WHERE s.deleted_at IS NULL AND COALESCE(n.result,'')!='voided' {filters}
+            WHERE s.deleted_at IS NULL {filters}
         ), scheduled AS (
-            SELECT *, {rank} AS position FROM candidates
+            SELECT *, {rank} AS position FROM candidates WHERE due_at IS NOT NULL
         )"""
         return query, budget
 
@@ -651,7 +665,7 @@ class PracticeStore:
             state = dict(row)
             del state["unreviewed_version"]
             effective = state.pop("effective_due")
-            if state.pop("sprint_due") == effective:
+            if state.pop("sprint_due") == effective and effective is not None:
                 state.update(due_at=effective, due_reason="sprint")
             return state
         sprint = row["sprint_due"] if row else None
@@ -943,7 +957,101 @@ class PracticeStore:
         with self.connect() as conn:
             return find_import_dedup_matches(conn, questions, target=target)
 
-    def stage_import(self, filename: str, target: str, questions: list[dict]) -> str:
+    def save_question(self, raw: dict, entry_id: int | None = None) -> int:
+        """Save the content and tags together without manufacturing an attempt."""
+        from .importing import normalize_question
+
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            now = time.time()
+            previous = None
+            if entry_id is not None:
+                previous = conn.execute(
+                    """SELECT n.* FROM notebook_entries n LEFT JOIN sessions s ON s.id=n.session_id
+                       WHERE n.id=? AND (n.session_id IS NULL OR s.deleted_at IS NULL)""",
+                    (entry_id,),
+                ).fetchone()
+                if previous is None:
+                    raise LookupError("Question not found")
+                if (
+                    raw.get("updated_at") is not None
+                    and raw["updated_at"] != previous["updated_at"]
+                ):
+                    raise ReviewConflict("This question has changed. Reload it before editing.")
+
+            item = normalize_question(
+                raw,
+                allow_missing_answer=previous is not None and not previous["correct_answer"],
+                db_path=self.db_path,
+            )
+            if previous is not None and raw["question_type"] == previous["question_type"]:
+                if raw["question_type"] == "concept" and not raw["options"]:
+                    item["options"] = {}
+                    item["correct_answer"] = {"T": "true", "F": "false", "": ""}[
+                        item["correct_answer"]
+                    ]
+                item["question_type"] = raw["question_type"]
+            parts_json = (
+                json.dumps(item["parts"], ensure_ascii=False)
+                if "parts" in item
+                else (previous["parts_json"] if previous is not None and "parts_json" in previous.keys() else "[]")
+            )
+            section_id = (
+                item.get("textbook_section_id")
+                if "textbook_section_id" in raw and raw.get("textbook_section_id") is not None
+                else (
+                    item.get("textbook_section_id")
+                    or (previous["textbook_section_id"] if previous is not None and "textbook_section_id" in previous.keys() else "")
+                )
+            )
+            content = (
+                item["question"],
+                item["question_type"],
+                json.dumps(item["options"], ensure_ascii=False),
+                parts_json,
+                item["correct_answer"],
+                item["explanation"],
+                item["difficulty"],
+                section_id or "",
+            )
+            if previous is None:
+                ref = uuid.uuid4().hex
+                cursor = conn.execute(
+                    """INSERT INTO notebook_entries(
+                           origin_type, origin_ref, question_id, source, result, assessment_type,
+                           question, question_type, options_json, parts_json, correct_answer,
+                           explanation, difficulty, textbook_section_id, created_at, updated_at)
+                       VALUES('manual', ?, ?, 'manual', 'ungraded', 'quiz', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (ref, "manual:" + ref, *content, now, now),
+                )
+                entry_id = int(cursor.lastrowid)
+            else:
+                question_id = previous["question_id"]
+                if (
+                    previous["origin_type"] == "external_import"
+                    and previous["origin_ref"] == "practice-import"
+                ):
+                    question_id = item["question_id"]
+                    if conn.execute(
+                        """SELECT 1 FROM notebook_entries WHERE origin_type='external_import'
+                           AND origin_ref='practice-import' AND turn_id='' AND question_id=? AND id<>?""",
+                        (question_id, entry_id),
+                    ).fetchone():
+                        raise ReviewConflict("These changes would duplicate an imported question.")
+                conn.execute(
+                    """UPDATE notebook_entries SET question=?, question_type=?, options_json=?,
+                       parts_json=?, correct_answer=?, explanation=?, difficulty=?,
+                       textbook_section_id=?, question_id=?, updated_at=?
+                       WHERE id=?""",
+                    (*content, question_id, now, entry_id),
+                )
+                conn.execute("DELETE FROM notebook_entry_categories WHERE entry_id=?", (entry_id,))
+            _link_tags(conn, entry_id, item["tags"], now)
+            return entry_id
+
+    def stage_import(
+        self, filename: str, target: str, questions: list[dict], *, skipped_invalid: int = 0
+    ) -> str:
         token, now = uuid.uuid4().hex, time.time()
         with self.connect() as conn:
             conn.execute(
@@ -956,7 +1064,10 @@ class PracticeStore:
                     token,
                     filename[:200],
                     target,
-                    json.dumps({"questions": questions}, ensure_ascii=False),
+                    json.dumps(
+                        {"questions": questions, "skipped_invalid": skipped_invalid},
+                        ensure_ascii=False,
+                    ),
                     now,
                 ),
             )
@@ -1010,6 +1121,9 @@ class PracticeStore:
                     imported=created,
                     updated_mistakes=updated_mistakes,
                 )
+            if isinstance(payload, dict) and payload.get("skipped_invalid"):
+                result["skipped_invalid"] = payload["skipped_invalid"]
+                result["total"] += payload["skipped_invalid"]
             conn.execute(
                 "UPDATE practice_imports SET result_json=?, payload_json='[]' WHERE token=?",
                 (json.dumps(result), token),

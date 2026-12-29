@@ -128,7 +128,7 @@ export default function PdfImportLibrary({
                       {deleted ? (
                         <p className="break-all text-sm font-medium" title={sourceLabel}>{sourceLabel}</p>
                       ) : (
-                        <button type="button" title={sourceLabel} disabled={busy} onClick={() => onOpen(document.id)} className="break-all text-left text-sm font-medium hover:text-primary hover:underline disabled:opacity-40">
+                        <button type="button" disabled={busy} onClick={() => onOpen(document.id)} className="break-all text-left text-sm font-medium hover:text-primary hover:underline disabled:opacity-40">
                           {sourceLabel}
                         </button>
                       )}

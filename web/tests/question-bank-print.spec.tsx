@@ -6,7 +6,10 @@ import { initI18n } from "@/i18n/init";
 import { practiceMarkdown } from "@/lib/practice-content";
 import type { NotebookEntry } from "@/lib/notebook-api";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 initI18n("en");
 
 function question(

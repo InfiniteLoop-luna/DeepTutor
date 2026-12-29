@@ -266,6 +266,7 @@ export default function BankToolbar({
             <option value="partner_chat">{t("Partner Chat")}</option>
             <option value="chat">{t("Chat")}</option>
             <option value="import">{t("Imported")}</option>
+            <option value="manual">{t("Manual")}</option>
           </select>
 
           <select

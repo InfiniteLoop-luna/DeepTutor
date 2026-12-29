@@ -4,7 +4,10 @@ import QuestionBankSection from "@/components/space/question-bank/QuestionBankSe
 import { initI18n } from "@/i18n/init";
 import type { NotebookEntry } from "@/lib/notebook-api";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 initI18n("en");
 
 const PREFIX = "/api/question-notebook";

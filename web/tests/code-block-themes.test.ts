@@ -13,7 +13,7 @@ test("Notebook uses the Prism palette for every saved theme", () => {
   const css = readFileSync(
     path.resolve("features/notes/components/notes.css"),
     "utf8",
-  );
+  ).replace(/\r\n/g, "\n");
   for (const { id, style } of CODE_BLOCK_THEME_OPTIONS) {
     const backgroundColor = getCodeBlockThemeBackground(style) ?? "#1f2937";
     const textColor =

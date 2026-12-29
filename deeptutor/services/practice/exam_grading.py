@@ -8,7 +8,7 @@ import math
 import time
 import uuid
 
-from deeptutor.agents._shared.json_output import extract_json_object
+from deeptutor.utils.json_output import extract_json_object
 from deeptutor.core.assessment import ERROR_CAUSE_ORDER, normalize_error_causes
 from deeptutor.core.context import Attachment
 from deeptutor.core.response_languages import SUPPORTED_RESPONSE_LANGUAGES

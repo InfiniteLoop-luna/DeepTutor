@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import re
 
-from deeptutor.agents._shared.json_output import extract_json_object
+from deeptutor.utils.json_output import extract_json_object
 from deeptutor.core.assessment import clean_explanation, explanation_notes, generated_explanation
 from deeptutor.services.llm import complete, get_llm_config, supports_vision
 from deeptutor.services.llm.structured_retry import payload_with_reasoning_retry

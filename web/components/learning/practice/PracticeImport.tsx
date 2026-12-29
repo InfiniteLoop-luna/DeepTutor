@@ -25,6 +25,7 @@ export function PracticeImport({
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [resolutions, setResolutions] = useState<Record<string, ImportDedupAction>>({});
   const [filename, setFilename] = useState("");
+  const [skipInvalid, setSkipInvalid] = useState(false);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [error, setError] = useState("");
@@ -35,6 +36,7 @@ export function PracticeImport({
     setError("");
     setPreview(null);
     setResolutions({});
+    setSkipInvalid(false);
     setFilename(file.name);
     try {
       setPreview(await previewPracticeImport(file, target));
@@ -46,7 +48,7 @@ export function PracticeImport({
     }
   }
   async function commit() {
-    if (!preview?.token || pending.current) return;
+    if (!preview?.token || (preview.errors.length && !skipInvalid) || pending.current) return;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -54,9 +56,20 @@ export function PracticeImport({
       const result = Object.keys(resolutions).length
         ? await commitPracticeImport(preview.token, resolutions)
         : await commitPracticeImport(preview.token);
-      onImported(result.updated_mistakes === undefined
-        ? t("Imported {{created}} questions; skipped {{duplicates}} duplicates.", result)
-        : t("Added {{created}} mistakes and updated {{updated}} existing questions.", { created: result.created, updated: result.updated_mistakes }));
+      if (result.skipped_invalid) {
+        onImported(
+          t("Imported {{created}}. Skipped {{duplicates}} as duplicates and {{skipped_invalid}} as invalid.", result),
+        );
+      } else if (result.updated_mistakes !== undefined) {
+        onImported(
+          t("Added {{created}} mistakes and updated {{updated}} existing questions.", {
+            created: result.created,
+            updated: result.updated_mistakes,
+          }),
+        );
+      } else {
+        onImported(t("Imported {{created}} questions; skipped {{duplicates}} duplicates.", result));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -86,7 +99,7 @@ export function PracticeImport({
       </div>
       <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
         {t(
-          "Import XLSX, CSV, TSV or JSON. Up to 500 questions and 5 MB per file. XLSX uses the active sheet. Chinese and English column names are supported.",
+          "Import XLSX, CSV, TSV or JSON, or split a numbered PDF, Word (.docx) or Markdown exam. Up to 500 questions and 5 MB.",
         )}
       </p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -100,6 +113,8 @@ export function PracticeImport({
               setPreview(null);
               setResolutions({});
               setFilename("");
+              setError("");
+              setSkipInvalid(false);
             }}
             className="rounded-lg border border-border bg-background p-2"
           >
@@ -126,7 +141,7 @@ export function PracticeImport({
         <input
           key={target}
           type="file"
-          accept=".xlsx,.csv,.tsv,.json"
+          accept=".xlsx,.csv,.tsv,.json,.pdf,.docx,.md,.markdown"
           disabled={busy}
           onChange={event => {
             void select(event.target.files?.[0]);
@@ -136,7 +151,7 @@ export function PracticeImport({
         />
         <span className="mt-2 block text-xs text-muted-foreground">
           {t(
-            "Question and answer are required. Use tags to organize imported questions. Review the preview before saving.",
+            "Tables need a question and answer. Start each exam question on a new line with 1., 2., etc. Scanned PDFs need OCR first.",
           )}
         </span>
       </label>
@@ -155,25 +170,50 @@ export function PracticeImport({
         <div className="mt-4 space-y-3">
           <p className="break-all text-sm font-medium">
             {filename} ·{" "}
-            {t("{{valid}} of {{total}} rows are valid", {
-              valid: preview.valid,
-              total: preview.total,
-            })}
+            {preview.exam
+              ? t("{{valid}} of {{total}} questions recognized", { valid: preview.valid, total: preview.total })
+              : t("{{valid}} of {{total}} rows are valid", { valid: preview.valid, total: preview.total })}
           </p>
+          {!!preview.missing_answers && (
+            <p className="text-sm text-muted-foreground">
+              {t("Questions without an answer key ({{count}}). You can add answers after import.", {
+                count: preview.missing_answers,
+              })}
+            </p>
+          )}
           {preview.errors.length > 0 && (
             <div
               role="alert"
               className="max-h-40 overflow-auto rounded-lg bg-destructive/5 p-3 text-sm text-destructive"
             >
               <p className="mb-2 font-medium">
-                {t("Nothing has been imported. Fix these rows and select the file again.")}
+                {preview.token
+                  ? t("Review these errors before importing.")
+                  : t("Nothing has been imported. Fix these rows and select the file again.")}
               </p>
               {preview.errors.map(error => (
                 <p key={error.row}>
-                  {t("Row {{row}}", { row: error.row })}: {error.message}
+                  {preview.exam
+                    ? t("Question {{n}}", { n: error.row })
+                    : t("Row {{row}}", { row: error.row })} · {error.message}
                 </p>
               ))}
             </div>
+          )}
+          {preview.errors.length > 0 && preview.token && (
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                disabled={busy}
+                checked={skipInvalid}
+                onChange={event => setSkipInvalid(event.target.checked)}
+                className="h-4 w-4 accent-primary"
+              />
+              {t("Skip invalid entries ({{invalid}}) and import valid questions ({{valid}})", {
+                invalid: preview.errors.length,
+                valid: preview.valid,
+              })}
+            </label>
           )}
           {preview.dedup_matches && preview.dedup_matches.length > 0 && (
             <div className="space-y-2.5 rounded-xl border border-amber-300/60 bg-amber-50/40 p-3.5 dark:border-amber-900/60 dark:bg-amber-950/20">
@@ -244,17 +284,22 @@ export function PracticeImport({
               </ul>
             </div>
           )}
-          <ol className="divide-y divide-border rounded-lg border border-border px-3">
-            {preview.samples.map((question, index) => (
-              <li key={index} className="py-3 text-sm">
-                <p className="line-clamp-2">{question.question}</p>
-                <p className="mt-1 truncate text-xs text-muted-foreground">
-                  {t("Correct answer")}: {question.correct_answer}
-                  {question.tags.length ? ` · ${question.tags.join(" / ")}` : ""}
-                </p>
-              </li>
-            ))}
-          </ol>
+          {preview.samples.length > 0 && (
+            <ol className="max-h-80 divide-y divide-border overflow-auto rounded-lg border border-border px-3">
+              {preview.samples.map((question, index) => (
+                <li key={index} className="py-3 text-sm">
+                  <p className="whitespace-pre-wrap break-words">{question.question}</p>
+                  {preview.exam && Object.entries(question.options ?? {}).map(([key, value]) => (
+                    <p key={key} className="mt-1 break-words text-xs">{key}. {value}</p>
+                  ))}
+                  <p className="mt-1 break-words text-xs text-muted-foreground">
+                    {t("Correct answer")} · {question.correct_answer || "—"}
+                    {question.tags.length ? ` · ${question.tags.join(" / ")}` : ""}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          )}
           <p className="text-xs text-muted-foreground">
             {t(
               "Existing questions are kept. Identical imports are skipped and their tags are combined.",
@@ -262,7 +307,7 @@ export function PracticeImport({
           </p>
           <button
             type="button"
-            disabled={busy || !preview.token}
+            disabled={busy || !preview.token || (preview.errors.length > 0 && !skipInvalid)}
             onClick={() => void commit()}
             className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-40"
           >

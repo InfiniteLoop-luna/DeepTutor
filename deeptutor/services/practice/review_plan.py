@@ -20,10 +20,12 @@ REVIEW_JOINS = """LEFT JOIN practice_review_state r ON r.entry_id=n.id
         AND p.section_id=COALESCE(n.textbook_section_id,'')"""
 IS_NEW_SQL = """(COALESCE(n.result,'')='ungraded' AND COALESCE(r.review_count,0)=0
                  AND COALESCE(r.is_mistake,0)=0)"""
-_BASE_DUE = """(CASE WHEN (n.resolved=1 OR (n.is_correct=1 AND COALESCE(r.is_mistake, 0)=0))
+_BASE_DUE = """(CASE WHEN n.result='voided' AND COALESCE(r.review_count, 0)=0 THEN NULL
+    WHEN (n.resolved=1 OR (n.is_correct=1 AND COALESCE(r.is_mistake, 0)=0))
     AND COALESCE(r.review_count, 0)=0 THEN n.updated_at + 259200
     ELSE COALESCE(r.due_at, n.created_at) END)"""
-DUE_AT_SQL = f"""CASE WHEN p.entry_id IS NULL THEN {_BASE_DUE}
+DUE_AT_SQL = f"""CASE WHEN n.result='voided' AND COALESCE(r.review_count, 0)=0 THEN NULL
+    WHEN p.entry_id IS NULL THEN {_BASE_DUE}
     WHEN {IS_NEW_SQL} THEN p.due_at ELSE MIN(p.due_at, {_BASE_DUE}) END"""
 
 

@@ -13,6 +13,7 @@ from the repository root unless a page says otherwise.
 | Install and configure the app | [Agent setup](AGENT_SETUP.md) → [Storage](DATA_STORAGE.md) | Dependencies, module readiness, actual model response, reachable app |
 | Fix an existing installation | [Setup troubleshooting](AGENT_SETUP.md#6-troubleshooting) → the relevant topic below | Original failing action works in the same instance and workspace |
 | Develop a change | [Development](DEVELOPMENT.md) → [Architecture](ARCHITECTURE.md) → [Testing](TESTING.md) | Focused regression and applicable project checks |
+| Import questions from Douyin favorites | [Douyin favorites guide (Chinese)](DOUYIN_FAVORITES.md) | Reviewed questions and notes saved in the selected workspace |
 | Add or complete a UI language | [Languages](I18N.md) → [Testing](TESTING.md) | Catalog parity, typecheck, locale and surface tests |
 | Add a tool or capability | [Tool and capability contracts](TOOLS_AND_CAPABILITIES.md) → [Modules](MODULES.md) | Registration, availability, execution and terminal-result tests |
 | Build a third-party extension | [Plugins](PLUGINS.md) → [Runnable Learning Echo example](examples/learning_echo/README.md) | Wheel, manifest, approval, worker and frontend checks |
@@ -54,6 +55,8 @@ installation before deciding to reinstall it.
   baseline/after, accessibility checks and payload limits for those surfaces.
 - [Reading and mastery UI audit](perf/reading-mastery-ui.md): measured
   baseline/after, layout stability, bundle budget and accessibility checks.
+- [Chat UI audit](perf/chat-ui.md): measured baseline/after, layout stability,
+  bundle budget and accessibility checks for the chat surface.
 
 ### Storage, deployment and feature contracts
 

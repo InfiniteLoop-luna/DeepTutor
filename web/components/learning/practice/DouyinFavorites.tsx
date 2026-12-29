@@ -14,6 +14,8 @@ import {
 } from '@/lib/practice-api'
 import { candidates, FAVORITES, pastedWorks, workUrl } from '@/lib/douyin-favorites'
 import { questionBankRoute } from '@/lib/learning-routes'
+import { browserStorage } from '@/shared/storage'
+import Tooltip from '@/shared/ui/Tooltip'
 import { button, DouyinEditor, field, primary } from './DouyinEditor'
 
 function Report({ report }: { report: DouyinReport }) {
@@ -242,7 +244,7 @@ export function DouyinFavorites({
         setHistory(data)
         setHelper(document.documentElement.dataset.dtDouyin === '1')
         try {
-          const saved = JSON.parse(localStorage.getItem(storageKey) || '[]')
+          const saved = JSON.parse(browserStorage.readRaw('local', storageKey) || '[]')
           if (Array.isArray(saved)) {
             const known = new Set(data.works.map(w => w.video_id))
             setQueue(saved.flatMap(s => candidates([s], known, true).works))
@@ -261,11 +263,7 @@ export function DouyinFavorites({
   }, [storageKey, workspaceId])
   useEffect(() => {
     if (history) {
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(queue))
-      } catch {
-        /* The question bank itself is saved on the server. */
-      }
+      browserStorage.writeRaw('local', storageKey, JSON.stringify(queue))
     }
   }, [queue, history, storageKey])
 
@@ -397,19 +395,20 @@ export function DouyinFavorites({
           </div>
           <div className="flex flex-wrap gap-2">
             {history.sets.map(s => (
-              <Link
-                key={s.id}
-                title={s.name}
-                className={button}
-                href={questionBankRoute(
-                  new URLSearchParams({ view: 'sets', set: s.id }),
-                  workspaceId
-                )}
-              >
-                <BookOpen size={15} />
-                {t('Open practice set')}
-                {history.sets.length > 1 ? ' ' + s.name : ''}（{s.size}）
-              </Link>
+              <Tooltip key={s.id} label={s.name}>
+                <Link
+                  aria-label={`${t('Open practice set')} ${s.name}（${s.size}）`}
+                  className={button}
+                  href={questionBankRoute(
+                    new URLSearchParams({ view: 'sets', set: s.id }),
+                    workspaceId
+                  )}
+                >
+                  <BookOpen size={15} />
+                  {t('Open practice set')}
+                  {history.sets.length > 1 ? ' ' + s.name : ''}（{s.size}）
+                </Link>
+              </Tooltip>
             ))}
             <button
               className={primary}

@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { scopedUrl } from "@/lib/workspace-scope";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, CalendarCheck, Check, ClipboardList, FileUp, Loader2 } from "lucide-react";
+import { ArrowRight, CalendarCheck, Check, ClipboardList, FileUp, Loader2, Plus } from "lucide-react";
 import { QuestionBankSection } from "@/components/space/question-bank";
 import { QuestionBankImportWorkspace } from "./QuestionBankImportWorkspace";
 import { PracticeSets } from "@/components/space/question-bank/PracticeSets";
+import { bankReturnQuery, withoutBankList } from "@/components/space/question-bank/bank-list-query";
 import SpaceSectionHeader from "@/components/space/SpaceSectionHeader";
 import { practiceRoute, questionBankRoute } from "@/lib/learning-routes";
 import { randomUuid } from "@/lib/random-uuid";
@@ -159,7 +162,7 @@ function PracticeCollectionPage({
     }
   }
   function switchTab(view: CollectionView, pdfSource?: string) {
-    const next = new URLSearchParams(search.toString());
+    const next = withoutBankList(new URLSearchParams(search.toString()));
     next.set("view", view);
     if (pdfSource) next.set("pdf_source", pdfSource);
     else next.delete("pdf_source");
@@ -180,18 +183,32 @@ function PracticeCollectionPage({
       libraryOnly={libraryOnly}
       action={
         !session && (
-          <button
-            type="button"
-            onClick={() => {
-              if (libraryOnly && tab !== "mistakes") switchTab("documents");
-              else setImportOpen(open => !open);
-            }}
-            aria-expanded={tab === "documents" || importOpen}
-            className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-medium hover:bg-muted"
-          >
-            <FileUp size={16} />
-            {t(tab === "mistakes" ? "Import mistakes" : "Import questions")}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setNotice("");
+                if (libraryOnly && tab !== "mistakes") switchTab("documents");
+                else setImportOpen(open => !open);
+              }}
+              aria-expanded={tab === "documents" || importOpen}
+              className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-medium hover:bg-muted"
+            >
+              <FileUp size={16} />
+              {t(tab === "mistakes" ? "Import mistakes" : "Import questions")}
+            </button>
+            {libraryOnly && (
+              <Link
+                href={scopedUrl(
+                  `/space/questions/new?${bankReturnQuery(new URLSearchParams(search.toString()))}`,
+                )}
+                className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                <Plus size={16} />
+                {t("New question")}
+              </Link>
+            )}
+          </div>
         )
       }
     >
@@ -300,6 +317,7 @@ function PracticeCollectionPage({
           <div
             role="tablist"
             aria-label={t("Practice collections")}
+            data-inner-tabs
             className="mb-5 flex gap-5 overflow-x-auto border-b border-border"
           >
             {views.map((view, index) => (

@@ -2,6 +2,15 @@ import { expect, it } from "vitest";
 
 import { ensureLanguage, initI18n } from "@/i18n/init";
 
+it("loads the study catalog alongside the app and falls back per key", async () => {
+  const i18n = initI18n("en");
+  await Promise.all([ensureLanguage("zh"), ensureLanguage("fr"), ensureLanguage("es")]);
+  expect(i18n.getFixedT("zh")("exam.open")).toBe("限时模考");
+  expect(i18n.getFixedT("fr")("exam.open")).toBe("Examen chronométré");
+  expect(i18n.getFixedT("fr")("common.save")).toBe("Enregistrer");
+  expect(i18n.getFixedT("es")("exam.open")).toBe("Timed exam");
+});
+
 it("uses French copy now that the catalog is complete", async () => {
   const i18n = initI18n("fr");
   await ensureLanguage("fr");
