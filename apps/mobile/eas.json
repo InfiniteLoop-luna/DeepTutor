@@ -1,0 +1,26 @@
+{
+  "cli": {
+    "version": "28.5.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "production": {
+      "config": "ios.yml",
+      "distribution": "store",
+      "autoIncrement": true,
+      "ios": {
+        "image": "macos-tahoe-26.6-xcode-27.2",
+        "scheme": "App",
+        "buildConfiguration": "Release",
+        "simulator": false
+      }
+    },
+    "preview": {
+      "extends": "production",
+      "distribution": "internal"
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

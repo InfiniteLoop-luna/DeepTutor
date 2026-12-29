@@ -70,6 +70,7 @@ installation before deciding to reinstall it.
   authorization.
 - [Practice](PRACTICE.md) covers multipart imports and grading, Word, LaTeX and Anki exports, custom curricula, MasteryPath integration, FSRS-5 review plans, exam preparation and variant checks.
 - [Question bank roadmap](QUESTION_BANK_ROADMAP.md) tracks implementation, acceptance tests and remaining work.
+- [iPhone client plan](MOBILE.md) covers offline study and local storage. The [question bank sync design](MOBILE_SYNC.md) describes pairing, incremental downloads and migration from existing offline banks.
 - [Video learning](watching-workspace.md) and [voice](VOICE_CONFIGURATION.md):
   Reading media migration, captions, speech adapters and verification.
 - [Answer-quality diagnosis](REASONING_SAFETY_CHECKLIST.md): reproducible

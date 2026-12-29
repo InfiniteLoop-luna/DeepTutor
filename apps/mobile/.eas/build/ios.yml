@@ -1,0 +1,15 @@
+build:
+  name: DeepTutor iPhone
+  steps:
+    # The Windows launcher already ran Capacitor sync. Xcode resolves the
+    # Swift packages from node_modules without Expo Prebuild or CocoaPods.
+    - eas/checkout
+    - eas/install_node_modules
+    - eas/resolve_build_config
+    - eas/configure_ios_credentials
+    - eas/configure_ios_version
+    - eas/generate_gymfile_from_template:
+        inputs:
+          credentials: ${ eas.job.secrets.buildCredentials }
+    - eas/run_fastlane
+    - eas/find_and_upload_build_artifacts

@@ -1,0 +1,80 @@
+[
+  {
+    "id": "sample-1",
+    "question": "若函数 $f(x)=x^2-4x+5$，则它的最小值是多少？",
+    "question_type": "single_choice",
+    "options": {"A": "$-1$", "B": "$0$", "C": "$1$", "D": "$2$"},
+    "correct_answer": "C",
+    "explanation": "配方可得 $f(x)=(x-2)^2+1$。平方项始终非负，当 $x=2$ 时取到最小值 $1$。",
+    "tags": ["数学", "二次函数"]
+  },
+  {
+    "id": "sample-2",
+    "question": "关于做匀速圆周运动的物体，下列说法正确的有哪些？",
+    "question_type": "multi_choice",
+    "options": ["速率保持不变", "速度方向保持不变", "加速度指向圆心", "所受合力为零"],
+    "correct_answer": "A,C",
+    "explanation": "物体的速率不变，但速度的方向时刻改变。向心加速度指向圆心，合力提供向心力。",
+    "tags": ["物理", "圆周运动"]
+  },
+  {
+    "id": "sample-3",
+    "question": "判断句子中的时态是否正确。\nI have lived in this city since 2020.",
+    "question_type": "true_false",
+    "correct_answer": true,
+    "explanation": "since 2020 表示从过去某时持续到现在，这里使用现在完成时 have lived。",
+    "tags": ["英语", "时态"]
+  },
+  {
+    "id": "sample-4",
+    "question": "下列函数中，哪些是偶函数？",
+    "question_type": "multi_choice",
+    "options": ["$y=x^2$", "$y=\\sin x$", "$y=|x|$", "$y=x^3$"],
+    "correct_answer": "A,C",
+    "explanation": "偶函数满足 $f(-x)=f(x)$。平方函数和绝对值函数满足这个条件，正弦函数和立方函数是奇函数。",
+    "tags": ["数学", "奇偶性"]
+  },
+  {
+    "id": "sample-5",
+    "question": "一个物体从静止开始做匀加速直线运动，加速度为 $2\\,\\mathrm{m/s^2}$。前 3 秒内的位移为多少？",
+    "question_type": "single_choice",
+    "options": ["3 米", "6 米", "9 米", "18 米"],
+    "correct_answer": "C",
+    "explanation": "初速度为零，代入位移公式 $s=\\frac{1}{2}at^2=\\frac{1}{2}\\times 2\\times 3^2=9$ 米。",
+    "tags": ["物理", "运动学"]
+  },
+  {
+    "id": "sample-6",
+    "question": "选择最合适的单词填空。\nThe book ___ you lent me was fascinating.",
+    "question_type": "single_choice",
+    "options": ["who", "which", "where", "when"],
+    "correct_answer": "B",
+    "explanation": "先行词 book 指物，关系代词在定语从句中作 lent 的宾语，因此选 which。",
+    "tags": ["英语", "定语从句"]
+  },
+  {
+    "id": "sample-7",
+    "question": "若 $a>b$，是否一定有 $a^2>b^2$？",
+    "question_type": "true_false",
+    "correct_answer": false,
+    "explanation": "取 $a=1$，$b=-2$，此时虽然 $1>-2$，但 $1^2<(-2)^2$。",
+    "tags": ["数学", "不等式"]
+  },
+  {
+    "id": "sample-8",
+    "question": "在同一地点，忽略空气阻力，质量不同的小球从同一高度同时由静止释放，它们会同时落地。",
+    "question_type": "true_false",
+    "correct_answer": "true",
+    "explanation": "自由落体的下落时间 $t=\\sqrt{2h/g}$，只与高度和重力加速度有关。",
+    "tags": ["物理", "自由落体"]
+  },
+  {
+    "id": "sample-9",
+    "question": "下列哪些单词通常用作不可数名词？",
+    "question_type": "multi_choice",
+    "options": ["advice", "suggestion", "information", "idea"],
+    "correct_answer": "A,C",
+    "explanation": "advice 和 information 通常不可数。表示一条建议可以用 a piece of advice。",
+    "tags": ["英语", "名词"]
+  }
+]

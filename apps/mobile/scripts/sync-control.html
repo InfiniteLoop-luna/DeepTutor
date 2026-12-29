@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>同步到 iPhone · DeepTutor</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:940px;padding:48px 22px 24px;background:#f4f7fc;color:#162942;font:15px/1.6 system-ui,"Microsoft Yahei",sans-serif}
+header,article,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:24px}b{font-weight:650}h1{font-size:28px;letter-spacing:-.7px;margin:6px 0 0}h2{font-size:18px;margin:0 0 14px}
+main{display:grid;grid-template-columns:1fr 1fr;gap:18px}section{border:1px solid #dbe3ef;background:white;border-radius:18px;padding:24px;min-width:0}
+section:last-child{grid-column:1/-1}p,small{color:#52677f;overflow-wrap:anywhere}p{margin:8px 0 18px}small{font-size:13px}
+strong{color:#175fc3}#count{color:#167258;background:#e2f6ec;padding:6px 14px;border-radius:24px}
+button,select{font:inherit;font-weight:600;cursor:pointer;border-radius:11px;border:1px solid #d3dfef;padding:10px 15px;background:white;color:#225991}
+.primary{background:#1766d3;color:white;border-color:#1766d3}button:hover{filter:brightness(.95)}
+label,select,.full{display:block;width:100%;margin:12px 0}input{width:17px;height:17px;vertical-align:middle;accent-color:#1568ce}
+#pair{text-align:center;display:grid;align-content:center;justify-items:center}#code{font-size:40px;letter-spacing:7px}img{max-width:100%;width:290px}
+article{border-top:1px solid #e1e7f1;padding:15px 0}article:last-child{padding-bottom:0}#error{color:#ae3737}
+.reports{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:12px}
+.report{padding:16px;border-radius:12px;background:#f4f7fc}.report strong{font-size:18px}.report small{display:block}
+.report p{font-size:14px;margin:5px 0}.numbers{display:flex;gap:8px;justify-content:space-between;margin:14px 0}
+.numbers b{font-size:22px;font-variant-numeric:tabular-nums}.numbers small{font-weight:400}.report details{margin-top:10px;font-size:13px}
+summary{cursor:pointer;color:#225991}table{width:100%;text-align:right;font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left}
+@media(max-width:700px){main{grid-template-columns:1fr}body{padding-top:20px}}
+</style>
+</head>
+<body>
+<header><div><strong>DeepTutor</strong><h1>同步到 iPhone</h1></div><b id="count">正在连接本机服务…</b></header>
+<main>
+<section>
+<h2>选择这台手机可下载的内容</h2>
+<small id="workspace"></small>
+<label>题库范围<select id="subject"><option value="">全部学科（含未归类）</option></select></label>
+<label><input id="personal" type="checkbox"> 同时分享个人 AI 批改</label>
+<p>默认包含题目、课本目录、题图和已保存的 AI 解析。个人批改可能包含学生原答案。</p>
+<button class="primary full" id="invite">生成一次性二维码</button>
+<small>重新生成会使之前的二维码和待确认请求失效。</small>
+</section>
+<section id="pair" aria-live="polite">
+<div id="empty"><h2>在 iPhone 上打开「题库 → 同步」</h2>
+<p>手机和电脑连接同一局域网。生成二维码后，用 App 拍下完整二维码，再核对两端的确认码。</p></div>
+<img id="qr" alt="仅限自己的 iPhone 扫描" hidden>
+<strong id="code"></strong><p id="description"></p>
+<div class="actions"><button id="cancel" hidden>取消配对</button><button id="approve" class="primary" hidden>确认是我的手机</button></div>
+</section>
+<section><h2>已授权设备与复习情况</h2>
+<p>在手机「用户管理」中选择用户并发送汇总。每台手机按用户保留最近一次汇总，到期题数和近七天数据以手机发送时为准。</p>
+<div id="devices"></div></section>
+</main>
+<p id="error" role="alert"></p>
+<p>同步地址 <span id="address"></span>　·　保持启动窗口运行。关闭窗口即可停止本次服务，已下载的内容仍保留在手机上。</p>
+<script nonce="__NONCE__">
+const el = id => document.getElementById(id);
+const nonce = document.currentScript.nonce;
+let initialized = false, running = false, lastDevices = "";
+function reportCard(r) {
+  const add = (parent, tag, text) => {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    parent.append(node);
+    return node;
+  };
+  const card = document.createElement("div");
+  card.className = "report";
+  add(card, "strong", r.learner);
+  add(card, "small", "电脑收到于 " + new Date(r.receivedAt).toLocaleString("zh-CN"));
+  const numbers = add(card, "div", "");
+  numbers.className = "numbers";
+  for (const [name,n] of [["已到期",r.due],["其中逾期",r.overdue],["待重练",r.pending],["当天复习",r.week[6].reviews]]) {
+    add(add(numbers, "b", n), "small", name);
+  }
+  const sum = key => r.week.reduce((n,day) => n + day[key], 0);
+  const accuracy = sum("reviews") ? "，复习正确率 " + Math.round(100 * sum("correct") / sum("reviews")) + "%" : "";
+  add(card, "p", "近七天作答 " + sum("answers") + " 次，复习 " + sum("reviews") + " 次" + accuracy);
+  add(card, "p", "累计作答 " + r.total + " 次" + (r.lastAt === null ? "" : " · 最近 " + new Date(r.lastAt).toLocaleString("zh-CN")));
+  const details = add(card, "details", "");
+  add(details, "summary", "查看每天的复习情况");
+  add(details,"small","按手机生成汇总时的日期统计。同一题从第二次作答起计为复习。");
+  const table = add(details,"table","");
+  const header = add(table,"tr","");
+  for (const title of ["日期","作答","复习","复习答对"]) add(header,"th",title);
+  r.week.forEach((day,i) => {
+    const tr = add(table,"tr","");
+    for (const value of [i === 6 ? "发送当天" : "前" + (6-i) + "天",day.answers,day.reviews,day.correct]) add(tr,"td",value);
+  });
+  return card;
+}
+async function run(action = "status", extra = {}) {
+  if (running) return;
+  running = true;
+  try {
+    const res = await fetch("/manage",{method:"POST",headers:{"Content-Type":"application/json","X-Control":nonce},body:JSON.stringify({action,...extra})});
+    if (!res.ok) throw Error();
+    const s = await res.json();
+    if (!initialized) {
+      for (const row of s.subjects) el("subject").add(new Option(row.title,row.id));
+      el("workspace").textContent = s.workspace;
+      el("count").textContent = "启动时共 " + s.count + " 题";
+      el("address").textContent = s.origin;
+      initialized = true;
+    }
+    const label = scope => (s.subjects.find(r => r.id === scope.subject)?.title || (scope.subject || "全部学科")) +
+      (scope.personal ? " · 含个人批改" : " · 不含个人批改");
+    const p = s.pending;
+    el("empty").hidden = !!(s.qr || p);
+    el("qr").hidden = !s.qr;
+    if (s.qr && el("qr").src !== s.qr) el("qr").src = s.qr;
+    if (!s.qr) el("qr").removeAttribute("src");
+    el("code").textContent = p?.code || "";
+    el("description").textContent = p ? label(p.scope) + (p.approved ? "，正在等待手机完成配对…" : "。仅在手机显示相同数字时确认。")
+      : s.qr ? label(s.scope) + "，剩余 " + Math.max(0,Math.ceil((s.expires-Date.now())/1000)) + " 秒" : "";
+    el("approve").hidden = !p || p.approved;
+    el("cancel").hidden = !(p || s.qr);
+    if (JSON.stringify(s.devices) !== lastDevices) {
+      lastDevices = JSON.stringify(s.devices);
+      el("devices").textContent = s.devices.length ? "" : "暂无设备。配对成功后可以在这里撤销访问。";
+      for (const d of s.devices) {
+        const row = document.createElement("article"), info = document.createElement("span"), button = document.createElement("button");
+        info.textContent = "iPhone " + d.id + "　·　" + label(d.scope) + "　·　" + new Date(d.added).toLocaleString();
+        button.textContent = "撤销授权";
+        button.onclick = () => { if(confirm("撤销授权并清除电脑上这台手机的复习汇总？手机记录和题目会保留。")) run("revoke",{id:d.id}); };
+        const reports = document.createElement("div");
+        reports.className = "reports";
+        for (const learner of ["zmx","admin"]) {
+          if (d.reports?.[learner]) reports.append(reportCard(d.reports[learner]));
+        }
+        if (!reports.childElementCount) reports.append("尚未收到这台手机的复习汇总。");
+        row.append(info, button, reports); el("devices").append(row);
+      }
+    }
+    el("error").textContent = "";
+  } catch { el("error").textContent = "操作未完成，请确认同步服务仍在运行，刷新页面后重试。"; }
+  finally { running = false; }
+}
+el("invite").onclick = () => run("invite",{subject:el("subject").value,personal:el("personal").checked});
+el("approve").onclick = () => run("approve",{code:el("code").textContent});
+el("cancel").onclick = () => run("cancel");
+run(); setInterval(()=>run(),1500);
+</script>
+</body></html>
