@@ -21,6 +21,12 @@ import uuid
 from .curriculum import textbook_section_ids
 from .importing import MAX_CELL, MAX_ROWS, normalize_question
 from .mistake_analyzer import solve_mistake, solve_selected
+from .pdf_figures import (
+    NativePdfFigure,
+    _extract_2d_text_lines,
+    attach_native_figures_to_questions,
+    extract_native_page_figures,
+)
 from .pdf_math import (
     MAX_VISION_PAGES,
     PdfTextLine,
@@ -31,6 +37,7 @@ from .pdf_math import (
     transcribe_page_with_vision,
 )
 from .pdf_topics import pdf_subject, prefill_pdf_topics
+from .photo_crop import assign_page_figures_from_layout, question_mentions_figure
 from .storage import PracticeStore
 
 MAX_PDF_BYTES = 50 * 1024 * 1024
@@ -694,7 +701,12 @@ def _append_excerpts(text: str, excerpts: list[str]) -> str:
 
 def _source_layout(page, lines: list[PdfTextLine], needs_vision: bool) -> tuple[list[PdfTextLine], bool]:
     """Include graphical ink in each source row without changing its extracted text."""
-    boxes = [item["bbox"] for item in page.get_image_info()]
+    boxes = [
+        item["bbox"]
+        for item in page.get_image_info()
+        if needs_vision
+        or (item["bbox"][2] - item["bbox"][0] < 48 or item["bbox"][3] - item["bbox"][1] < 42)
+    ]
     if needs_vision:
         boxes.extend(
             item["rect"]
@@ -1060,6 +1072,7 @@ def extract_mistakes(
                             explanation_source="photo" if row["explanation"] else "",
                         )
                         _format_question_math(row)
+                    assign_page_figures_from_layout(page, found)
                 else:
                     records = transcribe_mistake_page(page, client, min(180, remaining))
                     found = [q for item in records if (q := _mistake_question(item, index))]
@@ -1131,6 +1144,9 @@ def extract_pdf_draft(
     formula_fallback_pages = 0
     fallback_page_numbers: set[int] = set()
     visual_page_numbers: set[int] = set()
+    native_page_figures: dict[int, list[NativePdfFigure]] = {}
+    native_text_2d: dict[int, tuple[float, float, list[tuple[float, float, float, float, str]]]] = {}
+    scanned_page_numbers: set[int] = set()
     budget_end = time.monotonic() + _EXTRACTION_BUDGET
     warnings: list[str] = []
     native_has_questions = False
@@ -1138,6 +1154,17 @@ def extract_pdf_draft(
     with pymupdf.open(path) as document:
         for page_index, page in enumerate(document, 1):
             positioned, needs_vision = extract_page_math_layout(page)
+            if not photo and positioned and not page.rotation:
+                page_figs = extract_native_page_figures(page)
+                if page_figs:
+                    native_page_figures[page_index] = page_figs
+                    native_text_2d[page_index] = (
+                        float(page.rect.width),
+                        float(page.rect.height),
+                        _extract_2d_text_lines(page),
+                    )
+            if photo or not positioned:
+                scanned_page_numbers.add(page_index)
             if source_id and positioned and not page.rotation:
                 source_lines, has_graphics = _source_layout(page, positioned, needs_vision)
                 layouts[page_index] = (page.rect.height, source_lines)
@@ -1242,6 +1269,31 @@ def extract_pdf_draft(
         questions, layouts, visual_page_numbers, source_id
     ):
         warnings.append("Original PDF excerpts preserve formulas and figures that need visual review.")
+
+    if native_page_figures:
+        attach_native_figures_to_questions(questions, native_page_figures, native_text_2d)
+        for question in questions:
+            if question.get("figure_crop") is not None:
+                for key, option in list(question["options"].items()):
+                    if _FIGURE_OPTION.fullmatch(option):
+                        question["options"][key] = ""
+
+    if scanned_page_numbers and any(
+        q["page"] in scanned_page_numbers and q.get("figure_crop") is None and question_mentions_figure(q)
+        for q in questions
+    ):
+        with pymupdf.open(path) as document:
+            for pno in sorted(scanned_page_numbers):
+                if not 1 <= pno <= len(document):
+                    continue
+                p_qs = [q for q in questions if q["page"] == pno]
+                if p_qs:
+                    assign_page_figures_from_layout(document[pno - 1], p_qs)
+                    for q in p_qs:
+                        if q.get("figure_crop") is not None:
+                            for key, option in list(q["options"].items()):
+                                if _FIGURE_OPTION.fullmatch(option):
+                                    q["options"][key] = ""
 
     if ocr_pages:
         warnings.append(
@@ -1355,6 +1407,7 @@ def _candidate(block: dict, *, photo: bool = False) -> dict | None:
         "difficulty": "",
         "tags": [],
         "textbook_section_id": block["textbook_section_id"],
+        "figure_crop": None,
         "approved": approved,
         "status": "pending",
         "entry_id": None,

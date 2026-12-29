@@ -419,3 +419,180 @@ def test_calibrated_grid_grounding_recovers_touching_diagram_and_drops_blank_ans
         assert fig[0] <= 720 and fig[1] <= 188 and fig[2] >= 880 and fig[3] >= 350
         # Blank answer box on empty white paper is dropped automatically.
         assert refined[0]["answer_bbox"] is None
+
+
+def test_som_layout_proposals_merge_multipart_figures_and_trim_stem_prose(monkeypatch):
+    """Set-of-Mark F1..Fn proposals merge multi-part printed figures while excluding stem prose and scratch sketches."""
+    from deeptutor.services.practice import photo_crop
+
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=1000, height=1000)
+        # Printed stem line just above the figure (y=220..244).
+        page.insert_text((380, 238), "11. Four water balloons stop a bullet as shown below.", fontsize=18)
+        shape = page.new_shape()
+        # Sub-figure F1 (left launcher, x=580..615, y=265..330)
+        shape.draw_rect(pymupdf.Rect(580, 275, 614, 300))
+        shape.draw_rect(pymupdf.Rect(580, 300, 594, 328))
+        # Sub-figure F2 (right 4 targets, x=630..750, y=258..342)
+        for idx in range(4):
+            cx = 645 + idx * 30
+            shape.draw_circle((cx, 300), 14)
+        # Student scratch sketch F3 below on notebook paper (x=430..530, y=420..510)
+        shape.draw_line((435, 500), (525, 425))
+        shape.draw_line((435, 500), (525, 500))
+        shape.finish(color=(0, 0, 0), width=3)
+        shape.commit()
+
+        fake_ocr_1000 = [
+            (380.0, 220.0, 760.0, 246.0, "11. Four water balloons stop a bullet as shown below."),
+            (638.0, 344.0, 654.0, 360.0, "甲"),
+            (728.0, 344.0, 744.0, 360.0, "丁"),
+        ]
+        monkeypatch.setattr(
+            photo_crop,
+            "detect_content_roi",
+            lambda img_np: (
+                0,
+                0,
+                img_np.shape[1],
+                img_np.shape[0],
+                [
+                    (
+                        x0 * img_np.shape[1] / 1000.0,
+                        y0 * img_np.shape[0] / 1000.0,
+                        x1 * img_np.shape[1] / 1000.0,
+                        y1 * img_np.shape[0] / 1000.0,
+                        txt,
+                    )
+                    for x0, y0, x1, y1, txt in fake_ocr_1000
+                ],
+            ),
+        )
+        # Simulate layout detector emitting a slightly high top edge (236, overlapping the stem line) on F2.
+        fake_proposals = [
+            photo_crop.VisualProposal("F1", [578, 265, 616, 332], [578, 265, 616, 332], 0.42),
+            photo_crop.VisualProposal("F2", [625, 236, 752, 344], [625, 236, 752, 344], 0.93),
+            photo_crop.VisualProposal("F3", [430, 420, 530, 510], [430, 420, 530, 510], 0.81),
+        ]
+        monkeypatch.setattr(
+            photo_crop,
+            "detect_visual_proposals",
+            lambda full_np, roi_bounds, ocr_boxes: (fake_proposals, []),
+        )
+
+        class SoMClient:
+            async def complete(self, prompt, **kwargs):
+                assert "F1:[578, 265, 616, 332]" in prompt
+                assert "F2:[625, 236, 752, 344]" in prompt
+                return '{"boxes":[{"index":0,"figure_ids":["F1","F2"],"figure_bbox":null,"answer_bbox":[430,420,530,510]}]}'
+
+        records = [
+            {
+                "number": "11",
+                "question": "如图所示，四个完全相同的水球可以使子弹停止运动。",
+                "options": {"A": "1", "B": "2"},
+                "figure_bbox": None,
+                "answer_bbox": None,
+            }
+        ]
+        refined = photo_crop.refine_mistake_page_crops(page, records, SoMClient(), 30.0)
+        fig = refined[0]["figure_bbox"]
+        ans = refined[0]["answer_bbox"]
+        assert fig is not None and ans == [430, 420, 530, 510]
+        # Merged both F1 (left=578) and F2 (right=752), trimmed stem prose above y=246, and absorbed bottom labels 甲/丁!
+        assert fig[0] <= 580 and fig[2] >= 750
+        assert fig[1] >= 246
+        assert 350 <= fig[3] <= 385
+
+
+def test_spatial_layout_fallback_assigns_figures_without_vlm(monkeypatch):
+    """Bank-mode photo/scanned pages and local-OCR fallback assign figure_crop deterministically from layout boxes."""
+    from deeptutor.services.practice import photo_crop
+
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=1000, height=1000)
+        shape = page.new_shape()
+        shape.draw_rect(pymupdf.Rect(680, 120, 840, 230))
+        shape.draw_circle((760, 175), 35)
+        shape.finish(color=(0, 0, 0), width=3)
+        shape.commit()
+
+        fake_ocr_1000 = [
+            (100.0, 100.0, 620.0, 130.0, "1. 如图所示，小球置于方形盒内。"),
+            (100.0, 420.0, 620.0, 450.0, "2. 纯文字计算题：求自由落体位移。"),
+        ]
+        monkeypatch.setattr(
+            photo_crop,
+            "detect_content_roi",
+            lambda img_np: (
+                0,
+                0,
+                img_np.shape[1],
+                img_np.shape[0],
+                [
+                    (
+                        x0 * img_np.shape[1] / 1000.0,
+                        y0 * img_np.shape[0] / 1000.0,
+                        x1 * img_np.shape[1] / 1000.0,
+                        y1 * img_np.shape[0] / 1000.0,
+                        txt,
+                    )
+                    for x0, y0, x1, y1, txt in fake_ocr_1000
+                ],
+            ),
+        )
+        monkeypatch.setattr(
+            photo_crop,
+            "detect_visual_proposals",
+            lambda full_np, roi_bounds, ocr_boxes: (
+                [photo_crop.VisualProposal("F1", [678, 118, 842, 232], [678, 118, 842, 232], 0.94)],
+                [],
+            ),
+        )
+        questions = [
+            {"number": "1", "question": "如图所示，小球置于方形盒内。", "options": {}, "figure_crop": None},
+            {"number": "2", "question": "纯文字计算题：求自由落体位移。", "options": {}, "figure_crop": None},
+        ]
+        photo_crop.assign_page_figures_from_layout(page, questions)
+        assert questions[0]["figure_crop"] is not None
+        assert questions[0]["figure_crop"][0] <= 680 and questions[0]["figure_crop"][2] >= 840
+        assert questions[1]["figure_crop"] is None
+
+
+def test_layout_model_resolver_accepts_non_dict_mapping_config(tmp_path, monkeypatch):
+    """_resolve_writable_layout_model accepts OmegaConf DictConfig / Mapping entries, not only plain dicts."""
+    from collections.abc import Mapping
+    from types import SimpleNamespace
+    from deeptutor.services.practice import photo_crop
+    from rapid_layout.model_handler.utils import ModelProcessor
+
+    class CustomMapping(Mapping):
+        def __init__(self, data):
+            self._data = data
+
+        def __getitem__(self, key):
+            return self._data[key]
+
+        def __iter__(self):
+            return iter(self._data)
+
+        def __len__(self):
+            return len(self._data)
+
+    fake_onnx = tmp_path / "fake_layout.onnx"
+    fake_onnx.write_bytes(b"onnx")
+    monkeypatch.setattr(ModelProcessor, "DEFAULT_MODEL_DIR", tmp_path)
+    monkeypatch.setattr(
+        ModelProcessor,
+        "model_map",
+        {
+            "pp_doc_layoutv2": CustomMapping(
+                {
+                    "model_dir_or_path": "https://example.com/fake_layout.onnx",
+                    "SHA256": "deadbeef",
+                }
+            )
+        },
+    )
+    resolved = photo_crop._resolve_writable_layout_model(SimpleNamespace(value="pp_doc_layoutv2"))
+    assert resolved == str(fake_onnx)

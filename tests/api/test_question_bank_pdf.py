@@ -1100,3 +1100,60 @@ def test_format_exercise_text_normalizes_plain_text_math_and_choices():
     assert ordered.startswith("1. $a=0$时，题号 L1-Q1，")
     assert r"$A=\{x \mid x\le -2\;\text{或}\;x\ge 1\}$" in ordered
     assert "6 m/s" in ordered
+
+
+def test_native_pdf_clusters_2d_vector_diagrams_into_local_figure_crops(tmp_path):
+    """Native digital PDFs cluster straight-line/curve 2D vector diagrams into local figure_crop boxes."""
+    from deeptutor.services.practice.pdf_import import extract_pdf_draft
+
+    pdf_path = tmp_path / "vector-physics.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=600, height=800)
+        # Decorative header rule (must be ignored by 2D figure clustering)
+        page.draw_line((40, 35), (560, 35))
+
+        # Q1: Left stem + right-side straight-line incline + pulley vector diagram (x=390..530, y=65..140)
+        page.insert_text((45, 78), "1. 如图所示，物块 M 静止在粗糙斜面上。", fontname="china-ss", fontsize=11)
+        page.insert_text((45, 108), "A. 10 N   B. 20 N   C. 30 N   D. 40 N", fontsize=11)
+        page.draw_polyline([(395, 135), (525, 135), (395, 72), (395, 135)])
+        page.draw_circle((390, 67), 6)
+        page.draw_rect(pymupdf.Rect(435, 92, 462, 112))
+        page.insert_text((443, 106), "M", fontsize=10)
+        page.insert_text((445, 150), "图1", fontname="china-ss", fontsize=9)
+
+        # Q2: Pure text question (must have figure_crop == None)
+        page.insert_text((45, 220), "2. 一物体做自由落体运动，求第 2 s 末的速度。", fontname="china-ss", fontsize=11)
+        page.insert_text((45, 248), "A. 10 m/s   B. 20 m/s   C. 30 m/s   D. 40 m/s", fontsize=11)
+
+        # Q3: Two side-by-side vector sub-figures below stem (x=120..220 and x=240..340, y=340..410)
+        page.insert_text((45, 315), "3. 如图甲、乙所示为两物体的运动图象。", fontname="china-ss", fontsize=11)
+        page.draw_rect(pymupdf.Rect(120, 340, 220, 405))
+        page.draw_line((120, 405), (220, 345))
+        page.insert_text((158, 418), "图甲", fontname="china-ss", fontsize=9)
+        page.draw_rect(pymupdf.Rect(240, 340, 340, 405))
+        page.draw_circle((290, 372), 24)
+        page.insert_text((278, 418), "图乙", fontname="china-ss", fontsize=9)
+        page.insert_text((45, 448), "A. 甲正确   B. 乙正确   C. 都正确   D. 都不正确", fontname="china-ss", fontsize=11)
+
+        doc.save(pdf_path)
+
+    questions, _ = extract_pdf_draft(
+        pdf_path, source_id="b" * 32, use_vision=False, use_topic_model=False
+    )
+    assert [q["number"] for q in questions] == ["1", "2", "3"]
+    q1, q2, q3 = questions
+
+    # Q1 gets a local right-side 2D figure_crop (excluding left-side stem at x=45/600=75‰) and absorbs "图1"
+    assert q1["figure_crop"] is not None
+    assert q1["figure_crop"][0] >= 600  # 360/600 = 600‰ -> strictly right half!
+    assert q1["figure_crop"][2] <= 910
+    assert q1["figure_crop"][3] >= round(148 * 1000 / 800)
+
+    # Q2 pure text question has no figure_crop
+    assert q2["figure_crop"] is None
+
+    # Q3 merges both side-by-side 图甲 (x=120/600=200‰) and 图乙 (x=340/600=567‰) without overlapping Q3 stem or options
+    assert q3["figure_crop"] is not None
+    assert q3["figure_crop"][0] <= 205 and q3["figure_crop"][2] >= 560
+    assert q3["figure_crop"][1] >= round(320 * 1000 / 800)
+    assert q3["figure_crop"][3] <= round(438 * 1000 / 800)
