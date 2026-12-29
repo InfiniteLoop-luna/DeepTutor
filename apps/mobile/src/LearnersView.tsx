@@ -3,7 +3,7 @@ import { ArrowRightLeft, ChevronDown, LogOut, MonitorUp, UserRound } from "lucid
 import { WeeklyActivity } from "./Review";
 import { learnerReport, sendReport } from "./learnerReport";
 import { canAssignToZmx, currentUser, progressOf, type Learner, type StudyData } from "./study";
-import type { Question } from "./questions";
+import { displayLabel, type Question } from "./questions";
 import { Content, resultName, TopBar } from "./shared";
 import { available, connection, getProfile, type Profile } from "./sync/device";
 
@@ -103,7 +103,7 @@ export function LearnersView({ data, questions, byId, today, busy, back, switchU
         <div><b>{recent ? Math.round(correct / recent * 100) + "%" : "—"}</b>复习正确率</div>
       </div>
       <p className="muted">累计作答 {report.total} 次，近七天作答 {answers} 次。每道题从第二次作答起计为复习，正确率按近七天的复习次数计算。</p>
-      {progress.round && <p className="muted">未完成 · {progress.round.title} · 第 {progress.round.index + 1} / {progress.round.ids.length} 题</p>}
+      {progress.round && <p className="muted">未完成 · {displayLabel(progress.round.title)} · 第 {progress.round.index + 1} / {progress.round.ids.length} 题</p>}
       {next && <p className="muted">下一次到期 · {dateTime(next.due)}</p>}
     </section>
     <WeeklyActivity attempts={reviews} today={today} reviews/>

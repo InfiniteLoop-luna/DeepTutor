@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Eye, Trophy } from "lucide-react";
-import { missingAnswer, typeLabel, type Question } from "./questions";
+import { displayLabel, displayTags, imageImport, missingAnswer, typeLabel, type Question } from "./questions";
 import type { Attempt, Round } from "./study";
 import { Choices, Content, Solution, TopBar } from "./shared";
 import { SavedPhoto } from "./Photo";
@@ -10,7 +10,8 @@ import { isLocationTag, textbookFor, textbookPath, textbookSubject } from "./cur
 function QuestionTitle({ q }: { q: Question }) {
   const node = textbookFor(q);
   const subject = node && textbookSubject(node);
-  const tags = q.tags.filter(t => !t.startsWith("题型 · ") && !(node && (isLocationTag(t) || t === subject)));
+  const tags = displayTags(q).filter(t => t !== imageImport && !t.startsWith("题型 · ") &&
+    !(node && (isLocationTag(t) || t === subject)));
   return <>
     {node && <p className="question-book">{textbookPath(node)}</p>}
     <div className="row-meta">
@@ -39,7 +40,7 @@ export function Practice({ round, q, user, attempt, back, select, advance, asses
   const selfOnly = short && q.correct_answer[0] === missingAnswer;
 
   return <>
-    <TopBar title={round.title} back={back}>
+    <TopBar title={displayLabel(round.title)} back={back}>
       <span className="position">{round.index + 1} / {round.ids.length}</span>
     </TopBar>
     <div className="track practice-track">

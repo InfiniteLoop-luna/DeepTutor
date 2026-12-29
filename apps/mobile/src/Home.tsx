@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ArrowRight, Atom, BookOpen, Calculator, CalendarDays, ChevronRight, Languages, ListRestart, Plus, Play } from "lucide-react";
 import art from "./notebook.svg";
-import type { Question } from "./questions";
+import { displayLabel, fallbackGroup, type Question } from "./questions";
 import { textbookFor, textbookSubject } from "./curriculum";
 import type { Attempt, Round } from "./study";
 
@@ -31,7 +31,7 @@ export function Home({ questions, attempts, latest, round, mistakes, resume, pra
   const groups = new Map<string, Question[]>();
   for (const q of questions) {
     const node = textbookFor(q);
-    const subject = node ? textbookSubject(node) : q.tags[0] || "未分类";
+    const subject = node ? textbookSubject(node) : fallbackGroup(q);
     if (!groups.has(subject)) groups.set(subject, []);
     groups.get(subject)!.push(q);
   }
@@ -56,7 +56,7 @@ export function Home({ questions, attempts, latest, round, mistakes, resume, pra
           <ArrowRight size={18} />
         </button>
       </div>
-      {round && <p className="resume-label">{round.title} · 第 {round.index + 1} / {round.ids.length} 题</p>}
+      {round && <p className="resume-label">{displayLabel(round.title)} · 第 {round.index + 1} / {round.ids.length} 题</p>}
     </section>
     {due > 0 && <button className="panel row reminder full" onClick={calendar}>
       <CalendarDays size={19}/><span className="grow">{due} 道题已到复习时间</span>去复习<ChevronRight size={16}/>
@@ -73,7 +73,7 @@ export function Home({ questions, attempts, latest, round, mistakes, resume, pra
     </div>
     <div className="section-title"><h2>分组练习</h2><button className="link" onClick={bank}>全部题库<ChevronRight size={15}/></button></div>
     <section className="panel groups">
-      {!groups.size && <p>添加题目后，按第一个标签分组练习。</p>}
+      {!groups.size && <p>添加题目后，可按课本学科或自定义标签分组练习。</p>}
       {[...groups].map(([name, items], index) => {
         const Icon = Object.keys(subjectIcons).includes(name) ? subjectIcons[name as keyof typeof subjectIcons] : BookOpen;
         const practiced = items.filter(q => latest.has(q.id)).length;

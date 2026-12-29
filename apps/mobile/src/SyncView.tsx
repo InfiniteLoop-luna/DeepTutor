@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Download, Laptop, QrCode, RefreshCw, ShieldCheck } from "lucide-react";
 import { textbookNodes } from "./curriculum";
+import { displayTags } from "./questions";
 import { TopBar } from "./shared";
 import { applySync, previewSync, type Preview } from "./sync/client";
 import { available, connection, disconnect, getProfile, pair, type Profile } from "./sync/device";
@@ -156,7 +157,7 @@ export function SyncView({ data, store, save, back }: {
             <option value="">保留两份</option>
             {c.options.map((q, i) => <option key={q.id} value={q.id}
               disabled={choices[c.id] !== q.id && Object.values(choices).includes(q.id)}>
-              关联本机第 {i + 1} 条 · {q.tags.join(" / ") || q.id.slice(0, 6)}</option>)}
+              关联本机第 {i + 1} 条 · {displayTags(q).join(" / ") || q.id.slice(0, 6)}</option>)}
           </select>
         </label>)}
         <button className="primary full" onClick={commit}><Download size={18}/>保存到本机</button>

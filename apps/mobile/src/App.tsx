@@ -15,7 +15,7 @@ import { Review, useClock, WeeklyActivity } from "./Review";
 import { reviewQueue, reviewStates } from "./scheduler";
 import { PhotoReader } from "./Photo";
 import { AISettings, type HelpProps } from "./StudyAI";
-import type { Question } from "./questions";
+import { displayLabel, type Question } from "./questions";
 import { applyChange, choose, currentId, currentUser, dailySet, effectiveNotes, latestAnswers, next, selectUser, selfAssess, start, submit,
   UserChangedError, type Attempt, type Change, type StudyData, type StudyStore } from "./study";
 import { examples } from "./samples";
@@ -145,7 +145,7 @@ function Workspace({ store, data, exit, onSave }: {
 
   function practice(title: string, list: Question[]) {
     if (round) {
-      if (round.title === title && round.ids.length === list.length &&
+      if (displayLabel(round.title) === title && round.ids.length === list.length &&
           round.ids.every((id, i) => id === list[i].id)) return enter();
       if (!window.confirm("开始新练习会结束当前一轮，已提交的作答会保留。继续吗？")) return;
     }

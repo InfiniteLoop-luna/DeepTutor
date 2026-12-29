@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { BookOpen, CheckCheck, ChevronRight, FilePlus2, Image, Play, RefreshCw, Search, ShieldCheck, X } from "lucide-react";
 import { Capacitor } from "@capacitor/core";
-import { typeLabel, type Question } from "./questions";
+import { displayTags, fallbackGroup, typeLabel, type Question } from "./questions";
 import { type Attempt, type StudyData } from "./study";
 import { Content, resultName } from "./shared";
 import { isLocationTag, textbookFor, textbookGroups, textbookLabel, textbookPath, textbookSubject } from "./curriculum";
@@ -12,7 +12,7 @@ export const initialFilters = { filter: "", tag: "", section: "", alternate: fal
 
 function filterTags(q: Question, notes: StudyData["notes"]) {
   const note = notes?.[q.id];
-  const labels = [...q.tags.filter(t => !t.startsWith("题型 · ")), "题型 · " + typeLabel(q)];
+  const labels = [...displayTags(q).filter(t => !t.startsWith("题型 · ")), "题型 · " + typeLabel(q)];
   if (note?.solution) labels.push("解析 · 已存 AI 解析");
   if (note?.diagnosis) labels.push("解析 · 已有 AI 批改");
   if (note?.hint) labels.push("解析 · 已存提示");
@@ -45,7 +45,7 @@ export function QuestionRow({ q, attempt, open, history = false, dueLabel }: {
   q: Question; attempt?: Attempt; open: Detail; history?: boolean; dueLabel?: string;
 }) {
   const node = textbookFor(q);
-  const location = node ? textbookSubject(node) + " · " + node.title : q.tags[0] ?? "未分类";
+  const location = node ? textbookSubject(node) + " · " + node.title : fallbackGroup(q);
   return <button className="panel question-row" onClick={() => open(q, attempt)}>
     <div className="row-meta">
       <span className="tag">{typeLabel(q)}</span>
@@ -89,7 +89,7 @@ export function Library({ items, latest, mistakes, pending, practice, add, open,
     const matches = keyword ? list.filter(q => {
       const node = textbookFor(q);
       return [q.question, q.explanation, node && textbookPath(node), ...Object.values(notes?.[q.id] ?? {}),
-        ...filterTags(q, notes), ...Object.values(q.options)].join(" ").toLowerCase().includes(keyword);
+        ...q.tags, ...filterTags(q, notes), ...Object.values(q.options)].join(" ").toLowerCase().includes(keyword);
     }) : list;
     const byBook = textbookGroups(matches);
     const books = tag ? textbookGroups(matches.filter(q => filterTags(q, notes).includes(tag))) : byBook;

@@ -31,6 +31,23 @@ export function typeLabel(q: Question) {
   return q.question_type === "short_answer" && source ? source.slice(5) : typeNames[q.question_type];
 }
 
+// Keep source filenames in the bank for search, backup and sync. Older practice
+// rounds may also have saved a source filter as their title.
+const generatedPhoto = /^来源\s*[·.．:：]\s*(?:image|img|dsc[nf]?|pxl|screenshot|微信图片|图片|截图)?[-_ (]*\d[\d_ ().-]*\.(?:jpe?g|png|webp|heic|heif|gif|bmp|tiff?|avif)$/i;
+export const imageImport = "来源 · 图片导入";
+
+export function displayLabel(label: string) {
+  return generatedPhoto.test(label) ? imageImport : label;
+}
+
+export function displayTags(q: Pick<Question, "tags">) {
+  return [...new Set(q.tags.map(displayLabel))];
+}
+
+export function fallbackGroup(q: Pick<Question, "tags">) {
+  return q.tags.find(t => !/^(来源|套题|题型|解析)\s*[·.．:：]/.test(t) && t !== "待补答案") ?? "未分类";
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
