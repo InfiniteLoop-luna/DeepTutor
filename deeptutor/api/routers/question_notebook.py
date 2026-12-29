@@ -748,6 +748,32 @@ async def get_entry(entry_id: int) -> NotebookEntryItem:
     return NotebookEntryItem(**entry)
 
 
+_EXPLANATION_WORKERS = asyncio.Semaphore(3)
+
+
+@router.post("/entries/{entry_id}/explanation")
+async def ensure_entry_explanation(entry_id: int) -> dict[str, str]:
+    """Fill an incomplete answer sheet from the current workspace's saved question."""
+    from deeptutor.services.llm import LLMError
+    from deeptutor.services.practice.explanations import ExplanationUnavailable, fill_explanation
+
+    store = get_sqlite_session_store()
+    async with _EXPLANATION_WORKERS:
+        entry = await store.get_notebook_entry(entry_id)
+        if entry is None:
+            raise HTTPException(404, "Entry not found")
+        try:
+            async with asyncio.timeout(120):
+                text = await fill_explanation(entry, store.db_path)
+        except ExplanationUnavailable as exc:
+            raise HTTPException(409 if str(exc) == "question_changed" else 422, str(exc)) from exc
+        except TimeoutError as exc:
+            raise HTTPException(504, "solution_timed_out") from exc
+        except LLMError as exc:
+            raise HTTPException(502, "solution_unavailable") from exc
+    return {"explanation": text, "question": entry["question"]}
+
+
 @router.patch("/entries/{entry_id}")
 async def update_entry(entry_id: int, payload: EntryUpdateRequest):
     from deeptutor.services.practice.answers import evaluate_answer

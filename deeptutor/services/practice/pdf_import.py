@@ -2032,11 +2032,11 @@ class PdfImportStore(PracticeStore):
                     ai_judgment=row.get("ai_judgment", ""),
                     error_causes=row.get("error_causes", []),
                 )
+            if box := row.get("figure_crop"):
+                coordinates = "/".join(map(str, box))
+                link = f"/api/question-notebook/practice/pdf-imports/{source_id}/crop/{row['page']}/{coordinates}"
+                item["question"] += f"\n\n![Question figure]({link})"
             if mistakes:
-                if box := row.get("figure_crop"):
-                    coordinates = "/".join(map(str, box))
-                    link = f"/api/question-notebook/practice/pdf-imports/{source_id}/crop/{row['page']}/{coordinates}"
-                    item["question"] += f"\n\n![Question figure]({link})"
                 if box := row.get("answer_crop"):
                     from .answer_images import store_answer_image
 

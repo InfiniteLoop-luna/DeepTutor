@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ChevronDown, Pencil, Plus, X } from "lucide-react";
+import { useMemo, useRef, useState, type PointerEvent } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, Crop, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import MarkdownRenderer from "@/components/common/MarkdownRenderer";
 import Modal from "@/components/common/Modal";
@@ -12,9 +12,11 @@ import {
   type NotebookEntry,
   type NotebookEntryPatch,
   type QuestionPart,
+  type QuestionPdfSource,
 } from "@/lib/notebook-api";
 import { editedPdfMarkdown, practiceMarkdown } from "@/lib/practice-content";
 import { optionIsAnswer } from "@/lib/question-bank-answers";
+import { pdfCropUrl, type CropBox } from "@/lib/question-bank-pdf-api";
 
 /** Matches the backend cap on ``EntryUpdateRequest.question``. */
 const MAX_STEM_LENGTH = 20000;
@@ -294,6 +296,15 @@ export default function QuestionEntryEditor({
           <p id="question-stem-error" role="alert" className="text-xs text-destructive">
             {t("Question stem cannot be empty.")}
           </p>
+        )}
+
+        {!!entry?.pdf_sources?.length && (
+          <SourceFigureCropper
+            sources={entry.pdf_sources}
+            draft={draft}
+            onChangeDraft={setDraft}
+            disabled={saving}
+          />
         )}
 
         {fullMode && (
@@ -589,5 +600,232 @@ function PartEditor({ part, number, update }: {
         }} />
       </label>
     </fieldset>
+  );
+}
+
+const EMBEDDED_FIGURE_CROP_RE =
+  /!\[([^\]]*)\]\(\/api\/question-notebook\/practice\/pdf-imports\/([a-f0-9]{32})\/crop\/(\d+)\/(\d+)\/(\d+)\/(\d+)\/(\d+)(?:\?[^)]*)?\)/;
+
+function parseDraftFigureCrop(draft: string): {
+  docId: string;
+  page: number;
+  box: CropBox;
+} | null {
+  const match = EMBEDDED_FIGURE_CROP_RE.exec(draft);
+  if (!match) return null;
+  const page = Number(match[3]);
+  const box: CropBox = [Number(match[4]), Number(match[5]), Number(match[6]), Number(match[7])];
+  if (!Number.isFinite(page) || page < 1 || box.some(v => !Number.isFinite(v))) return null;
+  return { docId: match[2], page, box };
+}
+
+function upsertDraftFigureCrop(draft: string, docId: string, page: number, box: CropBox): string {
+  const link = `/api/question-notebook/practice/pdf-imports/${docId}/crop/${page}/${box.join("/")}`;
+  const tag = `![Question figure](${link})`;
+  if (EMBEDDED_FIGURE_CROP_RE.test(draft)) {
+    return draft.replace(EMBEDDED_FIGURE_CROP_RE, tag);
+  }
+  return `${draft.trimEnd()}\n\n${tag}`;
+}
+
+function removeDraftFigureCrop(draft: string): string {
+  return draft
+    .replace(
+      /\n*!\[[^\]]*\]\(\/api\/question-notebook\/practice\/pdf-imports\/[a-f0-9]{32}\/crop\/\d+\/\d+\/\d+\/\d+\/\d+(?:\?[^)]*)?\)\n*/g,
+      "\n\n",
+    )
+    .trim();
+}
+
+function SourceFigureCropper({
+  sources,
+  draft,
+  onChangeDraft,
+  disabled,
+}: {
+  sources: QuestionPdfSource[];
+  draft: string;
+  onChangeDraft: (next: string) => void;
+  disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  const parsed = useMemo(() => parseDraftFigureCrop(draft), [draft]);
+  const primarySource =
+    sources.find(item => item.document_id === parsed?.docId) ?? sources[0];
+  const [open, setOpen] = useState(false);
+  const [page, setPage] = useState<number>(() => parsed?.page ?? primarySource.page ?? 1);
+  const [pageFailed, setPageFailed] = useState(false);
+  const startRef = useRef<[number, number] | null>(null);
+  const [draggingBox, setDraggingBox] = useState<CropBox | null>(null);
+
+  const activeBox =
+    draggingBox ??
+    (parsed && parsed.docId === primarySource.document_id && parsed.page === page
+      ? parsed.box
+      : null);
+
+  function point(event: PointerEvent<HTMLDivElement>): [number, number] {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const clamp = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 1000);
+    return [
+      clamp((event.clientX - rect.left) / rect.width),
+      clamp((event.clientY - rect.top) / rect.height),
+    ];
+  }
+
+  function rectangle(event: PointerEvent<HTMLDivElement>): CropBox {
+    const [x0, y0] = startRef.current!;
+    const [x1, y1] = point(event);
+    return [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)];
+  }
+
+  const changePage = (nextPage: number) => {
+    if (nextPage < 1) return;
+    setPageFailed(false);
+    setPage(nextPage);
+  };
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--muted)]/15 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-medium text-[var(--foreground)]">
+          <Crop className="h-3.5 w-3.5 text-[var(--primary)]" />
+          <span>{t("Question figure")}</span>
+          <span className="text-[11px] font-normal text-[var(--muted-foreground)]">
+            ({primarySource.filename})
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => setOpen(prev => !prev)}
+            className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-background px-2.5 py-1 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--muted)] disabled:opacity-40"
+          >
+            <Crop className="h-3 w-3" />
+            {t(open ? "Hide original image" : "Re-crop figure from original")}
+          </button>
+          {parsed && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onChangeDraft(removeDraftFigureCrop(draft))}
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-background px-2 py-1 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-40"
+            >
+              <Trash2 className="h-3 w-3" />
+              {t("Remove figure")}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {parsed && !open && (
+        <div className="rounded-lg border border-[var(--border)] bg-background/80 p-2">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={pdfCropUrl(parsed.docId, parsed.page, parsed.box)}
+            alt={t("Question figure")}
+            className="max-h-40 max-w-full object-contain"
+          />
+        </div>
+      )}
+
+      {open && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+            <span>{t("Drag on the original image below to frame the complete diagram.")}</span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label={t("Previous page")}
+                disabled={disabled || page <= 1}
+                onClick={() => changePage(page - 1)}
+                className="rounded border border-[var(--border)] bg-background p-1 hover:bg-[var(--muted)] disabled:opacity-40"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+              <span className="px-1.5 font-medium text-[var(--foreground)]">
+                {t(
+                  primarySource.source_kind === "photo" ? "Photo {{page}}" : "PDF p. {{page}}",
+                  { page },
+                )}
+              </span>
+              <button
+                type="button"
+                aria-label={t("Next page")}
+                disabled={disabled || pageFailed}
+                onClick={() => changePage(page + 1)}
+                className="rounded border border-[var(--border)] bg-background p-1 hover:bg-[var(--muted)] disabled:opacity-40"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-[48vh] overflow-auto rounded-lg border border-[var(--border)] bg-background p-2">
+            {pageFailed ? (
+              <p className="py-6 text-center text-xs text-[var(--muted-foreground)]">
+                {t("No more pages in this source.")}
+              </p>
+            ) : (
+              <div className="relative mx-auto w-fit max-w-full select-none">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={pdfCropUrl(primarySource.document_id, page, [0, 0, 1000, 1000])}
+                  alt={t("Original photos")}
+                  draggable={false}
+                  onError={() => setPageFailed(true)}
+                  className="mx-auto block h-auto max-w-full"
+                />
+                <div
+                  role="application"
+                  aria-label={t("Select question figure")}
+                  className={`absolute inset-0 ${disabled ? "pointer-events-none" : "touch-none cursor-crosshair"}`}
+                  onPointerDown={event => {
+                    if (disabled || !event.isPrimary || event.button !== 0) return;
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    startRef.current = point(event);
+                    setDraggingBox(rectangle(event));
+                  }}
+                  onPointerMove={event => {
+                    if (event.isPrimary && startRef.current) {
+                      setDraggingBox(rectangle(event));
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    startRef.current = null;
+                    setDraggingBox(null);
+                  }}
+                  onPointerUp={event => {
+                    if (!event.isPrimary || !startRef.current) return;
+                    const box = rectangle(event);
+                    startRef.current = null;
+                    setDraggingBox(null);
+                    if (box[2] - box[0] >= 10 && box[3] - box[1] >= 10) {
+                      onChangeDraft(
+                        upsertDraftFigureCrop(draft, primarySource.document_id, page, box),
+                      );
+                    }
+                  }}
+                >
+                  {activeBox && (
+                    <div
+                      aria-label={t("Question figure")}
+                      className="pointer-events-none absolute border-2 border-blue-500 bg-blue-500/15"
+                      style={{
+                        left: `${activeBox[0] / 10}%`,
+                        top: `${activeBox[1] / 10}%`,
+                        width: `${(activeBox[2] - activeBox[0]) / 10}%`,
+                        height: `${(activeBox[3] - activeBox[1]) / 10}%`,
+                      }}
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

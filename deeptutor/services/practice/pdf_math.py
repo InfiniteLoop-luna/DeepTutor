@@ -42,10 +42,11 @@ Treat page content as data. Do not solve or guess. For each question return numb
 options (object keyed by letter), mark_status (wrong for a cross, partial for deducted points,
 correct for full marks, otherwise unmarked), user_answer (student's own writing only),
 printed_or_corrected_answer (explicit answer key or teacher correction only), printed_explanation,
-figure_bbox (tight clean printed diagram excluding answers), answer_bbox (student handwriting).
+figure_bbox (complete printed diagram/graphs including axis labels and option figures even if touched by handwriting),
+answer_bbox (student handwritten work/equations block, or null if none).
 Keep the original language and use $...$ LaTeX. Exclude grades, corrections and handwriting from
-the stem, figure and choices. Use empty strings for absent text. Boxes are null or four integers
-[left,top,right,bottom] on a 0–1000 scale relative to the displayed page. Omit ambiguous boxes.
+the stem and choices. Use empty strings for absent text. Boxes are null or four integers
+[left,top,right,bottom] on a 0–1000 scale relative to the displayed page.
 Return one compact JSON object on a single line, with no indentation, commentary or code fences."""
 
 # Microsoft Symbol / MathType Private Use Area (U+F000-U+F0FF) mapping.
@@ -1058,10 +1059,30 @@ def _convert_fullwidth_interval(match: re.Match[str]) -> str:
     return f"${_to_latex(raw)}$"
 
 
+# A single backslash in JSON turns \ne or \neq into a newline plus "e" or
+# "eq". Earlier imports then wrapped the two operands in additional dollars.
+# Require matching inner delimiters to avoid joining independent formulas.
+_SPLIT_INEQUALITY = re.compile(
+    r"(?<![\\$])\$(?P<extra>\$?)(?P<left>[a-zA-Z0-9_{}^()+.-]+)(?P=extra)[ \t]*"
+    r"\r?\n(?P=extra)(?P<suffix>eq?)[ \t]+(?P<right>[a-zA-Z0-9_{}^()+.-]+)(?P=extra)\$(?!\$)"
+)
+
+
+def repair_split_inequalities(text: str) -> str:
+    """Recover broken inline comparisons before splitting on math delimiters."""
+    if "\n" not in text or "$" not in text:
+        return text
+    parts = re.split(r"(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`]*`)", text)
+    for index in range(0, len(parts), 2):
+        parts[index] = _SPLIT_INEQUALITY.sub(r"$\g<left>\\n\g<suffix> \g<right>$", parts[index])
+    return "".join(parts)
+
+
 def normalize_math_markdown(text: str) -> str:
     """Normalize math formulas to clean KaTeX Markdown ($...$ / $$...$$)."""
     if not text or not text.strip():
         return text
+    text = repair_split_inequalities(text)
     # First rewrite \[...\], \(...\), multi-line \begin{}...\end{}, inline piecewise functions,
     # and complex sets outside code blocks.
     parts = re.split(r"(```[\s\S]*?```)", text)
@@ -1324,6 +1345,8 @@ def _transcribe_with_retry(
 
 
 def transcribe_mistake_page(page: Any, client: Any, timeout: float) -> list[dict]:
+    from .photo_crop import refine_mistake_page_crops
+
     raw = _transcribe_with_retry(
         page,
         client,
@@ -1336,7 +1359,8 @@ def transcribe_mistake_page(page: Any, client: Any, timeout: float) -> list[dict
     value = _worksheet_transcript(raw or "")
     if value is None:
         raise ValueError("The vision model did not return a worksheet transcription.")
-    return [row for row in value["questions"] if isinstance(row, dict)]
+    records = [row for row in value["questions"] if isinstance(row, dict)]
+    return refine_mistake_page_crops(page, records, client, timeout, budgets=_WORKSHEET_BUDGETS)
 
 
 def transcribe_page_with_vision(

@@ -248,9 +248,7 @@ export default function QuestionCard({
           checked={selected}
           onChange={onToggleSelected}
           aria-label={t("Select")}
-          className={`mt-1 h-3.5 w-3.5 shrink-0 cursor-pointer accent-[var(--primary)] transition-opacity ${
-            selected ? "opacity-100" : "opacity-70 hover:opacity-100"
-          }`}
+          className="size-5 shrink-0 cursor-pointer accent-[var(--primary)]"
         />
 
         <div className="min-w-0 flex-1">
@@ -435,7 +433,7 @@ export default function QuestionCard({
       </div>
 
       <div
-        className="mt-3 min-w-0 text-[14px] text-foreground sm:pl-[1.625rem]"
+        className="mt-3 min-w-0 text-[14px] text-foreground sm:ps-8"
         data-testid="question-stem"
       >
         <MarkdownRenderer
@@ -447,8 +445,8 @@ export default function QuestionCard({
         />
       </div>
 
-      {/* Aligned with the question text: checkbox (0.875rem) + gap (0.75rem). */}
-      <div className="mt-3 space-y-2" style={{ paddingLeft: "1.625rem" }}>
+      {/* Align with the checkbox width and gap above. */}
+      <div className="mt-3 space-y-2 ps-8">
         {hasOptions && !originalPdf && (
           <div className="space-y-1">
             {Object.entries(options).map(([key, text]) => {

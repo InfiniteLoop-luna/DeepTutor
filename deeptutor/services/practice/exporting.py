@@ -17,6 +17,7 @@ import time
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from .parts import default_points, rescale_parts, shared_stem
+from .pdf_math import repair_split_inequalities
 from .storage import PracticeStore
 
 
@@ -158,6 +159,7 @@ class Figures:
         return name
 
     def tokens(self, text: str):
+        text = repair_split_inequalities(text)
         text = re.sub(r"[\x00-\x08\x0b-\x1f]", "", text.replace("\r\n", "\n"))
         cursor = 0
         for match in _TOKEN.finditer(text):

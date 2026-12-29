@@ -834,6 +834,27 @@ def test_pdf_extract_restarted_section_numbering_and_english_answer_key(tmp_path
     assert [q["correct_answer"] for q in en_questions] == ["Paris", "4"]
 
 
+def test_split_inequality_does_not_swallow_following_formulas(tmp_path):
+    from deeptutor.services.practice.exporting import Figures
+    from deeptutor.services.practice.pdf_math import (
+        normalize_math_markdown,
+        repair_split_inequalities,
+    )
+
+    raw = "且 $x_1\ne x_2$。两点到直线" + r"$y=\frac12$的距离相等"
+    expected = r"且 $x_1\ne x_2$。两点到直线$y=\frac12$的距离相等"
+    assert normalize_math_markdown(raw) == expected
+    assert normalize_math_markdown(expected) == expected
+    legacy = "且 $$x_1$\r\n$e x_2$$。两点到直线" + r"$$y=\frac12$$的距离相等"
+    assert list(Figures(tmp_path).tokens(legacy)) == [
+        ("text", "且 "), ("math", r"x_1\ne x_2"), ("text", "。两点到直线"),
+        ("math", r"y=\frac12"), ("text", "的距离相等"),
+    ]
+    assert normalize_math_markdown("$a\neq b$") == r"$a\neq b$"
+    untouched = "$x$\n$e y$\n$$x\ne y$$\n```text\n$x\ne y$\n```"
+    assert repair_split_inequalities(untouched) == untouched
+
+
 def test_pdf_math_normalization_pua_and_span_scripts(tmp_path):
     from deeptutor.services.llm.capabilities import supports_vision
     from deeptutor.services.practice.pdf_import import extract_pdf_draft

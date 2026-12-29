@@ -55,7 +55,7 @@ export default function BankSelectionBar({
           className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[12px] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/60 hover:text-[var(--foreground)]"
         >
           <CheckSquare className="h-3.5 w-3.5" />
-          {t("Select all")}
+          {t("Select all on this page")}
         </button>
       )}
 

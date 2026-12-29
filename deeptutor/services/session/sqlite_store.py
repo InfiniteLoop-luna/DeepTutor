@@ -23,6 +23,8 @@ from deeptutor.core.assessment import (
     ASSESSMENT_TYPES,
     ERROR_CAUSES,
     QUESTION_ORIGIN_TYPES,
+    clean_explanation,
+    explanation_notes,
     normalize_error_causes,
 )
 from deeptutor.core.turn_status import (
@@ -3778,7 +3780,15 @@ class SQLiteSessionStore:
                     question_type = excluded.question_type,
                     options_json = excluded.options_json,
                     correct_answer = excluded.correct_answer,
-                    explanation = excluded.explanation,
+                    explanation = CASE
+                        WHEN excluded.explanation = ''
+                         AND notebook_entries.question = excluded.question
+                         AND notebook_entries.question_type = excluded.question_type
+                         AND notebook_entries.options_json = excluded.options_json
+                         AND notebook_entries.correct_answer = excluded.correct_answer
+                        THEN notebook_entries.explanation
+                        ELSE excluded.explanation
+                    END,
                     difficulty = excluded.difficulty,
                     user_answer = excluded.user_answer,
                     user_answer_images_json = CASE
@@ -3834,7 +3844,8 @@ class SQLiteSessionStore:
                     item.get("question_type") or "",
                     _json_dumps(item.get("options") or {}),
                     item.get("correct_answer") or "",
-                    item.get("explanation") or "",
+                    clean_explanation(item.get("explanation"))
+                    or explanation_notes(item.get("explanation") or ""),
                     item.get("difficulty") or "",
                     user_answer,
                     images_json if images_json is not None else "[]",

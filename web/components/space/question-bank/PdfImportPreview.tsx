@@ -92,17 +92,18 @@ function PhotoPreview({ url, page }: { url: string; page: number }) {
 type CropField = "figure_crop" | "answer_crop";
 const cropLabels = { figure_crop: "Select question figure", answer_crop: "Select handwritten work" } as const;
 
-function CropSelection({ question, children, onChange, disabled }: {
+function CropSelection({ question, children, onChange, disabled, allowAnswerCrop = true }: {
   question: PdfImportQuestion;
   children: ReactNode;
   onChange: (patch: Partial<PdfImportQuestion>) => void;
   disabled: boolean;
+  allowAnswerCrop?: boolean;
 }) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<CropField | null>(null);
   const start = useRef<[number, number] | null>(null);
   const [selection, setSelection] = useState<CropBox | null>(null);
-  const fields: CropField[] = ["figure_crop", "answer_crop"];
+  const fields: CropField[] = allowAnswerCrop ? ["figure_crop", "answer_crop"] : ["figure_crop"];
   function point(event: PointerEvent<HTMLDivElement>): [number, number] {
     const rect = event.currentTarget.getBoundingClientRect();
     const bound = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 1000);
@@ -165,6 +166,7 @@ export default function PdfImportPreview({
   onPageChange,
   cropQuestion,
   onCrop,
+  allowAnswerCrop = true,
   disabled = false,
 }: {
   url: string;
@@ -174,6 +176,7 @@ export default function PdfImportPreview({
   onPageChange: (page: number) => void;
   cropQuestion?: PdfImportQuestion;
   onCrop?: (patch: Partial<PdfImportQuestion>) => void;
+  allowAnswerCrop?: boolean;
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
@@ -250,7 +253,7 @@ export default function PdfImportPreview({
       </div>
       <div className="max-h-[60vh] overflow-auto p-3 lg:max-h-[75vh]">
         {cropQuestion && cropQuestion.page === currentPage && onCrop
-          ? <CropSelection key={`${cropQuestion.id}:${currentPage}`} question={cropQuestion} onChange={onCrop} disabled={disabled}>{preview}</CropSelection>
+          ? <CropSelection key={`${cropQuestion.id}:${currentPage}`} question={cropQuestion} onChange={onCrop} disabled={disabled} allowAnswerCrop={allowAnswerCrop}>{preview}</CropSelection>
           : preview}
       </div>
     </section>

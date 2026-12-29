@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
@@ -12,7 +12,7 @@ import "katex/dist/katex.min.css";
 import { hasMarkdownMath, processMarkdownContent } from "@/lib/latex";
 import { markdownUrlTransform, normalizeMarkdownForDisplay } from "@/lib/markdown-display";
 import { downloadQuestions, type QuestionExportFormat } from "@/lib/practice-api";
-import type { NotebookEntry } from "@/lib/notebook-api";
+import { ensureEntryExplanation, type NotebookEntry } from "@/lib/notebook-api";
 import { hasOriginalPdfQuestion, practiceMarkdown } from "@/lib/practice-content";
 import { rehypeDirAuto } from "@/lib/rehype-dir-auto";
 import { Dialog } from "@/shared/ui/Dialog";
@@ -22,7 +22,7 @@ export type PrintableQuestionEntry = Pick<NotebookEntry, "id" | "question" | "op
   Partial<
     Pick<
       NotebookEntry,
-      "question_type" | "correct_answer" | "explanation" | "difficulty" | "variant_plan"
+      "question_type" | "correct_answer" | "explanation" | "difficulty" | "variant_plan" | "parts"
     >
   > & {
     focus?: string;
@@ -40,6 +40,59 @@ export interface PrintableStudyGuide {
 
 /** Which printable sheet to show. */
 export type QuestionPrintMode = "worksheet" | "solutions" | "summary";
+
+function hasExplanation(value?: string) {
+  const body = value?.split("\n").filter(line =>
+    !/^\s*(?:【变式定位】|题源[：:]|原件\s*SHA-256[：:]|参考答案根据题干独立推导)/.test(line),
+  ).join("\n").trim();
+  return Boolean(body && !/^(n\/a|none|null|暂无解析|无解析|略|解析略|—)$/i.test(body));
+}
+
+function usePrintExplanations(entries: readonly PrintableQuestionEntry[], enabled: boolean) {
+  const missing = useMemo(() => entries.filter(entry =>
+    entry.id > 0 && (!hasExplanation(entry.explanation) ||
+      entry.parts?.some(part => !hasExplanation(part.explanation))),
+  ), [entries]);
+  const [results, setResults] = useState<Record<number, string | null>>({});
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+
+  const prepare = useCallback(async () => {
+    if (active.current && !active.current.signal.aborted) return false;
+    const controller = new AbortController();
+    active.current = controller;
+    const queue = missing.filter(({ id }) => results[id] === undefined);
+    async function worker() {
+      while (queue.length && !controller.signal.aborted) {
+        const entry = queue.shift()!;
+        let text: string | null = null;
+        try {
+          const data = await ensureEntryExplanation(entry.id, controller.signal);
+          if (data.question === entry.question && hasExplanation(data.explanation)) {
+            text = data.explanation;
+          }
+        } catch {
+          // Leave the other answers available and let the learner retry just the gaps.
+        }
+        if (!controller.signal.aborted) setResults(prev => ({ ...prev, [entry.id]: text }));
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker));
+    if (active.current === controller) active.current = null;
+    return !controller.signal.aborted;
+  }, [missing, results]);
+
+  function retry() {
+    setResults(current => Object.fromEntries(Object.entries(current).filter(([, v]) => v)));
+  }
+
+  const pending = missing.filter(({ id }) => results[id] === undefined).length;
+  const failed = missing.filter(({ id }) => results[id] === null).length;
+  useEffect(() => {
+    if (enabled && pending) void prepare();
+  }, [enabled, pending, prepare]);
+  return { results, prepare, retry, pending, failed, total: missing.length };
+}
 
 function PrintMarkdown({ content }: { content: string }) {
   const normalized = normalizeMarkdownForDisplay(practiceMarkdown(content));
@@ -139,6 +192,7 @@ function EntryPositioningMeta({
 export default function QuestionPrintPreview({
   entries,
   onClose,
+  onSaved,
   worksheetTitle,
   durationMinutes,
   initialMode = "worksheet",
@@ -147,6 +201,7 @@ export default function QuestionPrintPreview({
 }: {
   entries: readonly PrintableQuestionEntry[];
   onClose: () => void;
+  onSaved?: () => void;
   worksheetTitle?: string;
   durationMinutes?: number | null;
   /** Open straight on one sheet; the footer still lets the learner switch. */
@@ -164,6 +219,7 @@ export default function QuestionPrintPreview({
     setExporting(true);
     setExportError("");
     try {
+      if (pending && !(await prepare())) return;
       await downloadQuestions(format, entries, worksheetTitle ?? "", i18n.language.startsWith("zh") ? "zh" : "en");
     } catch (error) {
       setExportError(error instanceof Error ? error.message : t("Export failed."));
@@ -174,6 +230,7 @@ export default function QuestionPrintPreview({
   const answerHeadingId = useId();
   const sheet = useRef<HTMLElement>(null);
   const [mode, setMode] = useState<QuestionPrintMode>(initialMode);
+  const [requested, setRequested] = useState(initialMode === "solutions");
   const [includeAnswers, setIncludeAnswers] = useState(false);
   const [includeSummaryOnWorksheet, setIncludeSummaryOnWorksheet] = useState(false);
   const [includeSummaryOnSolutions, setIncludeSummaryOnSolutions] = useState(true);
@@ -199,10 +256,12 @@ export default function QuestionPrintPreview({
   );
   const hasAnyGuide = hasTopGuide || hasEntryGuide;
 
-  const hasAnyAnswers = entries.some(entry =>
-    Boolean(entry.correct_answer?.trim() || entry.explanation?.trim()),
+  const showAnswers = solutionsMode || (worksheet && includeAnswers);
+  // Unsaved variants use array positions as ids, never notebook ids.
+  const { results, prepare, retry, pending, failed, total } = usePrintExplanations(
+    entries, requested && !studyGuide,
   );
-  const showAnswers = solutionsMode || (worksheet && includeAnswers && hasAnyAnswers);
+  const preparing = !studyGuide && pending > 0 && (requested || exporting);
   const showSummary =
     summaryOnly ||
     (hasAnyGuide &&
@@ -211,7 +270,7 @@ export default function QuestionPrintPreview({
 
   const sheetKey = `${entries.map(entry => entry.id).join(",")}:${mode}:${
     showAnswers ? "answers" : "sheet"
-  }:${showSummary ? "guide" : "plain"}`;
+  }:${showSummary ? "guide" : "plain"}:${showAnswers ? pending : 0}`;
   const [assetState, setAssetState] = useState<{
     key: string;
     status: "ready" | "incomplete";
@@ -288,7 +347,10 @@ export default function QuestionPrintPreview({
         size="xl"
         className={styles.dialog}
         closeLabel={t("Close")}
-        onClose={onClose}
+        onClose={() => {
+          if (Object.values(results).some(Boolean)) onSaved?.();
+          onClose();
+        }}
         footer={
           <>
             <div className="mr-auto flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
@@ -308,7 +370,10 @@ export default function QuestionPrintPreview({
                 <button
                   type="button"
                   aria-pressed={solutionsMode}
-                  onClick={() => setMode("solutions")}
+                  onClick={() => {
+                    setRequested(true);
+                    setMode("solutions");
+                  }}
                   className={`px-2.5 py-1 text-xs font-medium ${
                     solutionsMode
                       ? "bg-primary text-primary-foreground"
@@ -332,12 +397,15 @@ export default function QuestionPrintPreview({
                   </button>
                 )}
               </div>
-              {worksheet && showAnswerToggle && hasAnyAnswers && (
+              {worksheet && showAnswerToggle && entries.length > 0 && (
                 <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs text-foreground">
                   <input
                     type="checkbox"
                     checked={includeAnswers}
-                    onChange={event => setIncludeAnswers(event.target.checked)}
+                    onChange={event => {
+                      setRequested(true);
+                      setIncludeAnswers(event.target.checked);
+                    }}
                     className="h-3.5 w-3.5 rounded accent-[var(--primary)]"
                   />
                   {t("Include answers and explanations")}
@@ -364,7 +432,7 @@ export default function QuestionPrintPreview({
                     aria-label={t("Export format")}
                     className="rounded-lg border border-border bg-background p-2"
                     value={format}
-                    disabled={exporting}
+                    disabled={exporting || preparing}
                     onChange={e => setFormat(e.target.value as QuestionExportFormat)}
                   >
                     <option value="word">{t("Word")} · {t("Questions")} + {t("Solutions")}</option>
@@ -374,13 +442,35 @@ export default function QuestionPrintPreview({
                   <button
                     type="button"
                     className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-2 font-medium hover:bg-muted disabled:opacity-50"
-                    disabled={exporting}
+                    disabled={exporting || preparing}
                     onClick={() => void download()}
                   >
                     <Download size={14} aria-hidden="true" />
                     {t("Export")}{exporting && "…"}
                   </button>
                   {exportError && <span role="alert" className="text-destructive">{exportError}</span>}
+                </div>
+              )}
+              {preparing ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {t("Generating missing explanations ({{done}}/{{total}})", { done: total - pending, total })}
+                </p>
+              ) : failed > 0 && (
+                <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
+                  {t("Missing explanations for questions {{numbers}}", {
+                    numbers: entries.flatMap((entry, i) => results[entry.id] === null ? [i + 1] : []).join(", "),
+                  })}
+                  <button
+                    type="button"
+                    className="underline"
+                    disabled={exporting}
+                    onClick={() => {
+                      setRequested(true);
+                      retry();
+                    }}
+                  >
+                    {t("Retry")}
+                  </button>
                 </div>
               )}
               {assets !== "ready" && (
@@ -393,7 +483,7 @@ export default function QuestionPrintPreview({
             </div>
             <button
               type="button"
-              disabled={assets === "loading"}
+              disabled={assets === "loading" || (showAnswers && preparing)}
               onClick={() => window.print()}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-40"
             >
@@ -516,7 +606,8 @@ export default function QuestionPrintPreview({
               <ol className={styles.questions}>
                 {entries.map((entry, index) => {
                   const answer = entry.correct_answer?.trim() ?? "";
-                  const explanation = entry.explanation?.trim() ?? "";
+                  const explanation = results[entry.id] ||
+                    (hasExplanation(entry.explanation) ? entry.explanation?.trim() : "");
                   const formattedAnswer =
                     answer && entry.question_type === "coding" && !answer.startsWith("```")
                       ? `\`\`\`python\n${answer}\n\`\`\``

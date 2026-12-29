@@ -38,6 +38,7 @@ import time
 from typing import Any, Callable, Sequence
 
 from deeptutor.agents._shared.json_output import extract_json_object
+from deeptutor.core.assessment import generated_explanation
 from deeptutor.services.llm import (
     LLMAuthenticationError,
     LLMConfigError,
@@ -495,7 +496,7 @@ def _normalize_one_variant_row(row: object, *, source_norm: str) -> dict[str, An
     if not isinstance(row, dict):
         return None
     try:
-        question = normalize_question(row)
+        question = normalize_question({**row, "explanation": generated_explanation(row)})
     except (ValueError, TypeError):
         return None
     if not question["explanation"].strip():

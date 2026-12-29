@@ -359,7 +359,7 @@ export const getPracticeSet = (id: string) =>
 export interface PracticeWorksheet {
   name: string
   duration_minutes: number | null
-  items: (Pick<NotebookEntry, 'id' | 'question' | 'options' | 'correct_answer' | 'explanation'> & {
+  items: (Pick<NotebookEntry, 'id' | 'question' | 'options' | 'correct_answer' | 'explanation' | 'parts'> & {
     points: number
   })[]
 }

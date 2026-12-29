@@ -1228,6 +1228,7 @@
   "Choose which messages to include, pick one or more notebooks, and a summary will be generated automatically.": "Choose which messages to include, pick one or more favorites collections, and a summary will be generated automatically.",
   "Messages to include": "Messages to include",
   "{{selected}} of {{total}} selected": "{{selected}} of {{total}} selected",
+  "Select all on this page": "Select all on this page",
   "Select all": "Select all",
   "Last turn": "Last turn",
   "Last 3 turns": "Last 3 turns",
@@ -5315,6 +5316,8 @@
   "Print selected questions": "Print selected questions",
   "Practice worksheet": "Practice worksheet",
   "Include answers and explanations": "Include answers and explanations",
+  "Generating missing explanations ({{done}}/{{total}})": "Generating missing explanations ({{done}}/{{total}})",
+  "Missing explanations for questions {{numbers}}": "Missing explanations for questions {{numbers}}. Check the question, figures or model settings.",
   "Preparing print preview…": "Preparing print preview…",
   "Some images or fonts are unavailable. Check the preview before printing.": "Some images or fonts are unavailable. Check the preview before printing.",
   "Practice this page": "Practice this page",
@@ -7643,5 +7646,10 @@
   "No text was found in this PDF. For a scan, run OCR first.": "No text was found in this PDF. For a scan, run OCR first.",
   "Code repair timeout per attempt (seconds)": "Code repair timeout per attempt (seconds)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Enter a whole number between 1 and 3600 seconds for code repair."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Enter a whole number between 1 and 3600 seconds for code repair.",
+  "Re-crop figure from original": "Re-crop figure from original",
+  "Hide original image": "Hide original image",
+  "Remove figure": "Remove figure",
+  "Drag on the original image below to frame the complete diagram.": "Drag on the original image below to frame the complete diagram.",
+  "No more pages in this source.": "No more pages in this source."
 }

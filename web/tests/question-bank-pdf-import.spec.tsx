@@ -544,3 +544,86 @@ it("moves a PDF import to Deleted after confirmation and restores it to the list
   expect(screen.getByRole("button", { name: "Change source category (Math)" })).toBeVisible();
   confirm.mockRestore();
 });
+
+it("allows re-cropping or removing a question figure on an already imported entry", async () => {
+  const QuestionEntryEditor = (await import("@/components/space/question-bank/QuestionEntryEditor")).default;
+  const docId = "691317439ebc48e8a2dbb50abf0f3fdb";
+  const initialQuestion =
+    `如图所示，四个大灯笼处于静止状态。\n\n![Question figure](/api/question-notebook/practice/pdf-imports/${docId}/crop/1/668/72/728/158)`;
+  const onSavePatch = vi.fn().mockResolvedValue(true);
+
+  render(
+    <QuestionEntryEditor
+      question={initialQuestion}
+      entry={{
+        id: 599,
+        session_id: "s1",
+        session_title: "",
+        turn_id: "",
+        question_id: "q-599",
+        source: "import",
+        material_id: "",
+        material_title: "",
+        section_id: "",
+        section_title: "",
+        followup_session_id: "",
+        assessment_type: "quiz",
+        question: initialQuestion,
+        question_type: "single_choice",
+        options: { A: "1", B: "2" },
+        correct_answer: "A",
+        user_answer: "B",
+        result: "incorrect",
+        is_correct: false,
+        explanation: "",
+        ai_judgment: "",
+        error_causes: [],
+        difficulty: "medium",
+        bookmarked: false,
+        resolved: false,
+        attempt_count: 1,
+        score_trend: "new",
+        created_at: 1,
+        updated_at: 1,
+        pdf_sources: [
+          {
+            document_id: docId,
+            filename: "image00010.jpg",
+            page: 1,
+            end_page: 1,
+            number: "12",
+            source_kind: "photo",
+          },
+        ],
+      }}
+      onClose={vi.fn()}
+      onSavePatch={onSavePatch}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Re-crop figure from original" }));
+  const overlay = screen.getByRole("application", { name: "Select question figure" });
+  vi.spyOn(overlay, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 400));
+  overlay.setPointerCapture = vi.fn();
+  fireEvent(
+    overlay,
+    Object.assign(new MouseEvent("pointerdown", { bubbles: true, clientX: 120, clientY: 40 }), {
+      pointerId: 1,
+      isPrimary: true,
+    }),
+  );
+  fireEvent(
+    overlay,
+    Object.assign(new MouseEvent("pointerup", { bubbles: true, clientX: 160, clientY: 120 }), {
+      pointerId: 1,
+      isPrimary: true,
+    }),
+  );
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  });
+  expect(onSavePatch).toHaveBeenCalledWith({
+    question: expect.stringContaining(`/crop/1/600/100/800/300`),
+  });
+});

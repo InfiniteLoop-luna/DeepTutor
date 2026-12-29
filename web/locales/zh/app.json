@@ -1243,6 +1243,7 @@
   "Choose which messages to include, pick one or more notebooks, and a summary will be generated automatically.": "选择要保存的消息以及一个或多个收藏夹，系统将自动生成摘要。",
   "Messages to include": "要包含的消息",
   "{{selected}} of {{total}} selected": "已选 {{selected}} / {{total}}",
+  "Select all on this page": "全选本页",
   "Select all": "全选",
   "Last turn": "最近一轮",
   "Last 3 turns": "最近三轮",
@@ -5315,6 +5316,8 @@
   "Print selected questions": "打印所选题目",
   "Practice worksheet": "练习题",
   "Include answers and explanations": "附带答案与解析",
+  "Generating missing explanations ({{done}}/{{total}})": "AI 正在补充解析（{{done}}/{{total}}）",
+  "Missing explanations for questions {{numbers}}": "第 {{numbers}} 题未能生成解析，请检查题干、配图或模型配置。",
   "Preparing print preview…": "正在准备打印预览…",
   "Some images or fonts are unavailable. Check the preview before printing.": "部分图片或字体未加载，请先核对预览。",
   "Practice this page": "练习本页题目",
@@ -7643,5 +7646,10 @@
   "No text was found in this PDF. For a scan, run OCR first.": "未能从这份 PDF 中提取文字。如果是扫描件，请先进行 OCR 文字识别。",
   "Code repair timeout per attempt (seconds)": "单次代码修复超时（秒）",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "每次代码修复单独计时，模型持续输出时也会计时。默认 180 秒，范围 1–3600 秒；对后续渲染流程生效。",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "请输入 1–3600 秒之间的整数作为代码修复时限。"
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "请输入 1–3600 秒之间的整数作为代码修复时限。",
+  "Re-crop figure from original": "从原图重新框选配图",
+  "Hide original image": "收起原图",
+  "Remove figure": "移除配图",
+  "Drag on the original image below to frame the complete diagram.": "在下方原图上拖拽框选完整的题目配图（可包含多个子图或图像选项）。",
+  "No more pages in this source.": "该来源没有更多页面。"
 }

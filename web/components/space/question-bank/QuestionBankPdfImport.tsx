@@ -683,7 +683,8 @@ export default function QuestionBankPdfImport({
               page={previewPage}
               pageCount={batch.page_count}
               onPageChange={setPreviewPage}
-              cropQuestion={isMistake ? row : undefined}
+              cropQuestion={row}
+              allowAnswerCrop={isMistake}
               disabled={rowLocked}
               onCrop={row ? changes => changeQuestion(row.id, changes) : undefined}
             />
@@ -740,6 +741,7 @@ export default function QuestionBankPdfImport({
                         importTarget={batch.target ?? "bank"}
                         catalog={catalog}
                         disabled={rowLocked}
+                        sourceId={batch.id}
                         mistakeSourceId={isMistake ? batch.id : undefined}
                         solving={solving.includes(row.id)}
                         onSolve={() => void solveQuestion(batch, row)}

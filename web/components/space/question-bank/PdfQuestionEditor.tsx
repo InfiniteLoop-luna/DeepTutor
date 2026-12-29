@@ -64,6 +64,7 @@ export default function PdfQuestionEditor({
   pageCount,
   isPhoto = false,
   importTarget = "bank",
+  sourceId,
   mistakeSourceId,
   onSolve,
   solving,
@@ -75,6 +76,7 @@ export default function PdfQuestionEditor({
   pageCount: number;
   isPhoto?: boolean;
   importTarget?: ImportTarget;
+  sourceId?: string;
   mistakeSourceId?: string;
   onSolve?: () => void;
   solving?: boolean;
@@ -82,6 +84,7 @@ export default function PdfQuestionEditor({
   disabled: boolean;
   onChange: (changes: Partial<PdfImportQuestion>) => void;
 }) {
+  const figureSourceId = sourceId ?? mistakeSourceId;
   const { t } = useTranslation();
   const [tagsText, setTagsText] = useState(question.tags.join("，"));
   const options: Record<string, string> = Object.keys(question.options).length ? question.options : { A: "", B: "" };
@@ -193,9 +196,9 @@ export default function PdfQuestionEditor({
           )}
         </div>
 
-        {mistakeSourceId && question.figure_crop && (
+        {figureSourceId && question.figure_crop && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={pdfCropUrl(mistakeSourceId, question.page, question.figure_crop)} alt={t("Question figure")} className="max-h-48 max-w-full object-contain" />
+          <img src={pdfCropUrl(figureSourceId, question.page, question.figure_crop)} alt={t("Question figure")} className="max-h-48 max-w-full object-contain" />
         )}
         {previewOptions.length > 0 && (
           <div className="space-y-1.5">
@@ -332,7 +335,7 @@ export default function PdfQuestionEditor({
             value={question.page || ""}
             onChange={event => {
               const page = event.target.valueAsNumber || 0;
-              onChange({ page, end_page: Math.max(page, question.end_page), ...(mistakeSourceId && page !== question.page ? { figure_crop: null, answer_crop: null } : {}) });
+              onChange({ page, end_page: Math.max(page, question.end_page), ...(figureSourceId && page !== question.page ? { figure_crop: null, answer_crop: null } : {}) });
             }}
             className={field}
           />

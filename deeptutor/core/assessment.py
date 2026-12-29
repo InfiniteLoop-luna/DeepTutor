@@ -1,6 +1,7 @@
 """Assessment values shared by producers, persistence, and the HTTP API."""
 
 from collections.abc import Iterable
+import re
 from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -30,6 +31,35 @@ ASSESSMENT_RESULTS = frozenset(get_args(AssessmentResult))
 VerdictResult = Literal["correct", "partial", "incorrect", "ungraded"]
 # A provider verdict below this confidence is recorded as ``ungraded``.
 FINAL_CONFIDENCE = 0.8
+
+
+_EXPLANATION_NOTE = re.compile(
+    r"^\s*(?:【变式定位】|题源[：:]|原件\s*SHA-256[：:]|参考答案根据题干独立推导)"
+)
+
+
+def explanation_notes(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if _EXPLANATION_NOTE.match(line))
+
+
+def clean_explanation(value: object) -> str:
+    """Treat legacy generation placeholders as missing, including in saved variants."""
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    body = "\n".join(
+        line for line in text.splitlines() if not _EXPLANATION_NOTE.match(line)
+    ).strip()
+    if body.casefold() in {"", "n/a", "none", "null", "暂无解析", "无解析", "略", "解析略", "—"}:
+        return ""
+    return text
+
+
+def generated_explanation(payload: dict[str, Any]) -> str:
+    for key in ("explanation", "solution", "解析", "解答"):
+        if (text := clean_explanation(payload.get(key))) and text != payload.get("correct_answer"):
+            return text
+    return ""
 
 
 class Verdict(BaseModel):

@@ -77,6 +77,7 @@ export default function QuestionBankSection({
 
   const selectedEntries = bank.items.filter(item => bank.selectedIds.has(item.id));
   const selectedIds = selectedEntries.map(item => item.id);
+  const pageSelected = selectedIds.length > 0 && selectedIds.length === bank.items.length;
   const searching = bank.searchInput.trim().length > 0;
   const familyView = Boolean(bank.reviewFilters.familyRootId);
   const similarView = Boolean(bank.reviewFilters.similarToId);
@@ -106,7 +107,11 @@ export default function QuestionBankSection({
   return (
     <div className="space-y-3">
       {printEntries && (
-        <QuestionPrintPreview entries={printEntries} onClose={() => setPrintEntries(null)} />
+        <QuestionPrintPreview
+          entries={printEntries}
+          onSaved={() => void bank.refresh()}
+          onClose={() => setPrintEntries(null)}
+        />
       )}
       {curriculumManagerOpen && bank.curriculum && (
         <CurriculumManagerDialog
@@ -293,6 +298,27 @@ export default function QuestionBankSection({
             )
           ) : (
             <>
+              <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 rounded-xl border border-primary/25 bg-primary/5 px-4">
+                <label className="inline-flex min-h-11 cursor-pointer select-none items-center gap-3 text-sm font-semibold text-foreground has-[:disabled]:cursor-wait has-[:disabled]:opacity-60">
+                  <input
+                    type="checkbox"
+                    ref={input => {
+                      if (input) input.indeterminate = selectedIds.length > 0 && !pageSelected;
+                    }}
+                    checked={pageSelected}
+                    disabled={bank.refreshing}
+                    onChange={pageSelected ? bank.clearSelection : bank.selectAll}
+                    className="size-5 cursor-pointer accent-[var(--primary)] disabled:cursor-wait"
+                  />
+                  {t("Select all on this page")}
+                </label>
+                <span aria-live="polite" className="py-1 text-sm tabular-nums text-muted-foreground">
+                  {t("{{selected}} of {{total}} selected", {
+                    selected: selectedIds.length,
+                    total: bank.items.length,
+                  })}
+                </span>
+              </div>
               <ul
                 className={`flex flex-col gap-2.5 transition-opacity ${
                   bank.refreshing ? "opacity-60" : ""

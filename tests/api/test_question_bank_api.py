@@ -385,3 +385,113 @@ def test_rename_onto_an_existing_name_is_a_conflict_not_a_crash(client):
 
 def test_renaming_a_missing_category_is_404(client):
     assert client.patch(f"{PREFIX}/categories/9999", json={"name": "Ghost"}).status_code == 404
+
+
+def test_explanation_retry_persists_without_changing_grades_or_losing_on_resubmit(
+    client, monkeypatch
+):
+    import json
+    from unittest.mock import AsyncMock
+
+    from deeptutor.services.practice.variants import QuestionVariantStore
+
+    _seed(client)
+    entry = next(
+        i for i in client.get(f"{PREFIX}/entries").json()["items"] if i["question_id"] == "q1"
+    )
+    path = f"{PREFIX}/entries/{entry['id']}"
+    plans = QuestionVariantStore(client.store.db_path)
+    plans.save(entry, {"summary": "Percentages", "variants": []})
+    complete = AsyncMock(
+        side_effect=['{"explanation":"N/A"}', '{"solution":"Half of $8$ is $4$."}']
+    )
+    monkeypatch.setattr("deeptutor.services.practice.explanations.complete", complete)
+    response = client.post(path + "/explanation")
+    assert response.status_code == 200, response.text
+    saved = client.get(path).json()
+    assert saved["explanation"] == "Half of $8$ is $4$."
+    assert saved["variant_plan"]["summary"] == "Percentages"
+    for k in ("question", "correct_answer", "user_answer", "is_correct", "result", "updated_at"):
+        assert saved[k] == entry[k]
+    assert "user_answer" not in json.loads(complete.call_args.args[0])
+    assert client.post(path + "/explanation").json() == response.json()
+    assert complete.await_count == 2
+    asyncio.run(
+        client.store.upsert_notebook_entries(entry["session_id"], [{**entry, "explanation": "N/A"}])
+    )
+    assert client.get(path).json()["explanation"] == saved["explanation"]
+    asyncio.run(
+        client.store.upsert_notebook_entries(
+            entry["session_id"], [{**entry, "question": "New stem"}]
+        )
+    )
+    assert client.get(path).json()["explanation"] == ""
+
+
+def test_explanation_never_overwrites_concurrent_edits_or_saves_placeholders(client, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    entry_id = _seed(client)[0]
+    path = f"{PREFIX}/entries/{entry_id}"
+    complete = AsyncMock(return_value='{"explanation":"暂无解析"}')
+    monkeypatch.setattr("deeptutor.services.practice.explanations.complete", complete)
+    assert client.post(path + "/explanation").status_code == 422
+    assert client.get(path).json()["explanation"] == ""
+
+    async def edit(*args, **kwargs):
+        await client.store.update_notebook_entry(entry_id, {"explanation": "Teacher's solution"})
+        return '{"explanation":"Late result"}'
+
+    complete.side_effect = edit
+    assert client.post(path + "/explanation").status_code == 409
+    assert client.get(path).json()["explanation"] == "Teacher's solution"
+
+
+def test_explanation_fills_only_missing_parts(client, monkeypatch):
+    import json
+    from unittest.mock import AsyncMock
+
+    entry_id = _seed(client)[0]
+    path = f"{PREFIX}/entries/{entry_id}"
+    parts = [
+        {
+            "question": "Double 2",
+            "question_type": "short_answer",
+            "correct_answer": "4",
+            "explanation": "Add two twos.",
+        },
+        {
+            "question": "Double 3",
+            "question_type": "short_answer",
+            "correct_answer": "6",
+            "explanation": "",
+        },
+    ]
+    response = client.patch(path, json={"question": "Compute.", "parts": parts})
+    assert response.status_code == 200, response.text
+    complete = AsyncMock(return_value='{"parts":{"1":"Do not replace","2":"Add two threes."}}')
+    monkeypatch.setattr("deeptutor.services.practice.explanations.complete", complete)
+    response = client.post(path + "/explanation")
+    assert response.status_code == 200, response.text
+    assert json.loads(complete.call_args.args[0])["missing_parts"] == ["2"]
+    saved = client.get(path).json()
+    assert saved["parts"][0]["explanation"] == "Add two twos."
+    assert saved["parts"][1]["explanation"] == "Add two threes."
+    assert saved["explanation"] == "(1) Add two twos.\n\n(2) Add two threes."
+
+
+def test_explanation_preserves_source_notes_and_skips_unavailable_figure(client, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    entry_id = _seed(client)[0]
+    path = f"{PREFIX}/entries/{entry_id}"
+    complete = AsyncMock(return_value='{"explanation":"Use the definition."}')
+    monkeypatch.setattr("deeptutor.services.practice.explanations.complete", complete)
+    client.patch(path, json={"explanation": "题源：期末练习"})
+    response = client.post(path + "/explanation")
+    assert response.json()["explanation"] == "题源：期末练习\n\nUse the definition."
+    client.patch(
+        path, json={"question": "如图，求面积。![figure](/missing.png)", "explanation": ""}
+    )
+    assert client.post(path + "/explanation").status_code == 422
+    assert complete.await_count == 1

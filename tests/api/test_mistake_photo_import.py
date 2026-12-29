@@ -357,3 +357,65 @@ def test_analysis_only_merges_questions_whose_inputs_still_match(worksheet, monk
         assert edited["correct_answer"] == ""
     assert third["tags"] == ["Exam"] and third["ai_judgment"] == "Diagnosis"
     assert third["correct_answer"] == "B" and third["error_causes"] == ["careless_reading"]
+
+
+def test_photo_solution_retries_answer_only_without_losing_answer(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    complete = AsyncMock(side_effect=['{"correct_answer":"4"}', '{"explanation":"Add two twos."}'])
+    client = SimpleNamespace(complete=complete, supports_multimodal_images=lambda: False)
+    monkeypatch.setattr(mistake_analyzer, "get_llm_client", lambda: client)
+    question = {"question": "2+2?", "question_type": "short_answer"}
+    updated = asyncio.run(mistake_analyzer.solve_mistake(question, tmp_path / "test.pdf"))
+    assert updated["correct_answer"] == "4"
+    assert updated["explanation"] == "Add two twos."
+    assert complete.await_count == 2
+
+
+def test_calibrated_grid_grounding_recovers_touching_diagram_and_drops_blank_answer_box():
+    """Stage-2 grid grounding restores diagrams omitted in Stage 1 and drops blank answer crops."""
+    from deeptutor.services.practice import photo_crop
+
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=1000, height=800)
+        page.insert_text((420, 120), "1. As shown in the figure, block P slides on an incline.", fontsize=20)
+        # Draw a printed black-ink triangle diagram on the right (x=720..880, y=140..280).
+        shape = page.new_shape()
+        shape.draw_line((720, 280), (880, 280))
+        shape.draw_line((880, 280), (880, 150))
+        shape.draw_line((720, 280), (880, 150))
+        shape.draw_rect(pymupdf.Rect(780, 195, 830, 235))
+        shape.finish(color=(0, 0, 0), width=3)
+        shape.commit()
+
+        class GroundingClient:
+            async def complete(self, prompt, **kwargs):
+                assert "calibrated 0-1000 coordinate grid" in prompt
+                assert kwargs["image_data"]
+                # On a 1000x800 page, (720..880, 150..280) is (720..880, 188..350) in 0-1000 coords.
+                # Propose a slightly clipped figure box and an empty-paper answer box on the blank left side.
+                return '{"boxes":[{"index":0,"figure_bbox":[730,195,875,345],"answer_bbox":[50,500,200,650]}]}'
+
+        records = [
+            {
+                "number": "1",
+                "question": "如图所示，物块 P 沿斜面下滑。",
+                "options": {"A": "1", "B": "2"},
+                "figure_bbox": None,
+                "answer_bbox": [50, 500, 200, 650],
+            }
+        ]
+        # Bypass RapidOCR ROI crop in this synthetic geometric test so ROI is full page (0,0,W,H).
+        orig_detect = photo_crop.detect_content_roi
+        photo_crop.detect_content_roi = lambda img_np: (0, 0, img_np.shape[1], img_np.shape[0], [])
+        try:
+            refined = photo_crop.refine_mistake_page_crops(page, records, GroundingClient(), 30.0)
+        finally:
+            photo_crop.detect_content_roi = orig_detect
+
+        fig = refined[0]["figure_bbox"]
+        assert fig is not None
+        # CV connected-ink refinement expands the slightly clipped [730, 195, 875, 345] to cover (720..880, 188..350).
+        assert fig[0] <= 720 and fig[1] <= 188 and fig[2] >= 880 and fig[3] >= 350
+        # Blank answer box on empty white paper is dropped automatically.
+        assert refined[0]["answer_bbox"] is None

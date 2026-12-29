@@ -605,6 +605,14 @@ export async function listNotebookEntries(
   return expectJson<NotebookEntryListResponse>(response);
 }
 
+export async function ensureEntryExplanation(entryId: number, signal: AbortSignal) {
+  const response = await apiFetch(
+    apiUrl(`/api/question-notebook/entries/${entryId}/explanation`),
+    { method: "POST", signal },
+  );
+  return expectJson<{ question: string; explanation: string }>(response);
+}
+
 export async function getNotebookEntry(
   entryId: number,
 ): Promise<NotebookEntry> {

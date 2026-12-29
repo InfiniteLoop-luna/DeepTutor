@@ -48,6 +48,7 @@ from deeptutor.agents._shared.tool_runtime import (
     drop_unconfigured_generation_tools,
     fallback_task_dir_from_metadata,
 )
+from deeptutor.core.assessment import generated_explanation
 from deeptutor.core.context import Attachment, UnifiedContext
 from deeptutor.core.trace import (
     build_trace_metadata,
@@ -999,16 +1000,24 @@ class QuestionPipeline:
                 stage=STAGE_QUIZZING,
                 metadata={"trace_kind": "warning"},
             )
-            repaired = await self._repair_quiz_payload(
-                template=template,
-                payload=normalized,
-                issues=issues,
-                stream=stream,
-                client=client,
-            )
-            if repaired:
-                normalized = self._normalize_quiz_payload(template, repaired)
-                issues = self._collect_quiz_issues(template, normalized)
+            # Repair structural problems first. If only the explanation is missing,
+            # keep the valid question and key fixed and ask for that field alone.
+            if issues != ["missing_explanation"]:
+                repaired = await self._repair_quiz_payload(
+                    template=template, payload=normalized, issues=issues, stream=stream, client=client
+                )
+                if repaired:
+                    normalized = self._normalize_quiz_payload(template, repaired)
+                    issues = self._collect_quiz_issues(template, normalized)
+            if issues == ["missing_explanation"]:
+                solution = await self._repair_quiz_payload(
+                    template=template, payload=normalized, issues=issues, stream=stream, client=client
+                )
+                if solution:
+                    normalized["explanation"] = generated_explanation(
+                        {**solution, "correct_answer": normalized["correct_answer"]}
+                    )
+                    issues = self._collect_quiz_issues(template, normalized)
             if issues:
                 await stream.progress(
                     self._t("notices.repair_failed"),
@@ -1028,7 +1037,9 @@ class QuestionPipeline:
         client: Any,
     ) -> dict[str, Any] | None:
         system_prompt = append_language_directive(
-            self._t("repair.system"),
+            self._t(
+                "repair.explanation_only" if issues == ["missing_explanation"] else "repair.system"
+            ),
             self.language,
         )
         user_prompt = self._t(
@@ -1488,7 +1499,7 @@ class QuestionPipeline:
         normalized["question_type"] = expected_type
         normalized["question"] = str(normalized.get("question", "") or "").strip()
         normalized["correct_answer"] = str(normalized.get("correct_answer", "") or "").strip()
-        normalized["explanation"] = str(normalized.get("explanation", "") or "").strip()
+        normalized["explanation"] = generated_explanation(normalized)
 
         raw_options = normalized.get("options")
         if expected_type == QuestionType.CHOICE.value:
@@ -1576,7 +1587,7 @@ class QuestionPipeline:
             question=question,
             question_type=template.question_type,
             correct_answer=str(payload.get("correct_answer") or "").strip() or "N/A",
-            explanation=str(payload.get("explanation") or "").strip() or "N/A",
+            explanation=generated_explanation(payload),
             options=payload.get("options") if isinstance(payload.get("options"), dict) else None,
             topic=template.topic,
             difficulty=template.difficulty,

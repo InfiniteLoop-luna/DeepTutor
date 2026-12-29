@@ -1621,3 +1621,40 @@ def test_reasoning_retry_does_not_turn_thinking_back_on(configured, expected) ->
         pipeline._completion_kwargs(256, RETRY_REASONING_EFFORT)
 
     assert seen == [expected]
+
+
+def test_missing_explanation_repairs_only_the_solution() -> None:
+    from deeptutor.core.context import UnifiedContext
+
+    pipeline = _make_pipeline()
+    template = QuizTemplate(
+        question_id="q1", topic="Python lists", question_type="coding", difficulty="easy"
+    )
+    body = json.dumps({**_CODING_QUIZ, "explanation": "N/A"})
+    loop = AsyncMock(return_value=LoopOutcome(final_label="FINISH", final_text=body, iterations=1))
+    repair = LabeledStepResult(
+        label="FINISH",
+        text='{"question":"Changed","correct_answer":"Wrong","solution":"Sum all the items."}',
+    )
+    with (
+        patch("deeptutor.agents.question.pipeline.run_agentic_loop", loop),
+        patch.object(QuestionPipeline, "_run_labeled_step", return_value=repair),
+    ):
+        qa = asyncio.run(
+            pipeline._quiz_one(
+                template=template,
+                question_number=1,
+                total_questions=1,
+                exploration_trace="",
+                plan=QuizPlan(analysis="", templates=[template]),
+                previous_pairs=[],
+                image_attachments=[],
+                context=UnifiedContext(user_message="quiz me"),
+                stream=_StubStreamBus(),
+                client=object(),
+            )
+        )
+    assert qa.question == _CODING_QUIZ["question"]
+    assert qa.correct_answer == _CODING_QUIZ["correct_answer"]
+    assert qa.explanation == "Sum all the items."
+    assert qa.metadata == {}

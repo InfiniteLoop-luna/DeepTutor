@@ -854,6 +854,7 @@
   "Choose which messages to include, pick one or more notebooks, and a summary will be generated automatically.": "選擇要儲存的訊息以及一個或多個收藏夾，系統將自動生成摘要。",
   "Messages to include": "要包含的訊息",
   "{{selected}} of {{total}} selected": "已選 {{selected}} / {{total}}",
+  "Select all on this page": "全選本頁",
   "Select all": "全選",
   "Last turn": "最近一輪",
   "Last 3 turns": "最近三輪",
@@ -6931,5 +6932,10 @@
   "No text was found in this PDF. For a scan, run OCR first.": "在這個 PDF 中找不到文字。若是掃描檔，請先進行 OCR。",
   "Code repair timeout per attempt (seconds)": "單次程式碼修復逾時（秒）",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "每次程式碼修復分別計時，模型持續輸出時也會計時。預設 180 秒，範圍 1–3600 秒；適用於後續算繪流程。",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "請輸入 1–3600 秒之間的整數作為程式碼修復時限。"
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "請輸入 1–3600 秒之間的整數作為程式碼修復時限。",
+  "Re-crop figure from original": "從原圖重新框選配圖",
+  "Hide original image": "收合原圖",
+  "Remove figure": "移除配圖",
+  "Drag on the original image below to frame the complete diagram.": "在下方原圖上拖曳框選完整的題目配圖（可包含多個子圖或圖像選項）。",
+  "No more pages in this source.": "此來源沒有更多頁面。"
 }
